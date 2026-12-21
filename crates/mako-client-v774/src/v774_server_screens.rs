@@ -1881,7 +1881,7 @@ fn draw_info(
     );
     let lines = wrap_spans(ui, &[plain_span(contents)], w - 50.0);
     let text_height = lines.len() as f32 * LINE;
-    let top = column_top(h, LINE + 8.0 + text_height + 24.0 + BUTTON_H);
+    let top = column_top(h, note_height(text_height));
     let title = translate(
         lang,
         "menu.custom_screen_info.title",
@@ -1894,7 +1894,8 @@ fn draw_info(
         let text: String = line.iter().map(|span| span.text.as_str()).collect();
         let text = text.trim_end();
         let lw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
-        crate::v774_options::shadowed(ui, (cx - lw / 2.0).floor() + 1.0, y, text, WHITE);
+        // The real widget halves the line's width in whole pixels.
+        crate::v774_options::shadowed(ui, cx - (lw / 2.0).floor(), y, text, WHITE);
         y += LINE;
     }
     buttons[0] = Rect::new(cx - 152.0, y + 24.0, 150.0, BUTTON_H);
@@ -1906,6 +1907,16 @@ fn draw_info(
     for (rect, label) in buttons.iter().zip(labels) {
         draw_button(ui, *rect, label, true, rect.contains(cursor), WHITE);
     }
+}
+
+/// Title, 8 px, text, 24 px, buttons.
+fn note_height(text_height: f32) -> f32 {
+    LINE + 8.0 + text_height + 24.0 + BUTTON_H
+}
+
+/// The note's column with the warning, which the pause menu's own links leave out, under the address.
+fn confirm_height(url_height: f32, trusted: bool) -> f32 {
+    note_height(url_height) + if trusted { 0.0 } else { 8.0 + LINE }
 }
 
 /// Where a vertically centred column of widgets starts on a screen `h` high.
@@ -1932,8 +1943,7 @@ fn draw_prompt(
         prompt.wrapped = (w, lines);
     }
     let url_height = prompt.wrapped.1.len() as f32 * LINE;
-    let warning_height = if prompt.trusted { 0.0 } else { 8.0 + LINE };
-    let height = LINE + 8.0 + url_height + warning_height + 24.0 + BUTTON_H;
+    let height = confirm_height(url_height, prompt.trusted);
     let top = column_top(h, height);
     let heading = if prompt.trusted {
         translate(
@@ -2522,6 +2532,22 @@ mod tests {
         prompt.url = "a".repeat(200);
         prompt.wrapped.0 = 0.0;
         assert!(buttons_y(&mut screens) > Some(143.0));
+    }
+
+    /// The widget rows the real client reported for the note in English, German and Chinese (9, 10
+    /// and 6 lines) and for confirm screens with one and three address lines (oracle run
+    /// 50912725382).
+    #[test]
+    fn the_columns_start_where_the_real_widgets_do() {
+        for (lines, top) in [(9.0, 49.0), (10.0, 44.0), (6.0, 62.0)] {
+            assert_eq!(column_top(240.0, note_height(lines * LINE)), top);
+        }
+        for (lines, trusted, top) in [(1.0, false, 76.0), (3.0, false, 67.0), (1.0, true, 85.0)] {
+            assert_eq!(
+                column_top(240.0, confirm_height(lines * LINE, trusted)),
+                top
+            );
+        }
     }
 
     #[test]
