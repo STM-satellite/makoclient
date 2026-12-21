@@ -23,7 +23,7 @@ use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
 use mako_render::first_person::Bobbing;
-use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView};
+use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView, freeze_alpha};
 use mako_render::v774::biome_tint;
 use mako_render::v774::{DEFAULT_BIOME_BLEND, MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings, WeatherView};
@@ -175,6 +175,8 @@ pub struct Assets {
     underwater: Option<mako_assets::Image>,
     /// The darkness vignette (`textures/misc/vignette.png`).
     vignette: Option<mako_assets::Image>,
+    /// The powder snow freeze overlay (`textures/misc/powder_snow_outline.png`).
+    freeze_overlay: Option<mako_assets::Image>,
     label_font: Option<mako_assets::Image>,
     text_font: Option<Arc<mako_render::McFont>>,
     fire: Option<entities::FireAnimation>,
@@ -1280,6 +1282,11 @@ pub fn load_assets_with(
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the vignette, it is not drawn: {error}"))
         .ok();
+    let freeze_overlay = jar
+        .read("assets/minecraft/textures/misc/powder_snow_outline.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the freeze overlay, it is not drawn: {error}"))
+        .ok();
     let underwater = match jar.underwater_texture() {
         Ok(texture) => Some(texture),
         Err(error) => {
@@ -1311,6 +1318,7 @@ pub fn load_assets_with(
         weather_textures,
         underwater,
         vignette,
+        freeze_overlay,
         label_font,
         text_font,
         fire,
@@ -1780,6 +1788,9 @@ impl Game {
             None,
             self.assets.vignette.clone(),
         ]);
+        if let Some(freeze) = &self.assets.freeze_overlay {
+            renderer.set_freeze_overlay_texture(freeze);
+        }
         self.entities.set_flames(self.assets.fire.is_some());
         if let Some(font) = &self.assets.label_font {
             if renderer.set_label_font(font) {
@@ -3747,6 +3758,8 @@ impl Game {
                     alpha: FIRE_ALPHA,
                 }),
                 vignette: vignette_shown.then_some(self.vignette),
+                freeze: Some(freeze_alpha(self.local.frozen_ticks()))
+                    .filter(|alpha| vignette_shown && *alpha > 0.0),
                 ..OverlayView::default()
             });
             self.map_draw.begin_frame();

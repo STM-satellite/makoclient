@@ -1,0 +1,203 @@
+{
+ "name": "02_boss_fog",
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    110
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    5
+   ],
+   "to": [
+    -5,
+    12,
+    110
+   ],
+   "state": "minecraft:red_concrete"
+  },
+  {
+   "from": [
+    5,
+    4,
+    5
+   ],
+   "to": [
+    5,
+    12,
+    110
+   ],
+   "state": "minecraft:red_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "gamemode creative",
+    "time set noon",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 22,
+   "commands": [
+    "bossbar add mako:f {\"text\":\"Fog\",\"color\":\"white\"}",
+    "bossbar set mako:f color purple",
+    "bossbar set mako:f max 100",
+    "bossbar set mako:f value 100",
+    "bossbar set mako:f create_world_fog true",
+    "bossbar set mako:f players @a"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "bossbar remove mako:f"
+   ]
+  }
+ ],
+ "cleanup": [
+  "bossbar remove mako:f"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "a00"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "on01"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "on02"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "on03"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "on04"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "on05"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "on06"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "on07"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "on08"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "on09"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "on10"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "on_hold"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "off01"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "off02"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "off03"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "off04"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "off05"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "off06"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "off07"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "off08"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "off09"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "off10"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "off_hold"
+  }
+ ]
+}

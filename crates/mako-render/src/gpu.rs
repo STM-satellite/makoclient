@@ -1422,6 +1422,11 @@ impl Renderer {
             .set_textures(&self.device, &self.queue, images);
     }
 
+    pub fn set_freeze_overlay_texture(&mut self, image: &Image) {
+        self.screen_overlay
+            .set_freeze_texture(&self.device, &self.queue, image);
+    }
+
     pub fn set_screen_overlay(&mut self, view: OverlayView) {
         self.screen_overlay.set_view(view);
     }

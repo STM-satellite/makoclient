@@ -105,7 +105,7 @@ fn read_nbt_with_budget(r: &mut &[u8], mut budget: usize) -> Result<Nbt> {
         return Err(Error::InvalidNbt("missing root tag"));
     }
     charge(&mut budget, NODE_COST)?;
-    read_payload(r, tag, 0, &mut budget)
+    read_payload(r, tag, &mut budget)
 }
 
 pub fn read_optional_network_nbt(r: &mut &[u8]) -> Result<Option<Nbt>> {
@@ -167,10 +167,104 @@ fn decode_modified_utf8(bytes: &[u8]) -> String {
     String::from_utf16_lossy(&units)
 }
 
-fn read_payload(r: &mut &[u8], tag: u8, depth: usize, budget: &mut usize) -> Result<Nbt> {
-    if depth > MAX_NBT_DEPTH {
-        return Err(Error::NbtTooDeep);
+enum Frame {
+    List {
+        items: Vec<Nbt>,
+        element: u8,
+        remaining: usize,
+    },
+    Compound {
+        entries: Vec<(String, Nbt)>,
+        name: String,
+    },
+}
+
+fn read_entry_header(r: &mut &[u8], budget: &mut usize) -> Result<Option<(u8, String)>> {
+    let tag = read_u8(r)?;
+    if tag == TAG_END {
+        return Ok(None);
     }
+    charge(budget, ENTRY_COST)?;
+    let name = read_nbt_string(r, budget)?;
+    Ok(Some((tag, name)))
+}
+
+fn read_payload(r: &mut &[u8], first_tag: u8, budget: &mut usize) -> Result<Nbt> {
+    let mut stack: Vec<Frame> = Vec::new();
+    let mut tag = first_tag;
+    loop {
+        if stack.len() > MAX_NBT_DEPTH {
+            return Err(Error::NbtTooDeep);
+        }
+        let mut value = match tag {
+            TAG_LIST => {
+                let element = read_u8(r)?;
+                let len = read_len(r)?;
+                if len == 0 {
+                    Nbt::List(Vec::new())
+                } else {
+                    if element == TAG_END {
+                        return Err(Error::InvalidNbt("list of end tags"));
+                    }
+                    check_remaining(r, len, 1)?;
+                    charge(budget, len.saturating_mul(NODE_COST))?;
+                    stack.push(Frame::List {
+                        items: Vec::with_capacity(len),
+                        element,
+                        remaining: len,
+                    });
+                    tag = element;
+                    continue;
+                }
+            }
+            TAG_COMPOUND => match read_entry_header(r, budget)? {
+                Some((child_tag, name)) => {
+                    stack.push(Frame::Compound {
+                        entries: Vec::new(),
+                        name,
+                    });
+                    tag = child_tag;
+                    continue;
+                }
+                None => Nbt::Compound(Vec::new()),
+            },
+            _ => read_leaf(r, tag, budget)?,
+        };
+        loop {
+            let Some(mut top) = stack.pop() else {
+                return Ok(value);
+            };
+            match &mut top {
+                Frame::List {
+                    items,
+                    element,
+                    remaining,
+                } => {
+                    items.push(value);
+                    *remaining -= 1;
+                    if *remaining > 0 {
+                        tag = *element;
+                        stack.push(top);
+                        break;
+                    }
+                    value = Nbt::List(std::mem::take(items));
+                }
+                Frame::Compound { entries, name } => {
+                    entries.push((std::mem::take(name), value));
+                    if let Some((child_tag, child_name)) = read_entry_header(r, budget)? {
+                        *name = child_name;
+                        tag = child_tag;
+                        stack.push(top);
+                        break;
+                    }
+                    value = Nbt::Compound(std::mem::take(entries));
+                }
+            }
+        }
+    }
+}
+
+fn read_leaf(r: &mut &[u8], tag: u8, budget: &mut usize) -> Result<Nbt> {
     Ok(match tag {
         TAG_BYTE => Nbt::Byte(read_i8(r)?),
         TAG_SHORT => Nbt::Short(read_i16(r)?),
@@ -187,36 +281,6 @@ fn read_payload(r: &mut &[u8], tag: u8, depth: usize, budget: &mut usize) -> Res
             Nbt::ByteArray(buf)
         }
         TAG_STRING => Nbt::String(read_nbt_string(r, budget)?),
-        TAG_LIST => {
-            let element = read_u8(r)?;
-            let len = read_len(r)?;
-            if len == 0 {
-                return Ok(Nbt::List(Vec::new()));
-            }
-            if element == TAG_END {
-                return Err(Error::InvalidNbt("list of end tags"));
-            }
-            check_remaining(r, len, 1)?;
-            charge(budget, len.saturating_mul(NODE_COST))?;
-            let mut items = Vec::with_capacity(len);
-            for _ in 0..len {
-                items.push(read_payload(r, element, depth + 1, budget)?);
-            }
-            Nbt::List(items)
-        }
-        TAG_COMPOUND => {
-            let mut entries = Vec::new();
-            loop {
-                let tag = read_u8(r)?;
-                if tag == TAG_END {
-                    break;
-                }
-                charge(budget, ENTRY_COST)?;
-                let name = read_nbt_string(r, budget)?;
-                entries.push((name, read_payload(r, tag, depth + 1, budget)?));
-            }
-            Nbt::Compound(entries)
-        }
         TAG_INT_ARRAY => {
             let len = read_len(r)?;
             check_remaining(r, len, 4)?;
@@ -499,5 +563,98 @@ mod tests {
         short.truncate(short.len() - 3);
         let mut r = short.as_slice();
         assert!(read_network_nbt(&mut r).is_err());
+    }
+
+    fn nested_compounds(levels: usize) -> Nbt {
+        let mut value = Nbt::Compound(Vec::new());
+        for _ in 1..levels {
+            value = Nbt::Compound(vec![("c".into(), value)]);
+        }
+        value
+    }
+
+    fn nested_lists(levels: usize) -> Nbt {
+        let mut value = Nbt::List(Vec::new());
+        for _ in 1..levels {
+            value = Nbt::List(vec![value]);
+        }
+        value
+    }
+
+    fn encoded(nbt: &Nbt) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        write_network_nbt(&mut bytes, nbt).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn nesting_at_the_depth_limit_is_read() {
+        let compounds = nested_compounds(MAX_NBT_DEPTH + 1);
+        let bytes = encoded(&compounds);
+        assert_eq!(read_network_nbt(&mut bytes.as_slice()).unwrap(), compounds);
+        let bytes = encoded(&nested_compounds(MAX_NBT_DEPTH + 2));
+        assert!(matches!(
+            read_network_nbt(&mut bytes.as_slice()),
+            Err(Error::NbtTooDeep)
+        ));
+
+        let lists = nested_lists(MAX_NBT_DEPTH + 1);
+        let bytes = encoded(&lists);
+        assert_eq!(read_network_nbt(&mut bytes.as_slice()).unwrap(), lists);
+        let bytes = encoded(&nested_lists(MAX_NBT_DEPTH + 2));
+        assert!(matches!(
+            read_network_nbt(&mut bytes.as_slice()),
+            Err(Error::NbtTooDeep)
+        ));
+    }
+
+    #[test]
+    fn the_reader_fits_a_small_thread_stack() {
+        let deep = encoded(&nested_compounds(MAX_NBT_DEPTH + 1));
+        let too_deep = encoded(&nested_lists(MAX_NBT_DEPTH + 2));
+        let (read, rejected) = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                (
+                    read_network_nbt(&mut deep.as_slice()),
+                    read_network_nbt(&mut too_deep.as_slice()),
+                )
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(read.unwrap(), nested_compounds(MAX_NBT_DEPTH + 1));
+        assert!(matches!(rejected, Err(Error::NbtTooDeep)));
+    }
+
+    #[test]
+    fn mixed_nesting_keeps_names_and_order() {
+        let value = Nbt::Compound(vec![
+            (
+                "first".into(),
+                Nbt::List(vec![
+                    Nbt::Compound(vec![
+                        (
+                            "inner".into(),
+                            Nbt::List(vec![
+                                Nbt::Compound(Vec::new()),
+                                Nbt::Compound(vec![(
+                                    "deep".into(),
+                                    Nbt::List(vec![Nbt::Int(1), Nbt::Int(2)]),
+                                )]),
+                            ]),
+                        ),
+                        ("tail".into(), Nbt::String("t".into())),
+                    ]),
+                    Nbt::Compound(Vec::new()),
+                ]),
+            ),
+            ("after".into(), Nbt::Int(9)),
+            ("last".into(), Nbt::List(Vec::new())),
+        ]);
+        let bytes = encoded(&value);
+        let mut r = bytes.as_slice();
+        assert_eq!(read_network_nbt(&mut r).unwrap(), value);
+        assert!(r.is_empty());
     }
 }
