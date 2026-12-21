@@ -1,0 +1,79 @@
+{
+ "name": "21_global",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 105,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "level_event": {
+    "type": 1023,
+    "pos": [
+     20,
+     4,
+     30
+    ],
+    "data": 0,
+    "global": true
+   }
+  },
+  {
+   "tick": 25,
+   "level_event": {
+    "type": 1028,
+    "pos": [
+     20,
+     4,
+     30
+    ],
+    "data": 0,
+    "global": true
+   }
+  },
+  {
+   "tick": 45,
+   "level_event": {
+    "type": 1038,
+    "pos": [
+     20,
+     4,
+     30
+    ],
+    "data": 0,
+    "global": true
+   }
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ]
+}

@@ -1,0 +1,76 @@
+{
+ "name": "12_sculk_full",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 165,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "level_event": {
+    "type": 3006,
+    "pos": [
+     0,
+     3,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 45,
+   "level_event": {
+    "type": 3006,
+    "pos": [
+     0,
+     3,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 85,
+   "level_event": {
+    "type": 3006,
+    "pos": [
+     0,
+     3,
+     6
+    ],
+    "data": 0
+   }
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ]
+}
