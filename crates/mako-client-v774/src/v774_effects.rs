@@ -75,7 +75,9 @@ const ARROW_RING_ONE_IN: u32 = 3;
 /// A ring's start velocity upward and its least life in ticks (first fit, from the same series).
 const ARROW_RING_RISE: [f64; 3] = [0.0, 0.05, 0.0];
 const ARROW_RING_LIFE: i32 = 18;
-const SPLASH_POTION_PIECES: usize = 8;
+const ITEM_BURST_PIECES: usize = 8;
+const ID_SHRIEK: i32 = 103;
+const SHRIEK_EVERY: i32 = 5;
 const SPLASH_POTION_SPELLS: usize = 100;
 const EXPLOSION_EMITTER_TICKS: i32 = 8;
 const EXPLOSION_EMITTER_CHILDREN: usize = 6;
@@ -179,6 +181,9 @@ enum EmitterKind {
         magic: bool,
     },
     Explosion {
+        pos: [f64; 3],
+    },
+    Shriek {
         pos: [f64; 3],
     },
     /// The totem of undying burst around an entity: the crit burst's tries with totem particles,
@@ -573,6 +578,57 @@ impl Effects {
         }
     }
 
+    /// The eight pieces a thrown item breaks into at `at` (splash potions and eyes of ender).
+    pub fn item_burst(&mut self, at: [f64; 3], item: &ItemTexture) {
+        for _ in 0..ITEM_BURST_PIECES {
+            let rng = &mut self.system.rng;
+            // Recorded: sideways speeds spread like a gaussian of 0.16, upward 0.0 to 0.2.
+            let vel = [
+                rng.gaussian() * 0.16,
+                rng.unit() * 0.2,
+                rng.gaussian() * 0.16,
+            ];
+            if let Some(mut piece) = more::make(
+                More::ItemFixed,
+                at,
+                [0.0; 3],
+                &ParticleData::None,
+                Some(item),
+                rng,
+            ) {
+                piece.vel = vel;
+                self.system.push(piece);
+            }
+        }
+    }
+
+    /// One block piece thrown with exactly `vel`, living 20 to 39 ticks (the dust a smash attack
+    /// throws up, measured on level event 2013).
+    pub fn thrown_piece(&mut self, pos: [f64; 3], vel: [f64; 3], texture: Texture) {
+        if !self.system.allowed() {
+            return;
+        }
+        let sprite = Sprite::Block {
+            rect: texture.rect,
+            tint: texture.tint,
+        };
+        let rng = &mut self.system.rng;
+        if let Some(mut piece) = make(BLOCK_DUST, pos, [0.0; 3], Some(sprite), rng) {
+            piece.vel = vel;
+            piece.max_age = 20 + rng.below(20) as i32;
+            self.system.push(piece);
+        }
+    }
+
+    /// The ten shriek rings a sculk shrieker sends up from `pos`, one every five ticks.
+    pub fn shriek(&mut self, pos: [f64; 3]) {
+        self.add_emitter(EmitterKind::Shriek { pos });
+    }
+
+    pub fn gaussian(&mut self) -> f64 {
+        self.system.rng.gaussian()
+    }
+
     /// A raindrop splashing on the ground at `at`.
     pub fn rain_drop(&mut self, at: [f64; 3]) {
         if !self.system.allowed() {
@@ -628,26 +684,7 @@ impl Effects {
     ) {
         let middle = [block[0] + 0.5, block[1], block[2] + 0.5];
         if let Some(texture) = item {
-            for _ in 0..SPLASH_POTION_PIECES {
-                let rng = &mut self.system.rng;
-                // Recorded: sideways speeds spread like a gaussian of 0.16, upward 0.0 to 0.2.
-                let vel = [
-                    rng.gaussian() * 0.16,
-                    rng.unit() * 0.2,
-                    rng.gaussian() * 0.16,
-                ];
-                if let Some(mut piece) = more::make(
-                    More::ItemFixed,
-                    middle,
-                    [0.0; 3],
-                    &ParticleData::None,
-                    Some(&texture),
-                    rng,
-                ) {
-                    piece.vel = vel;
-                    self.system.push(piece);
-                }
-            }
+            self.item_burst(middle, &texture);
         }
         let kind = if instant {
             More::InstantEffect
@@ -843,6 +880,11 @@ impl Effects {
                         self.spawn(Kind::More(More::Totem), pos, [d[0], d[1] + 0.2, d[2]], None);
                     }
                 }
+                EmitterKind::Shriek { pos } => {
+                    if emitter.age % SHRIEK_EVERY == 0 {
+                        self.spawn_id(ID_SHRIEK, pos, [0.0; 3]);
+                    }
+                }
                 EmitterKind::Explosion { pos } => {
                     let scale = f64::from(emitter.age as f32 / EXPLOSION_EMITTER_TICKS as f32);
                     for _ in 0..EXPLOSION_EMITTER_CHILDREN {
@@ -861,6 +903,7 @@ impl Effects {
                 EmitterKind::Tracking { .. } => TRACKING_TICKS,
                 EmitterKind::Explosion { .. } => EXPLOSION_EMITTER_TICKS,
                 EmitterKind::Totem { .. } => TOTEM_TICKS,
+                EmitterKind::Shriek { .. } => SHRIEK_EVERY * 10,
             };
             emitter.age < life
         });
