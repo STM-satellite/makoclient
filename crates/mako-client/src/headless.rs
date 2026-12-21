@@ -189,6 +189,15 @@ fn route_tick(
                     net.send_attack(id)?;
                 }
                 sim.player.attack(other, world.inventory.held());
+                if clicking.trace {
+                    log::info!(
+                        "tick trace attack entity {id} player {other} sprint {} motion {:.6} {:.6} {:.6}",
+                        sim.player.sprinting,
+                        sim.player.motion_x,
+                        sim.player.motion_y,
+                        sim.player.motion_z
+                    );
+                }
             }
             ClickAction::Dig {
                 status,
@@ -279,6 +288,16 @@ fn log_knockback(tick: u64, phase: &str, p: &Player, output: Option<&TickOutput>
     );
 }
 
+fn log_arrivals(tick: u64, started: Instant, changes: &crate::net::Changes) {
+    if !changes.arrivals.is_empty() {
+        log::info!(
+            "tick trace {tick} recv order at {} us: {:?}",
+            started.elapsed().as_micros(),
+            changes.arrivals
+        );
+    }
+}
+
 fn log_received(tick: u64, changes: &crate::net::Changes) {
     if let Some((base, modifiers)) = &changes.movement_speed {
         log::info!("tick trace {tick} recv speed base {base} modifiers {modifiers:?}");
@@ -327,6 +346,10 @@ pub fn run(config: &Config) -> Result<()> {
     let trace = std::env::var_os("MAKO_TICK_TRACE").is_some();
     let mut world = World::new();
     let mut net = config.target.map(NetSession::connect).transpose()?;
+    if let Some(net) = &mut net {
+        net.set_arrival_trace(trace);
+    }
+    let started = Instant::now();
     let mut sim = Sim::new();
     if net.is_none() {
         world = demo_world();
@@ -362,6 +385,7 @@ pub fn run(config: &Config) -> Result<()> {
                 }
             }
             if trace {
+                log_arrivals(tick_number, started, &changes);
                 log_received(tick_number, &changes);
             }
             apply_windows(&mut world, std::mem::take(&mut changes.windows));
@@ -442,6 +466,10 @@ pub fn run(config: &Config) -> Result<()> {
                         }
                         summary.record(&sim.player, &output, before);
                         if trace {
+                            log::info!(
+                                "tick trace {tick_number} sent at {} us",
+                                started.elapsed().as_micros()
+                            );
                             log_tick(tick_number, frame, &sim.player, &output);
                         }
                         if knockback_trace > 0 {

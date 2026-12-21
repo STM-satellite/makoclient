@@ -161,6 +161,19 @@ pub enum PlayerUpdate {
     ServerMove([i8; 3]),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arrival {
+    Transaction {
+        window_id: i8,
+        action: i16,
+        accepted: bool,
+    },
+    Velocity,
+    Teleport,
+    SprintFlag(bool),
+    SpeedAttribute,
+}
+
 #[derive(Debug, Clone)]
 pub enum WindowUpdate {
     Joined,
@@ -248,6 +261,8 @@ pub struct Changes {
     pub camera: Option<i32>,
     pub bed: Option<Option<[i32; 3]>>,
     pub disconnected: Option<String>,
+    pub arrivals: Vec<Arrival>,
+    trace_arrivals: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -293,6 +308,12 @@ pub(crate) fn spawn_entity(
 }
 
 impl Changes {
+    fn note(&mut self, arrival: Arrival) {
+        if self.trace_arrivals {
+            self.arrivals.push(arrival);
+        }
+    }
+
     /// Whether the `index`-th entity event was for an entity that a later
     /// spawn in the same batch replaced.
     pub fn event_replaced(&self, index: usize, id: i32) -> bool {
@@ -315,6 +336,7 @@ pub struct NetSession {
     recording: Option<std::path::PathBuf>,
     record_failed: bool,
     server: (String, u16),
+    trace_arrivals: bool,
 }
 
 impl NetSession {
@@ -350,7 +372,12 @@ impl NetSession {
             recording,
             record_failed,
             server: (target.host.clone(), target.port),
+            trace_arrivals: false,
         })
+    }
+
+    pub fn set_arrival_trace(&mut self, on: bool) {
+        self.trace_arrivals = on;
     }
 
     pub fn set_recording(&mut self, on: bool) -> Option<String> {
@@ -431,7 +458,10 @@ impl NetSession {
     }
 
     pub fn poll(&mut self, world: &mut World) -> Result<Changes> {
-        let mut changes = Changes::default();
+        let mut changes = Changes {
+            trace_arrivals: self.trace_arrivals,
+            ..Changes::default()
+        };
         for _ in 0..MAX_EVENTS_PER_POLL {
             let event = match self.connection.try_recv() {
                 Ok(event) => event,
@@ -538,6 +568,7 @@ impl NetSession {
                     pitch,
                     flags,
                 }));
+                changes.note(Arrival::Teleport);
                 self.stats.teleports += 1;
             }
             ServerEvent::Health {
@@ -830,6 +861,7 @@ impl NetSession {
                     changes
                         .player
                         .push(PlayerUpdate::SprintFlag(flags & FLAG_SPRINTING != 0));
+                    changes.note(Arrival::SprintFlag(flags & FLAG_SPRINTING != 0));
                 }
                 world.entities.set_flags(id, flags)
             }
@@ -1030,6 +1062,7 @@ impl NetSession {
                     changes.player.push(PlayerUpdate::SetMotion(
                         velocity.map(|v| f64::from(v) / 8000.0),
                     ));
+                    changes.note(Arrival::Velocity);
                     self.stats.knockbacks += 1;
                 } else {
                     world.entities.set_velocity(id, velocity);
@@ -1063,6 +1096,11 @@ impl NetSession {
                 action,
                 accepted,
             } => {
+                changes.note(Arrival::Transaction {
+                    window_id,
+                    action,
+                    accepted,
+                });
                 if window_id == 0 && !accepted {
                     self.send_packet(
                         ClientPacket::ConfirmTransaction(ConfirmTransaction {
@@ -1563,6 +1601,7 @@ fn apply_attributes(
         match property.key.as_str() {
             MOVEMENT_SPEED_KEY if own => {
                 changes.movement_speed = Some((property.value, modifiers(property).collect()));
+                changes.note(Arrival::SpeedAttribute);
             }
             MAX_HEALTH_KEY => {
                 let mut health = Attribute::max_health();
@@ -1855,6 +1894,59 @@ pub(crate) mod tests {
         let teleport = PlayerPositionAndLook::decode(&after_poll[1]).unwrap();
         assert_eq!((teleport.x, teleport.y, teleport.z), (1.5, 70.0, -2.5));
         assert!(!teleport.on_ground);
+    }
+
+    #[test]
+    fn velocity_between_two_transactions_keeps_arrival_and_reply_order() {
+        let (mut net, mut server) = Server::connect(7);
+        net.set_arrival_trace(true);
+        server.send(&cb::ConfirmTransaction {
+            window_id: 0,
+            action: -4,
+            accepted: false,
+        });
+        server.send(&cb::EntityVelocity {
+            entity_id: 7,
+            velocity: [800, 2000, -400],
+        });
+        server.send(&cb::ConfirmTransaction {
+            window_id: 0,
+            action: -3,
+            accepted: false,
+        });
+        let mut world = World::new();
+        let mut arrivals = Vec::new();
+        let mut motion = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while arrivals.len() < 3 {
+            assert!(Instant::now() < deadline);
+            let changes = net.poll(&mut world).unwrap();
+            arrivals.extend(changes.arrivals.iter().copied());
+            motion.extend(changes.player.iter().filter_map(|update| match update {
+                PlayerUpdate::SetMotion(motion) => Some(*motion),
+                _ => None,
+            }));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let pending = |action| Arrival::Transaction {
+            window_id: 0,
+            action,
+            accepted: false,
+        };
+        assert_eq!(arrivals, [pending(-4), Arrival::Velocity, pending(-3)]);
+        assert_eq!(motion, [[0.1, 0.25, -0.05]]);
+        for action in [-4, -3] {
+            assert_eq!(
+                server.read(),
+                ConfirmTransaction {
+                    window_id: 0,
+                    action,
+                    accepted: true,
+                }
+                .encode()
+                .unwrap()
+            );
+        }
     }
 
     #[test]
