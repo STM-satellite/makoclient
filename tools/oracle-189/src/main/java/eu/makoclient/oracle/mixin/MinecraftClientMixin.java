@@ -22,10 +22,12 @@ public abstract class MinecraftClientMixin {
 	private void makoOracleBeforeTick(CallbackInfo ci) {
 		Oracle.get().beforeTick((MinecraftClient) (Object) this);
 		Bench.beforeTick((MinecraftClient) (Object) this);
+		eu.makoclient.oracle.GrimControl.beforeTick((MinecraftClient) (Object) this);
 	}
 
 	@Inject(method = "tick", at = @At("TAIL"))
 	private void makoOracleAfterTick(CallbackInfo ci) {
 		Oracle.get().afterTick((MinecraftClient) (Object) this);
+		eu.makoclient.oracle.GrimControl.afterTick((MinecraftClient) (Object) this);
 	}
 }

@@ -1,0 +1,12 @@
+# Same as tools/anticheat/targets/follow.route, but it keeps walking at the Bot for a long time.
+chat /effect Target clear
+3
+chat /effect Target 11 100000 4
+3
+chat /clear Target
+3
+chat /tp Target 210.5 131 -40.5 90 0
+40
+repeat 50
+1200 aim=player forward
+end

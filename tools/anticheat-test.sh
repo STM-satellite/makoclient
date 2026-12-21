@@ -10,6 +10,9 @@ keep_running=0
 skip_world=0
 grim_channel=release
 mc_version=""
+routes_dir=""
+vanilla=0
+target_seconds=120
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -22,7 +25,10 @@ while [[ $# -gt 0 ]]; do
     --skip-world) skip_world=1; shift ;;
     --grim-channel) grim_channel="$2"; shift 2 ;;
     --mc-version) mc_version="$2"; shift 2 ;;
-    *) echo "usage: anticheat-test.sh [--scenarios a,b,c] [--port N] [--seconds N] [--name NAME] [--target-name NAME] [--keep-running] [--skip-world] [--grim-channel release|alpha] [--mc-version 1.21.11]" >&2; exit 2 ;;
+    --routes) routes_dir="$2"; shift 2 ;;
+    --vanilla-client) vanilla=1; shift ;;
+    --target-seconds) target_seconds="$2"; shift 2 ;;
+    *) echo "usage: anticheat-test.sh [--scenarios a,b,c] [--port N] [--seconds N] [--name NAME] [--target-name NAME] [--keep-running] [--skip-world] [--grim-channel release|alpha] [--mc-version 1.21.11] [--routes DIR] [--vanilla-client] [--target-seconds N]" >&2; exit 2 ;;
   esac
 done
 
@@ -42,6 +48,8 @@ if [[ -n "$mc_version" && "$mc_version" != 1.8.* ]]; then
   client_version=(--game-version 1.21.11)
   server_args=(--mc-version "$mc_version" --ops "Bot,Target,Target2")
 fi
+world_route="$routes/world.route"
+[[ -n "$routes_dir" ]] && routes="$routes_dir"
 mkdir -p "$runs"
 
 if [[ ${#scenarios[@]} -eq 0 ]]; then
@@ -125,7 +133,7 @@ fi
 
 if [[ "$skip_world" == 0 ]]; then
   echo "building the test world"
-  "$exe" --connect "localhost:$port" "${client_version[@]}" --name "$name" --headless --bot-route "$routes/world.route" > "$runs/world.client.log" 2>&1 \
+  "$exe" --connect "localhost:$port" "${client_version[@]}" --name "$name" --headless --bot-route "$world_route" > "$runs/world.client.log" 2>&1 \
     || { echo "world builder client failed; see $runs/world.client.log" >&2; exit 1; }
   sleep 2
 fi
@@ -205,23 +213,39 @@ for scenario in "${scenarios[@]}"; do
     [[ -n "$second_key" ]] && second_route="$routes/targets/$second_key.route"
   fi
   marker="$(wc -l < "$log")"
-  if [[ -n "$target_route" ]]; then
-    "$exe" --connect "localhost:$port" "${client_version[@]}" --name "$target_name" --headless --bot-route "$target_route" --seconds 120 > "$runs/$scenario.target.log" 2>&1 &
-    target_pid=$!
-    sleep 6
-  fi
-  if [[ -n "$second_route" ]]; then
-    "$exe" --connect "localhost:$port" "${client_version[@]}" --name "${target_name}2" --headless --bot-route "$second_route" --seconds 120 > "$runs/$scenario.target2.log" 2>&1 &
-    second_pid=$!
-    sleep 6
-  fi
+  start_targets() {
+    if [[ -n "$target_route" ]]; then
+      "$exe" --connect "localhost:$port" "${client_version[@]}" --name "$target_name" --headless --bot-route "$target_route" --seconds "$target_seconds" > "$runs/$scenario.target.log" 2>&1 &
+      target_pid=$!
+      sleep 6
+    fi
+    if [[ -n "$second_route" ]]; then
+      "$exe" --connect "localhost:$port" "${client_version[@]}" --name "${target_name}2" --headless --bot-route "$second_route" --seconds "$target_seconds" > "$runs/$scenario.target2.log" 2>&1 &
+      second_pid=$!
+      sleep 6
+    fi
+  }
   client_exit=0
-  if [[ -f "$route_file" ]]; then
-    "$exe" --connect "localhost:$port" "${client_version[@]}" --name "$name" --headless --bot-route "$route_file" > "$runs/$scenario.client.log" 2>&1 || client_exit=$?
-  elif [[ "$modern" == 1 ]]; then
-    echo "no route $route_file for the 1.21.11 client" >&2; client_exit=2
+  if [[ "$vanilla" == 1 ]]; then
+    [[ -f "$route_file" ]] || { echo "the vanilla client needs a route file: $route_file" >&2; exit 2; }
+    (cd "$root/tools/oracle-189" && { [[ -z "${MAKO_VANILLA_JAVA_HOME:-}" ]] || export JAVA_HOME="$MAKO_VANILLA_JAVA_HOME" PATH="$MAKO_VANILLA_JAVA_HOME/bin:$PATH"; } && exec xvfb-run -a -s "-screen 0 1280x720x24" timeout "${MAKO_VANILLA_TIMEOUT:-2400}" ./gradlew --no-daemon runClient -PgrimPort="$port" -PgrimName="$name" -PgrimRoute="$route_file" -PgrimOut="$runs/$scenario.vanilla.log") > "$runs/$scenario.client.log" 2>&1 &
+    vanilla_pid=$!
+    for ((i = 0; i < 900; i++)); do
+      tail -n +"$((marker + 1))" "$log" | grep -qa "$name joined the game" && break
+      kill -0 "$vanilla_pid" 2>/dev/null || break
+      sleep 1
+    done
+    start_targets
+    wait "$vanilla_pid" || client_exit=$?
   else
-    "$exe" --connect "localhost:$port" --name "$name" --headless --bot "$scenario" --seconds "$seconds" > "$runs/$scenario.client.log" 2>&1 || client_exit=$?
+    start_targets
+    if [[ -f "$route_file" ]]; then
+      "$exe" --connect "localhost:$port" "${client_version[@]}" --name "$name" --headless --bot-route "$route_file" > "$runs/$scenario.client.log" 2>&1 || client_exit=$?
+    elif [[ "$modern" == 1 ]]; then
+      echo "no route $route_file for the 1.21.11 client" >&2; client_exit=2
+    else
+      "$exe" --connect "localhost:$port" --name "$name" --headless --bot "$scenario" --seconds "$seconds" > "$runs/$scenario.client.log" 2>&1 || client_exit=$?
+    fi
   fi
   if [[ -n "$target_pid" ]]; then
     kill "$target_pid" 2>/dev/null || true
@@ -234,6 +258,7 @@ for scenario in "${scenarios[@]}"; do
     second_pid=""
   fi
   sleep 3
+  [[ -n "${MAKO_KEEP_GRIM_LOG:-}" ]] && tail -n +"$((marker + 1))" "$log" > "$runs/$scenario.grim.log"
 
   bot="$(report_of "$marker" "$name" "$runs/$scenario.report.txt")"
   tgt="0|"

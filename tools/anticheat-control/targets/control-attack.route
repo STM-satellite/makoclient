@@ -1,0 +1,11 @@
+# Same as tools/anticheat/targets/attack.route, but the attacks go on for a long time.
+chat /effect Target clear
+3
+chat /clear Target
+3
+chat /tp Target 204.5 131 -40.5 -90 0
+200
+repeat 100
+150 aim=player forward sprint lclick=10
+150 aim=player forward sprint jump lclick=8
+end

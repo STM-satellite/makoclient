@@ -1,0 +1,204 @@
+name: Grim vanilla control
+
+# Does the real 1.8.9 client get the same intermittent Grim flags as Mako?
+# The real client (tools/oracle-189, under Xvfb) and Mako play the same routes against the same local Grim server.
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: 'control-two-attackers, control-hit-sprint or both (comma separated)'
+        required: false
+        default: 'control-two-attackers,control-hit-sprint'
+      clients:
+        description: 'vanilla, mako or both'
+        required: false
+        default: 'both'
+      shards:
+        description: 'Sessions per client and scenario (1 to 6)'
+        required: false
+        default: '3'
+      repeats:
+        description: 'Outer repeat count of the Bot route (one repeat is about 15 seconds for two-attackers and 4 for hit-sprint)'
+        required: false
+        default: '20'
+      grim_channel:
+        description: 'GrimAC channel: release or alpha'
+        required: false
+        default: 'release'
+
+concurrency:
+  group: grim-control-${{ github.run_id }}
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+          CLIENTS: ${{ inputs.clients }}
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          case "$SHARDS" in [1-6]) ;; *) echo "shards must be 1 to 6"; exit 1 ;; esac
+          case "$CLIENTS" in both) clients="vanilla mako" ;; vanilla|mako) clients="$CLIENTS" ;; *) echo "clients must be vanilla, mako or both"; exit 1 ;; esac
+          items=()
+          IFS=',' read -r -a scenarios <<< "$SCENARIO"
+          for s in "${scenarios[@]}"; do
+            case "$s" in control-two-attackers|control-hit-sprint) ;; *) echo "unknown scenario $s"; exit 1 ;; esac
+            for c in $clients; do
+              for i in $(seq 1 "$SHARDS"); do
+                items+=("{\"scenario\":\"$s\",\"client\":\"$c\",\"shard\":$i}")
+              done
+            done
+          done
+          json="{\"include\":[$(IFS=,; echo "${items[*]}")]}"
+          echo "$json"
+          echo "matrix=$json" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: build-client
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: System libraries
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libwayland-dev libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libssl-dev libudev-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: grim
+      - name: Build the client once for every session
+        run: |
+          cargo build -q -p mako-client
+          mkdir -p client-bin
+          cp "${CARGO_TARGET_DIR:-target}/debug/mako-client" client-bin/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mako-client-debug-control
+          path: client-bin/mako-client
+          retention-days: 1
+          overwrite: true
+          compression-level: 1
+
+  session:
+    name: ${{ matrix.scenario }} ${{ matrix.client }} ${{ matrix.shard }}
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: System libraries
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libwayland-dev libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libssl-dev libudev-dev pkg-config xvfb x11-xserver-utils libgl1 libglx-mesa0 libgl1-mesa-dri
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v8
+        with:
+          name: mako-client-debug-control
+          path: client-bin
+      - name: Prepare the routes
+        env:
+          REPEATS: ${{ inputs.repeats }}
+        run: |
+          case "$REPEATS" in ''|*[!0-9]*) echo "repeats must be a number"; exit 1 ;; esac
+          cp -r tools/anticheat-control "$RUNNER_TEMP/control"
+          count="$REPEATS"
+          [ "${{ matrix.scenario }}" = control-hit-sprint ] && count=$((REPEATS * 4))
+          sed -i "s/^repeat 1001\$/repeat $count/" "$RUNNER_TEMP/control/scenarios/${{ matrix.scenario }}.route"
+          grep -n "^repeat" "$RUNNER_TEMP/control/scenarios/${{ matrix.scenario }}.route"
+      - name: Warm up the real client build
+        if: matrix.client == 'vanilla'
+        shell: bash
+        run: |
+          export JAVA_HOME="$JAVA_HOME_25_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          cd tools/oracle-189
+          ./gradlew --no-daemon compileJava 2>&1 | tail -n 30
+      - name: Play against Grim
+        id: run
+        env:
+          GRIM_CHANNEL: ${{ inputs.grim_channel }}
+          MAKO_ACCEPT_EULA: '1'
+          MAKO_TICK_TRACE: '1'
+          MAKO_KEEP_GRIM_LOG: '1'
+          MAKO_CLIENT_BIN: ${{ github.workspace }}/client-bin/mako-client
+          MAKO_ANTICHEAT_ROWS: ${{ github.workspace }}/shard/rows.txt
+        run: |
+          chmod +x client-bin/mako-client
+          mkdir -p shard
+          set +e
+          flag=""
+          if [ "${{ matrix.client }}" = vanilla ]; then
+            flag="--vanilla-client"
+            export MAKO_VANILLA_JAVA_HOME="$JAVA_HOME_25_X64"
+          fi
+          bash tools/anticheat-test.sh --routes "$RUNNER_TEMP/control" --scenarios "${{ matrix.scenario }}" --target-seconds 3000 --grim-channel "$GRIM_CHANNEL" $flag 2>&1 | tee shard/anticheat.txt
+          echo "${PIPESTATUS[0]}" > shard/exit-code
+          true
+      - name: Count events and flags
+        if: always()
+        run: |
+          runs=.local/grim-server/runs
+          python3 -I tools/grim-control-stats.py session --kind "${{ matrix.client }}" --scenario "${{ matrix.scenario }}" --shard "${{ matrix.shard }}" \
+            --client-log "$runs/${{ matrix.scenario }}.client.log" --vanilla-log "$runs/${{ matrix.scenario }}.vanilla.log" \
+            --grim-log "$runs/${{ matrix.scenario }}.grim.log" --player Bot --out "shard/stats-${{ matrix.scenario }}-${{ matrix.client }}-${{ matrix.shard }}.json" || true
+          tail -n 40 .local/grim-server/logs/latest.log 2>/dev/null || true
+          tail -n 60 "$runs/${{ matrix.scenario }}.client.log" 2>/dev/null | cut -c1-300 || true
+          tail -n 5 "$runs/${{ matrix.scenario }}.vanilla.log" 2>/dev/null | cut -c1-300 || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: control-runs-${{ matrix.scenario }}-${{ matrix.client }}-${{ matrix.shard }}
+          path: .local/grim-server/runs/
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: control-result-${{ matrix.scenario }}-${{ matrix.client }}-${{ matrix.shard }}
+          path: shard/
+          retention-days: 7
+          overwrite: true
+      - name: Fail on a client error
+        run: '[ "$(cat shard/exit-code)" != 2 ]'
+
+  compare:
+    needs: session
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          pattern: control-result-*
+          path: results
+      - name: Compare the two clients
+        run: |
+          python3 -I tools/grim-control-stats.py merge --out summary.md results
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: control-summary
+          path: summary.md
+          retention-days: 30

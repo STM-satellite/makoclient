@@ -1,0 +1,15 @@
+# target: control-follow
+# The hit-sprint situation played many times in a row: sprint at the target and hit it, with a one tick W-tap after each hit.
+chat /effect Bot clear
+3
+chat /clear Bot
+3
+chat /tp Bot 218.5 131 -40.5 90 0
+40
+12 forward sprint aim=player
+repeat 1001
+repeat 25
+2 forward sprint aim=player lclick
+1 aim=player
+end
+end

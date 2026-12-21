@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "eu.makoclient.oracle.mixin",
   "compatibilityLevel": "JAVA_8",
-  "client": ["MinecraftClientMixin", "ClientPlayNetworkHandlerMixin", "SoundSystemMixin", "ParticleManagerMixin", "EntityAccessor", "ClientPlayerEntityAccessor", "ClientPlayerInteractionManagerAccessor", "HandledScreenAccessor", "ScreenAccessor", "ScreenMixin", "HandledScreenMixin", "ClientConnectionMixin", "ScreenHandlerAccessor", "GameRendererMatrixMixin", "MapRendererMixin", "PlayerEntityRendererMixin"],
+  "client": ["MinecraftClientMixin", "ClientPlayNetworkHandlerMixin", "SoundSystemMixin", "ParticleManagerMixin", "EntityAccessor", "ClientPlayerEntityAccessor", "ClientPlayerInteractionManagerAccessor", "HandledScreenAccessor", "ScreenAccessor", "ScreenMixin", "HandledScreenMixin", "ClientConnectionMixin", "ScreenHandlerAccessor", "GameRendererMatrixMixin", "MapRendererMixin", "PlayerEntityRendererMixin", "GrimVelocityMixin", "GrimAttackMixin"],
   "injectors": { "defaultRequire": 1 }
 }

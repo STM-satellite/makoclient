@@ -1,0 +1,19 @@
+# target: control-attack
+# target2: control-attack-east
+# The two-attackers situation played many times in a row (the outer repeat 1001 is replaced by the workflow). The same file is played by the real 1.8.9 client and by Mako, with the same two attackers hitting the Bot all the time.
+chat /effect Bot clear
+3
+chat /effect Bot 11 100000 4
+3
+chat /clear Bot
+3
+chat /tp Bot 212.5 131 -40.5 90 0
+40
+repeat 1001
+repeat 6
+20 aim=player lclick=3
+15 forward sprint aim=player lclick=3
+10 left aim=player lclick=3
+5 back aim=player
+end
+end

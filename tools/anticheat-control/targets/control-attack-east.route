@@ -1,0 +1,13 @@
+# Same as tools/anticheat/targets/attack-east.route, but the attacks go on for a long time.
+chat /effect Target2 clear
+3
+chat /effect Target2 11 100000 4
+3
+chat /clear Target2
+3
+chat /tp Target2 220.5 131 -40.5 90 0
+60
+repeat 100
+200 aim=player forward lclick=9
+200 aim=player forward sprint lclick=7
+end
