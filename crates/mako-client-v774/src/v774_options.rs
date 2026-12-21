@@ -53,6 +53,8 @@ const SCROLL_STEP: f32 = ROW / 2.0;
 
 /// Alpha of the list background texture (112 of 255) and of the separator lines (51 and 191).
 const LIST_SHADE: f32 = 112.0 / 255.0;
+/// The Statistics list is shaded less (real frame: 0.73 of the sky above the tab bar).
+const STATS_SHADE: f32 = 64.0 / 255.0;
 const SEPARATOR_LIGHT: f32 = 51.0 / 255.0;
 const SEPARATOR_DARK: f32 = 191.0 / 255.0;
 
@@ -1330,10 +1332,10 @@ pub fn draw_list_chrome(ui: &mut Ui, w: f32, top: f32, bottom: f32) {
     );
 }
 
-/// The dark shade behind a list, without separators.
+/// The shade behind the Statistics list, without separators.
 pub fn draw_list_shade(ui: &mut Ui, top: f32, bottom: f32) {
     let w = ui.size().0;
-    ui.rect(0.0, top, w, bottom - top, rgba(0, LIST_SHADE), 0.0);
+    ui.rect(0.0, top, w, bottom - top, rgba(0, STATS_SHADE), 0.0);
 }
 
 /// The list pages' top and bottom for a window `height` high.

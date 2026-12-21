@@ -754,9 +754,9 @@ impl Pause {
                         continue;
                     }
                     let color = if index % 2 == 0 { WHITE } else { 0xb8b8b8 };
-                    crate::v774_options::shadowed(ui, x - 137.0, y, label, color);
+                    crate::v774_options::shadowed(ui, x - 136.0, y, label, color);
                     let width = ui.text_width(value, TITLE_SIZE, Weight::Regular);
-                    crate::v774_options::shadowed(ui, x + 133.0 - width, y, value, color);
+                    crate::v774_options::shadowed(ui, x + 134.0 - width, y, value, color);
                 }
                 ui.set_clip(None);
                 let content = rows.len() as f32 * STAT_ROW;
@@ -855,7 +855,7 @@ fn draw_stats_tabs(ui: &mut Ui, x: f32, labels: &[String; 3], chosen: usize, ena
             0xa0a0a0
         };
         let text_width = ui.text_width(label, TITLE_SIZE, Weight::Regular);
-        let at = (left + (TAB_W - text_width) / 2.0).floor();
+        let at = (left + (TAB_W - text_width) / 2.0).ceil();
         let y = if selected { 8.0 } else { 10.0 };
         crate::v774_options::shadowed(ui, at, y, label, color);
         if selected {
