@@ -4,6 +4,9 @@ name: Grim vanilla control
 # The real client (tools/oracle-189, under Xvfb) and Mako play the same routes against the same local Grim server.
 
 on:
+  push:
+    branches: [test/189-grim-vanilla-control]
+    paths: ['tools/anticheat-control/push-run.env']
   workflow_dispatch:
     inputs:
       scenario:
@@ -38,13 +41,24 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      repeats: ${{ steps.plan.outputs.repeats }}
+      grim_channel: ${{ steps.plan.outputs.grim_channel }}
     steps:
+      - uses: actions/checkout@v7
       - id: plan
         env:
+          EVENT: ${{ github.event_name }}
+          REPEATS: ${{ inputs.repeats }}
+          GRIM_CHANNEL: ${{ inputs.grim_channel }}
           SCENARIO: ${{ inputs.scenario }}
           CLIENTS: ${{ inputs.clients }}
           SHARDS: ${{ inputs.shards }}
         run: |
+          if [ "$EVENT" = push ]; then
+            . tools/anticheat-control/push-run.env
+          fi
+          echo "repeats=$REPEATS" >> "$GITHUB_OUTPUT"
+          echo "grim_channel=$GRIM_CHANNEL" >> "$GITHUB_OUTPUT"
           case "$SHARDS" in [1-6]) ;; *) echo "shards must be 1 to 6"; exit 1 ;; esac
           case "$CLIENTS" in both) clients="vanilla mako" ;; vanilla|mako) clients="$CLIENTS" ;; *) echo "clients must be vanilla, mako or both"; exit 1 ;; esac
           items=()
@@ -116,7 +130,7 @@ jobs:
           path: client-bin
       - name: Prepare the routes
         env:
-          REPEATS: ${{ inputs.repeats }}
+          REPEATS: ${{ needs.plan.outputs.repeats }}
         run: |
           case "$REPEATS" in ''|*[!0-9]*) echo "repeats must be a number"; exit 1 ;; esac
           cp -r tools/anticheat-control "$RUNNER_TEMP/control"
@@ -136,7 +150,7 @@ jobs:
       - name: Play against Grim
         id: run
         env:
-          GRIM_CHANNEL: ${{ inputs.grim_channel }}
+          GRIM_CHANNEL: ${{ needs.plan.outputs.grim_channel }}
           MAKO_ACCEPT_EULA: '1'
           MAKO_TICK_TRACE: '1'
           MAKO_KEEP_GRIM_LOG: '1'
