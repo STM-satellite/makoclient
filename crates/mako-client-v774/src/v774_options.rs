@@ -1330,6 +1330,12 @@ pub fn draw_list_chrome(ui: &mut Ui, w: f32, top: f32, bottom: f32) {
     );
 }
 
+/// The dark shade behind a list, without separators.
+pub fn draw_list_shade(ui: &mut Ui, top: f32, bottom: f32) {
+    let w = ui.size().0;
+    ui.rect(0.0, top, w, bottom - top, rgba(0, LIST_SHADE), 0.0);
+}
+
 /// The list pages' top and bottom for a window `height` high.
 pub fn plain_list_bounds(height: f32) -> (f32, f32) {
     list_bounds(Page::Controls, height)

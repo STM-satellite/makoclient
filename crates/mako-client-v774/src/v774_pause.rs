@@ -727,7 +727,9 @@ impl Pause {
             self.options.tr("stat.itemsButton", "Items").to_string(),
             self.options.tr("stat.mobsButton", "Mobs").to_string(),
         ];
-        draw_stats_tabs(ui, x, &tabs, self.stats_tab);
+        crate::v774_options::draw_list_shade(ui, top, h);
+        let enabled = [0, 1, 2].map(|tab| self.stats_tab_enabled(tab));
+        draw_stats_tabs(ui, x, &tabs, self.stats_tab, enabled);
         match &self.stats {
             None => {
                 let text = self
@@ -769,9 +771,8 @@ impl Pause {
                 }
             }
         }
-        ui.rect(0.0, bottom, w, h - bottom, rgba(0x363737, 1.0), 0.0);
-        ui.rect(0.0, bottom, w, 1.0, rgba(0x000000, 0.9), 0.0);
-        ui.rect(0.0, bottom + 1.0, w, 1.0, rgba(0x5d5d5e, 1.0), 0.0);
+        ui.rect(0.0, bottom, w, 1.0, rgba(0x000000, 191.0 / 255.0), 0.0);
+        ui.rect(0.0, bottom + 1.0, w, 1.0, rgba(0xffffff, 51.0 / 255.0), 0.0);
         let done = done_button((w, h));
         let label = self.options.tr("gui.done", "Done");
         draw_button(ui, done, label, true, done.contains(cursor), TEXT);
@@ -779,8 +780,8 @@ impl Pause {
         // 50570953493, scenario `83_stats_a`: hovering Items shows this tooltip and a click does
         // nothing). Ours never lists item or mob rows, so the tabs are always in that state.
         if self.stats.is_some() && (2.0..23.0).contains(&cursor.1) {
-            let over_items = (x - 60.0..x + 62.0).contains(&cursor.0) && !self.stats_tab_enabled(1);
-            let over_mobs = (x + 64.0..x + 186.0).contains(&cursor.0) && !self.stats_tab_enabled(2);
+            let over_items = (x - 61.0..x + 63.0).contains(&cursor.0) && !self.stats_tab_enabled(1);
+            let over_mobs = (x + 63.0..x + 187.0).contains(&cursor.0) && !self.stats_tab_enabled(2);
             if over_items || over_mobs {
                 let span = crate::v774_chat::FlatSpan {
                     text: "No statistics found.".to_owned(),
@@ -807,53 +808,63 @@ fn stats_tab_at(cursor: (f32, f32), (w, _): (f32, f32)) -> Option<usize> {
     if !(0.0..23.0).contains(&cursor.1) {
         return None;
     }
-    [x - 184.0, x - 60.0, x + 64.0]
+    [x - 185.0, x - 61.0, x + 63.0]
         .iter()
-        .position(|left| (*left..*left + 122.0).contains(&cursor.0))
+        .position(|left| (*left..*left + TAB_W).contains(&cursor.0))
 }
 
-/// The tab bar: the chosen tab is the taller one with a light top edge (122 wide, 29 from the left of the
-/// 244 wide strip), the others dark. Drawn from rectangles; the jar's tab sprites are not in the atlas yet.
-fn draw_stats_tabs(ui: &mut Ui, x: f32, labels: &[String; 3], chosen: usize) {
-    let tabs = [x - 184.0, x - 60.0, x + 64.0];
-    for (index, (left, label)) in tabs.into_iter().zip(labels.iter()).enumerate() {
+/// The tab bar as the real client draws it (oracle run 50609183577, GUI scale 2): three tabs 124
+/// wide from centre-185, each a dark line with a light line inside. The chosen one reaches the top
+/// and is open to the list; the others start at y 4. A tab without statistics has a grey name.
+fn draw_stats_tabs(ui: &mut Ui, x: f32, labels: &[String; 3], chosen: usize, enabled: [bool; 3]) {
+    let w = ui.size().0;
+    let dark = rgba(0x000000, 191.0 / 255.0);
+    let light = rgba(0xffffff, 51.0 / 255.0);
+    let left_of = |index: usize| x - 185.0 + index as f32 * TAB_W;
+    let open = left_of(chosen);
+    for (from, to) in [(0.0, open + 2.0), (open + TAB_W - 2.0, w)] {
+        ui.rect(from, 22.0, to - from, 1.0, light, 0.0);
+    }
+    for (from, to) in [(0.0, open + 1.0), (open + TAB_W - 1.0, w)] {
+        ui.rect(from, 23.0, to - from, 1.0, dark, 0.0);
+    }
+    for (index, label) in labels.iter().enumerate() {
+        let left = left_of(index);
         let selected = index == chosen;
-        let width = 122.0;
-        if selected {
-            ui.rect(left, 0.0, width, 23.0, rgba(0x000000, 0.1), 0.0);
-        } else {
-            ui.rect(left, 2.0, width, 21.0, rgba(0x10131b, 0.95), 0.0);
+        let top = if selected { 0.0 } else { 4.0 };
+        let bottom = if selected { 23.0 } else { 22.0 };
+        if !selected {
+            ui.rect(
+                left + 2.0,
+                6.0,
+                TAB_W - 4.0,
+                16.0,
+                rgba(0x000000, 0.85),
+                0.0,
+            );
         }
-        ui.rect(
-            left,
-            if selected { 0.0 } else { 2.0 },
-            width,
-            1.0,
-            rgba(0xffffff, 1.0),
-            0.0,
-        );
-        // The jar's tab sprite has white side edges (`widget/tab`, `tab_selected`).
-        let from = if selected { 1.0 } else { 3.0 };
-        ui.rect(left + 1.0, from, 1.0, 22.0 - from, rgba(0xffffff, 1.0), 0.0);
-        ui.rect(
-            left + width - 2.0,
-            from,
-            1.0,
-            22.0 - from,
-            rgba(0xffffff, 1.0),
-            0.0,
-        );
-        ui.rect(left, 22.0, width, 1.0, rgba(0xffffff, 1.0), 0.0);
+        ui.rect(left, top, TAB_W, 1.0, dark, 0.0);
+        ui.rect(left + 1.0, top + 1.0, TAB_W - 2.0, 1.0, light, 0.0);
+        for (side, inner) in [(left, left + 1.0), (left + TAB_W - 1.0, left + TAB_W - 2.0)] {
+            ui.rect(side, top + 1.0, 1.0, bottom - top - 1.0, dark, 0.0);
+            ui.rect(inner, top + 2.0, 1.0, 22.0 - top - 2.0, light, 0.0);
+        }
+        let color = if selected || enabled[index] {
+            WHITE
+        } else {
+            0xa0a0a0
+        };
         let text_width = ui.text_width(label, TITLE_SIZE, Weight::Regular);
-        let at = (left + (width - text_width) / 2.0).floor();
-        let y = if selected { 7.0 } else { 9.0 };
-        crate::v774_options::shadowed(ui, at, y, label, WHITE);
+        let at = (left + (TAB_W - text_width) / 2.0).floor();
+        let y = if selected { 8.0 } else { 10.0 };
+        crate::v774_options::shadowed(ui, at, y, label, color);
         if selected {
-            ui.rect(at, y + 11.0, text_width, 1.0, rgba(0xffffff, 1.0), 0.0);
+            ui.rect(at, 22.0, text_width, 1.0, rgba(0xffffff, 1.0), 0.0);
         }
     }
 }
 
+const TAB_W: f32 = 124.0;
 const STAT_ROW: f32 = 14.0;
 /// The Items tab (real frame `91_stats_items_content`, oracle run 50609183577, GUI scale 2): column
 /// headers 18 square at y 29, 40 apart from centre-81; rows 22 apart from y 50, the item in an
