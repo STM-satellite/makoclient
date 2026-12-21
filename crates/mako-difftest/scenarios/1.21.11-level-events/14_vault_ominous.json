@@ -1,0 +1,159 @@
+{
+ "name": "14_vault_ominous",
+ "particles": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    0,
+    4,
+    6
+   ],
+   "state": "minecraft:vault[ominous=true,vault_state=active]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 315,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "level_event": {
+    "type": 3015,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 1
+   }
+  },
+  {
+   "tick": 35,
+   "level_event": {
+    "type": 3016,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 1
+   }
+  },
+  {
+   "tick": 65,
+   "level_event": {
+    "type": 3017,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 95,
+   "level_event": {
+    "type": 3015,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 1
+   }
+  },
+  {
+   "tick": 125,
+   "level_event": {
+    "type": 3016,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 1
+   }
+  },
+  {
+   "tick": 155,
+   "level_event": {
+    "type": 3017,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 185,
+   "level_event": {
+    "type": 3015,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 1
+   }
+  },
+  {
+   "tick": 215,
+   "level_event": {
+    "type": 3016,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 1
+   }
+  },
+  {
+   "tick": 245,
+   "level_event": {
+    "type": 3017,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ]
+}

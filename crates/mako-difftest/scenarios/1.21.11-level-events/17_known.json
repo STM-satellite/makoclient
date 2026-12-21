@@ -1,0 +1,206 @@
+{
+ "name": "17_known",
+ "particles": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 465,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "level_event": {
+    "type": 1501,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 35,
+   "level_event": {
+    "type": 1503,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 65,
+   "level_event": {
+    "type": 2000,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 3
+   }
+  },
+  {
+   "tick": 95,
+   "level_event": {
+    "type": 2004,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 125,
+   "level_event": {
+    "type": 2008,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 155,
+   "level_event": {
+    "type": 2009,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 185,
+   "level_event": {
+    "type": 2010,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 3
+   }
+  },
+  {
+   "tick": 215,
+   "level_event": {
+    "type": 1501,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 245,
+   "level_event": {
+    "type": 1503,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 275,
+   "level_event": {
+    "type": 2000,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 3
+   }
+  },
+  {
+   "tick": 305,
+   "level_event": {
+    "type": 2004,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 335,
+   "level_event": {
+    "type": 2008,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 365,
+   "level_event": {
+    "type": 2009,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 395,
+   "level_event": {
+    "type": 2010,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 3
+   }
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ]
+}

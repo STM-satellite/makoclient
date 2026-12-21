@@ -199,8 +199,18 @@ final class Scenario {
 		int duration = 1000000;
 	}
 
+	/** A level event (World Event packet) the integrated server sends to everyone near `pos`. */
+	static final class LevelEventSpec {
+		int type;
+		int[] pos;
+		int data;
+		boolean global;
+	}
+
 	static final class Event {
 		int tick;
+		@SerializedName("level_event")
+		LevelEventSpec levelEvent;
 		@SerializedName("held_slot")
 		Integer heldSlot;
 		Effect effect;

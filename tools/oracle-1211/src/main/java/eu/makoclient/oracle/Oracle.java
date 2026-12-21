@@ -1183,6 +1183,17 @@ public final class Oracle {
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
 			}
+			if (event.levelEvent != null) {
+				Scenario.LevelEventSpec spec = event.levelEvent;
+				server.execute(() -> {
+					var pos = new net.minecraft.core.BlockPos(spec.pos[0], spec.pos[1], spec.pos[2]);
+					if (spec.global) {
+						server.overworld().globalLevelEvent(spec.type, pos, spec.data);
+					} else {
+						server.overworld().levelEvent(null, spec.type, pos, spec.data);
+					}
+				});
+			}
 			if (event.awardStats != null) {
 				List<Scenario.StatAward> awards = event.awardStats;
 				server.execute(() -> awardStats(server, awards));
