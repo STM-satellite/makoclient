@@ -1,6 +1,5 @@
 {
  "name": "13_vault",
- "particles": true,
  "received_wire": true,
  "start": {
   "x": 0.5,
@@ -155,5 +154,6 @@
  ],
  "cleanup": [
   "kill @e[type=!player]"
- ]
+ ],
+ "record_particles": true
 }

@@ -1,6 +1,5 @@
 {
  "name": "12_trial_ominous",
- "particles": true,
  "received_wire": true,
  "start": {
   "x": 0.5,
@@ -227,5 +226,6 @@
  ],
  "cleanup": [
   "kill @e[type=!player]"
- ]
+ ],
+ "record_particles": true
 }

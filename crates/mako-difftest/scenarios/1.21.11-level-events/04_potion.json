@@ -1,6 +1,5 @@
 {
  "name": "04_potion",
- "particles": true,
  "received_wire": true,
  "start": {
   "x": 0.5,
@@ -106,5 +105,6 @@
  ],
  "cleanup": [
   "kill @e[type=!player]"
- ]
+ ],
+ "record_particles": true
 }
