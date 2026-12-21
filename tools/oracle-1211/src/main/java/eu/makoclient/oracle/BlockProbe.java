@@ -9,7 +9,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SupportType;
@@ -49,6 +52,8 @@ final class BlockProbe {
 		List<String> states = new ArrayList<>();
 		Map<String, Object> offsets = new LinkedHashMap<>();
 		Map<String, Object> variants = new LinkedHashMap<>();
+		List<String> holding = new ArrayList<>();
+		ItemStack held = mc.player.getMainHandItem().copy();
 		for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
 			BlockPos zero = BlockPos.ZERO;
 			Vec3 offset = state.getOffset(zero);
@@ -71,7 +76,21 @@ final class BlockProbe {
 			}
 			String name = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
 			states.add(Block.getId(state) + " " + shape + " " + sturdy + " " + (state.hasOffsetFunction() ? 1 : 0)
-					+ " " + (state.canBeReplaced() ? 1 : 0));
+					+ " " + (state.canBeReplaced() ? 1 : 0) + " " + state);
+			for (String item : new String[] {"light", "scaffolding", "barrier", "string"}) {
+				mc.player.setItemInHand(InteractionHand.MAIN_HAND,
+						new ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse("minecraft:" + item))));
+				StringBuilder other = new StringBuilder();
+				for (AABB box : state.getShape(EmptyBlockGetter.INSTANCE, zero, CollisionContext.of(mc.player)).toAabbs()) {
+					other.append(box.minX - offset.x).append(',').append(box.minY - offset.y).append(',')
+							.append(box.minZ - offset.z).append(',').append(box.maxX - offset.x).append(',')
+							.append(box.maxY - offset.y).append(',').append(box.maxZ - offset.z).append(';');
+				}
+				if (!other.toString().equals(boxes.toString())) {
+					holding.add(item + " " + Block.getId(state) + " "
+							+ shapes.computeIfAbsent(other.toString(), k -> shapes.size()));
+				}
+			}
 			if (state == state.getBlock().defaultBlockState()) {
 				if (state.hasOffsetFunction()) {
 					List<String> at = new ArrayList<>();
@@ -87,6 +106,7 @@ final class BlockProbe {
 				}
 			}
 		}
+		mc.player.setItemInHand(InteractionHand.MAIN_HAND, held);
 		List<String> seeds = new ArrayList<>();
 		BlockState stone = net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
 		for (BlockPos pos : positions) {
@@ -98,6 +118,7 @@ final class BlockProbe {
 		out.put("seeds", seeds);
 		out.put("offsets", offsets);
 		out.put("variants", variants);
+		out.put("holding", holding);
 		return out;
 	}
 
