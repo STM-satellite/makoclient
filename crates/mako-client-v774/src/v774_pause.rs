@@ -920,7 +920,7 @@ impl Pause {
             if y + MOB_ROW < top || y > bottom {
                 continue;
             }
-            crate::v774_options::shadowed(ui, x - 137.0, y, &mob.title, WHITE);
+            crate::v774_options::shadowed(ui, x - 136.0, y, &mob.title, WHITE);
             crate::v774_options::shadowed(ui, x - 126.0, y + 9.0, &mob.killed, 0xa0a0a0);
             crate::v774_options::shadowed(ui, x - 126.0, y + 18.0, &mob.killed_by, 0xa0a0a0);
         }
