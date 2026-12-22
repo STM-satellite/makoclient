@@ -269,7 +269,15 @@ Fight and knockback scenarios flagged now and then, `Simulation` only. Running t
 | 51056681039, shard 6, `fight-long` | 837 / 838, attack in 838 | transaction / flag | 0.086488 |
 | 51047891094, shard 5, `sprint-hit-miss` | 125 / 126 | flag / speed | 0.029400 |
 
-Both can be forced with `tools/grim-lag-proxy.py` on branch `exp/189-grim-real`, which only delays packets.
+Both can be forced with `tools/grim-lag-proxy.py` on branch `exp/189-grim-real`, which only delays packets. Run 51066742540 (workflow `Grim vanilla control`) played the same routes through it with the real 1.8.9 client (`tools/oracle-189`) and with Mako:
+
+| Held back | Real 1.8.9 client | Mako |
+| --- | --- | --- |
+| own movement speed, 60 ms (gap 2) | 368 Simulation flags, first 0.029400 | 519 Simulation flags |
+| own sprint flag, 60 ms (gap 2) | 694 Simulation flags | 605 Simulation flags |
+| own velocity, until just after an unsent tick (gap 1) | not run yet | 109 Simulation flags |
+
+So gap 2 is proven to be Grim's own: the real client gets the same flags. Gap 1 rests on Grim's numbers (13 of 14 forced cases with vertical unsent motion flagged at exactly motion x 0.8, run 51061333589) and on the client's send rule, which the movement difftests pin to the real client; the real client has not yet been run against it.
 
 ### What the test job does about it (proposal)
 
