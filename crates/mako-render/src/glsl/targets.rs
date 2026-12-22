@@ -3,10 +3,11 @@
 
 use mako_shaderpack::layout::{
     BlendFactor, BlendOverride, BufferFormat, COLORTEX_TOTAL, DEPTHTEX_COUNT, DEPTHTEX0_BINDING,
-    PackProperties, SHADOWCOLOR0_BINDING, colortex_binding,
+    PackProperties, SHADOWCOLOR0_BINDING, TEXTURE_BINDING, colortex_binding,
 };
 use mako_shaderpack::{CompiledPack, CompiledProgram, Program};
 
+use super::mipmaps::{MipChain, Mipmaps, level_count};
 use crate::shadow_pass::{SHADOW_COLORS, ShadowColor};
 
 pub(super) const COLORS: usize = COLORTEX_TOTAL as usize;
@@ -157,6 +158,8 @@ pub(super) struct Turn<const N: usize> {
     pub fronts: [usize; N],
     /// The buffer and the copy of each attachment.
     pub writes: Vec<(usize, usize)>,
+    /// What the next program reads.
+    pub after: [usize; N],
 }
 
 /// The `shadowcolor` textures.
@@ -176,6 +179,8 @@ pub(super) struct Plan {
     pub buffers: [Option<Buffer>; COLORS],
     /// Buffers with a second copy.
     pub doubled: [bool; COLORS],
+    /// Buffers with mip levels.
+    pub mipmaps: [bool; COLORS],
     /// The fullscreen programs of each kind, in the order they run.
     pub prepares: Vec<Turn<COLORS>>,
     pub deferred: Vec<Turn<COLORS>>,
@@ -194,9 +199,11 @@ pub(super) struct Plan {
     pub shadow: Option<ShadowPlan>,
 }
 
-fn reads(program: &CompiledProgram) -> impl Iterator<Item = usize> + '_ {
-    (0..COLORS).filter(|n| {
-        colortex_binding(*n as u32).is_some_and(|binding| program.textures.contains(&binding))
+/// The `colortex` among the bindings a program reads. For fullscreen programs `texture` is `colortex0`.
+pub(super) fn color_reads(textures: &[u32], fullscreen: bool) -> impl Iterator<Item = usize> + '_ {
+    (0..COLORS).filter(move |n| {
+        colortex_binding(*n as u32).is_some_and(|binding| textures.contains(&binding))
+            || fullscreen && *n == 0 && textures.contains(&TEXTURE_BINDING)
     })
 }
 
@@ -249,16 +256,18 @@ impl<const N: usize> Copies<N> {
             if writes.is_empty() {
                 return Err(format!("{}: draws to nothing", program.program.name()));
             }
-            turns.push(Turn {
-                fronts: self.fronts,
-                writes,
-            });
+            let fronts = self.fronts;
             for buffer in 0..N {
                 if pack.flips(program, buffer as u8) {
                     self.doubled[buffer] = true;
                     self.fronts[buffer] = 1 - self.fronts[buffer];
                 }
             }
+            turns.push(Turn {
+                fronts,
+                writes,
+                after: self.fronts,
+            });
         }
         Ok(turns)
     }
@@ -302,7 +311,7 @@ impl Plan {
         let mut depths = [false; DEPTHS];
         let mut shadow_read = [false; SHADOW_COLORS];
         for program in drawn.chain(pack.program(Program::Final)).chain(shadow) {
-            for buffer in reads(program) {
+            for buffer in color_reads(&program.textures, program.program.is_fullscreen()) {
                 exists[buffer] = true;
             }
             for (binding, read) in (DEPTHTEX0_BINDING..).zip(&mut depths) {
@@ -332,9 +341,11 @@ impl Plan {
             .uses_shadows()
             .then(|| Self::shadow(pack, shadow_read, features))
             .transpose()?;
+        let mipmaps = std::array::from_fn(|n| buffers[n].is_some() && pack.mipmap_enabled[n]);
         Ok(Self {
             buffers,
             doubled: copies.doubled,
+            mipmaps,
             prepares,
             deferred,
             composites,
@@ -438,18 +449,28 @@ pub(super) fn texture(
     format: wgpu::TextureFormat,
     usage: wgpu::TextureUsages,
 ) -> wgpu::TextureView {
-    device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
-            size: extent(size),
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: usage | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        })
-        .create_view(&Default::default())
+    let texture = create(device, label, size, format, usage, 1);
+    texture.create_view(&Default::default())
+}
+
+fn create(
+    device: &wgpu::Device,
+    label: &str,
+    size: (u32, u32),
+    format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
+    levels: u32,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: extent(size),
+        mip_level_count: levels,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: usage | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    })
 }
 
 fn extent(size: (u32, u32)) -> wgpu::Extent3d {
@@ -482,7 +503,12 @@ pub(super) struct Work {
 
 pub(super) struct Targets {
     pub size: (u32, u32),
+    /// To draw to: only the first mip level.
     pub colors: [Option<[wgpu::TextureView; 2]>; COLORS],
+    /// To read: all mip levels. The same views as `colors` where there is only one.
+    pub sampled: [Option<[wgpu::TextureView; 2]>; COLORS],
+    /// What makes the mip levels of each copy, for buffers that have any.
+    pub mips: [Option<[MipChain; 2]>; COLORS],
     pub depths: [Option<wgpu::TextureView>; DEPTHS],
     pub work: Option<Work>,
 }
@@ -491,14 +517,21 @@ impl Targets {
     pub fn new(
         device: &wgpu::Device,
         plan: &Plan,
+        mipmaps: &Mipmaps,
         scene_format: wgpu::TextureFormat,
         size: (u32, u32),
     ) -> Self {
         let drawn = wgpu::TextureUsages::RENDER_ATTACHMENT;
         let copied = wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
-        let colors = std::array::from_fn(|n| {
+        let textures: [Option<[wgpu::Texture; 2]>; COLORS] = std::array::from_fn(|n| {
             plan.buffers[n].map(|buffer| {
-                let make = |label| texture(device, label, size, buffer.format, drawn | copied);
+                let levels = if plan.mipmaps[n] {
+                    level_count(size)
+                } else {
+                    1
+                };
+                let make =
+                    |label| create(device, label, size, buffer.format, drawn | copied, levels);
                 let main = make("colortex main");
                 let alt = if plan.doubled[n] {
                     make("colortex alt")
@@ -507,6 +540,33 @@ impl Targets {
                 };
                 [main, alt]
             })
+        });
+        let colors = textures.each_ref().map(|copies| {
+            let copies = copies.as_ref()?;
+            Some(copies.each_ref().map(|texture| {
+                texture.create_view(&wgpu::TextureViewDescriptor {
+                    base_mip_level: 0,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                })
+            }))
+        });
+        let sampled = std::array::from_fn(|n| {
+            if !plan.mipmaps[n] {
+                return colors[n].clone();
+            }
+            let copies = textures[n].as_ref()?;
+            Some(copies.each_ref().map(|texture| {
+                texture.create_view(&wgpu::TextureViewDescriptor {
+                    base_mip_level: 0,
+                    mip_level_count: None,
+                    ..Default::default()
+                })
+            }))
+        });
+        let mips = std::array::from_fn(|n| {
+            let [main, alt] = textures[n].as_ref().filter(|_| plan.mipmaps[n])?;
+            Some([mipmaps.chain(device, main)?, mipmaps.chain(device, alt)?])
         });
         let depths = std::array::from_fn(|n| {
             plan.depths[n].then(|| {
@@ -528,6 +588,8 @@ impl Targets {
         Self {
             size,
             colors,
+            sampled,
+            mips,
             depths,
             work,
         }

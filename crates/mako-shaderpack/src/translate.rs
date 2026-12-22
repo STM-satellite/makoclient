@@ -2211,6 +2211,26 @@ fn read_settings(tokens: &[Token], into: &mut BTreeMap<u8, BufferSettings>) {
     }
 }
 
+/// The mipmap switches in a vertex shader. What the fragment shader says about the same buffer goes first.
+pub(crate) fn read_vertex_mipmaps(source: &Preprocessed, into: &mut BTreeMap<u8, BufferSettings>) {
+    let comments = source.comments.iter().filter_map(|comment| {
+        let body = comment_text(comment)?;
+        Some(lex(body, comment.file, comment.line))
+    });
+    let comments: Vec<_> = comments.collect();
+    let mut found = BTreeMap::new();
+    for tokens in comments.iter().chain([&source.tokens]) {
+        for (name, value) in constants(tokens) {
+            if let Some((buffer, Setting::Mipmap)) = buffer_setting(name) {
+                found.insert(buffer, value.first().is_some_and(|v| !v.is("false")));
+            }
+        }
+    }
+    for (buffer, on) in found {
+        into.entry(buffer).or_default().mipmap.get_or_insert(on);
+    }
+}
+
 /// `text` of a comment like `/* GAUX4FORMAT:RGBA32F */`.
 fn read_old_format(text: &str, into: &mut BTreeMap<u8, BufferSettings>) {
     let Some((name, format)) = text.split_once(':') else {
@@ -3007,6 +3027,31 @@ void main() { one = texture(colortex8, texcoord); two = texture2D(colortex15, te
     }
 
     #[test]
+    fn mip_levels_and_biases_reach_wgsl() -> Result<(), String> {
+        let built = fragment(
+            "#version 120
+#extension GL_ARB_shader_texture_lod : enable
+const bool colortex0MipmapEnabled = true; const bool gaux3MipmapEnabled = false;
+uniform sampler2D colortex0; uniform sampler2D gaux3; varying vec2 texcoord;
+vec3 tap(sampler2D from, float lod) { return texture2DLod(from, texcoord, lod).rgb; }
+void main() {
+    float lod = log2(16.0);
+    vec4 color = texture2DLod(colortex0, texcoord, lod) + texture2DLod(gaux3, texcoord * 0.5, 3);
+    color += texture2D(colortex0, texcoord, 2.0) + texture2D(gaux3, texcoord, lod);
+    gl_FragColor = color + vec4(tap(colortex0, 5.0), 0.0);
+}",
+        )?;
+        let wgsl = &built.translated.fragment_wgsl;
+        let count = |name: &str| wgsl.matches(name).count();
+        assert_eq!(count("textureSampleLevel("), 3, "{wgsl}");
+        assert_eq!(count("textureSampleBias("), 2, "{wgsl}");
+        assert!(!wgsl.contains("MipmapEnabled"), "{wgsl}");
+        assert_eq!(built.settings[&0].mipmap, Some(true));
+        assert_eq!(built.settings[&6].mipmap, Some(false));
+        Ok(())
+    }
+
+    #[test]
     fn unknown_formats_change_nothing() -> Result<(), String> {
         let built = fragment(
             "const int gaux4Format = RGBA16;\nconst int colortex7Format = RGBA99;\n\
@@ -3144,7 +3189,11 @@ void main() { gl_FragColor = vec4(exp(-frameTime * 1.25)); }",
         )?;
         let warnings = &built.translated.warnings;
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert!(built.glsl.contains("#define mako_u_frameTime mako.shadow_extra.w"));
+        assert!(
+            built
+                .glsl
+                .contains("#define mako_u_frameTime mako.shadow_extra.w")
+        );
         assert!(!built.glsl.contains("uniform float frameTime"));
         Ok(())
     }

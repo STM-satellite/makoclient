@@ -3697,6 +3697,65 @@ separateAo=true\noldLighting=false\noldHandLight=false";
         Ok(())
     }
 
+    #[test]
+    fn a_glsl_pack_reads_mip_levels() -> Result<(), String> {
+        run_mipmapped(test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?).map(|_| ())
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn the_last_mip_level_is_the_average_of_the_screen() -> Result<(), String> {
+        let renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        let (plain, mipmapped) = run_mipmapped(renderer)?;
+        let average = |image: &Image, channel: usize| {
+            let texels = image.rgba.chunks_exact(4);
+            let count = texels.len() as f32;
+            texels.map(|texel| f32::from(texel[channel])).sum::<f32>() / count
+        };
+        for channel in 0..3 {
+            let expected = average(&plain, channel);
+            assert!(expected > 10.0, "the screen is black");
+            for texel in mipmapped.rgba.chunks_exact(4) {
+                let found = f32::from(texel[channel]);
+                assert!((found - expected).abs() < 3.0, "{found} is not {expected}");
+            }
+        }
+        Ok(())
+    }
+
+    /// The screen as it is, and as two passes in a row that only read the last mip level leave it.
+    fn run_mipmapped(mut renderer: Renderer) -> Result<(Image, Image), String> {
+        let camera = furnish(&mut renderer);
+        renderer.resize(64, 64);
+        renderer.set_shaders(shader_frame(plain_glsl(
+            "unmipped",
+            "const int colortex0Format = RGBA16F;\n",
+            "gl_FragColor = color;",
+            &[],
+        )?));
+        assert_eq!(renderer.shader_error(), None);
+        let plain = settled(&mut renderer, &camera)?;
+        let last_level = "#version 120
+const int colortex0Format = RGBA16F; const bool gcolorMipmapEnabled = true;
+varying vec2 uv; uniform sampler2D colortex0;
+void main() { gl_FragColor = texture2DLod(colortex0, uv, 6.0); }";
+        let more = [
+            ("composite.vsh", SCREEN_VERTEX),
+            ("composite.fsh", last_level),
+            ("final.fsh", last_level),
+        ];
+        let pack = plain_glsl("mipped", "", "gl_FragColor = color;", &more)?;
+        renderer.set_shaders(shader_frame(pack));
+        assert_eq!(renderer.shader_error(), None);
+        let mipmapped = settled(&mut renderer, &camera)?;
+        for size in [(80, 40), (1, 1)] {
+            renderer.resize(size.0, size.1);
+            assert!(renderer.capture(&camera).is_ok());
+        }
+        assert!(renderer.glsl.is_some());
+        Ok((plain, mipmapped))
+    }
+
     /// A floor of grass at y 60 around the block (8, 8), with some blocks of `id` above it at `y`.
     fn floor_below(renderer: &mut Renderer, id: u16, y: i32) {
         use mako_world::{BlockState, Column, ColumnPos, SectionPos, World};

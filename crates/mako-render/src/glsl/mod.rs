@@ -5,6 +5,7 @@
 //! `deferred`, the translucent world and the hand, `composite` and `final`. The bind groups here have nothing in
 //! common with those of WGSL packs, which `shader_pipeline.rs` runs.
 
+mod mipmaps;
 mod targets;
 mod uniforms;
 mod wgsl;
@@ -46,9 +47,10 @@ use crate::water_overlay::WaterOverlay;
 use crate::weather::WeatherRenderer;
 use crate::world_renderer::{EntityTable, PackTerrain, SECTION_ID_LAYOUT, WorldRenderer};
 
+use mipmaps::{MipDirty, Mipmaps};
 use targets::{
     Buffer, COLORS, DEPTH_FORMAT, Fronts, Plan, Targets, Turn, Work, attachments, blend_state,
-    copy, shadow_buffer, texture,
+    color_reads, copy, shadow_buffer, texture,
 };
 pub(crate) use uniforms::GlslFrame;
 pub use uniforms::ShaderPlayer;
@@ -274,7 +276,7 @@ impl Samplers {
         let edge = AddressMode::ClampToEdge;
         Self {
             atlas: make(near, MipmapFilterMode::Linear, edge),
-            linear: make(FilterMode::Linear, far, edge),
+            linear: make(FilterMode::Linear, MipmapFilterMode::Linear, edge),
             nearest: make(near, far, edge),
             repeat: make(FilterMode::Linear, far, AddressMode::Repeat),
             compare: compare_sampler(device, shadow),
@@ -768,7 +770,10 @@ pub(crate) struct GlslPipeline {
     /// One for each of [`SLOTS`].
     globals_groups: Vec<wgpu::BindGroup>,
     plan: Plan,
+    mipmaps: Mipmaps,
     targets: Targets,
+    /// After the hand; the composites go on from here.
+    mip_dirty: MipDirty,
     bridge: Bridge,
     /// Opaque, cutout and translucent.
     terrain: [Option<Look>; 3],
@@ -1072,7 +1077,7 @@ impl GlslPipeline {
             .copied()
             .chain(&pack.programs)
             .any(|program| program.textures.contains(&NOISETEX_BINDING));
-        let (images, lightmap, globals, globals_groups, targets) =
+        let (images, lightmap, globals, globals_groups, mipmaps, targets) =
             catch(device, "targets", || {
                 let globals = device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("glsl pack globals"),
@@ -1096,8 +1101,12 @@ impl GlslPipeline {
                 });
                 let groups: Vec<_> = groups.collect();
                 let images = Images::new(device, queue, reads_noise);
-                let targets = Targets::new(device, &plan, scene_format, size);
-                (images, Lightmap::new(device), globals, groups, targets)
+                let mipped = plan.buffers.iter().zip(plan.mipmaps);
+                let mipped = mipped.filter_map(|(buffer, on)| Some(buffer.filter(|_| on)?.format));
+                let mipmaps = Mipmaps::new(device, mipped);
+                let targets = Targets::new(device, &plan, &mipmaps, scene_format, size);
+                let lightmap = Lightmap::new(device);
+                (images, lightmap, globals, groups, mipmaps, targets)
             })?;
         Ok(Self {
             programs: programs.clone(),
@@ -1108,7 +1117,9 @@ impl GlslPipeline {
             globals,
             globals_groups,
             plan,
+            mipmaps,
             targets,
+            mip_dirty: MipDirty::ALL,
             bridge,
             terrain,
             sky_basic,
@@ -1137,9 +1148,10 @@ impl GlslPipeline {
     pub fn resize(&mut self, device: &wgpu::Device, size: (u32, u32)) -> Result<(), String> {
         if self.targets.size != size {
             self.targets = catch(device, "targets", || {
-                Targets::new(device, &self.plan, self.scene_format, size)
+                Targets::new(device, &self.plan, &self.mipmaps, self.scene_format, size)
             })?;
             self.sources = None;
+            self.mip_dirty = MipDirty::ALL;
             self.fresh = true;
         }
         Ok(())
@@ -1225,7 +1237,7 @@ impl GlslPipeline {
                 let buffer = (0..COLORS).find(|n| colortex_binding(*n as u32) == Some(binding));
                 let buffer = buffer.filter(|n| !reading.attached.contains(n));
                 buffer
-                    .and_then(|n| Some(&self.targets.colors[n].as_ref()?[reading.fronts[n]]))
+                    .and_then(|n| Some(&self.targets.sampled[n].as_ref()?[reading.fronts[n]]))
                     .unwrap_or(&images.blank)
             }
         }
@@ -1237,7 +1249,7 @@ impl GlslPipeline {
         fronts: &'a Fronts,
         shadow_fronts: [usize; SHADOWCOLOR_COUNT as usize],
     ) -> Reading<'a> {
-        let source = self.targets.colors[0].as_ref();
+        let source = self.targets.sampled[0].as_ref();
         Reading {
             fronts,
             attached: &[],
@@ -1468,7 +1480,8 @@ impl GlslPipeline {
     ) -> Option<Readback> {
         self.clear(encoder, depth, fog);
         self.draw_shadow_map(encoder, parts);
-        self.fullscreen(encoder, &self.prepares, &self.plan.prepares);
+        let mut dirty = MipDirty::ALL;
+        self.fullscreen(encoder, &mut dirty, &self.prepares, &self.plan.prepares);
         parts.timer.mark_encoder(encoder, Section::Post);
         let mut readback = None;
         let culls = parts.world.culls_this_frame();
@@ -1479,7 +1492,7 @@ impl GlslPipeline {
             Step::Terrain(CUTOUT, false),
         ];
         if culls && parts.world.cull_splits() {
-            self.run(encoder, parts, depth, &steps, false);
+            self.run(encoder, &mut dirty, parts, depth, &steps, false);
             steps.clear();
             readback = parts.world.cull_late(encoder);
             parts.timer.mark_encoder(encoder, Section::Cull);
@@ -1495,24 +1508,24 @@ impl GlslPipeline {
         steps.extend(sky.filter(|part| parts.sky.shows(*part)).map(Step::Sky));
         // Cracks, the outline and name tags go on top of block entities.
         steps.extend([Step::Entities, Step::BlockEntities, Step::Things]);
-        self.run(encoder, parts, depth, &steps, false);
+        self.run(encoder, &mut dirty, parts, depth, &steps, false);
         self.keep_depths(encoder, depth, Moment::Solid);
         if !self.deferred.is_empty() {
-            self.fullscreen(encoder, &self.deferred, &self.plan.deferred);
+            self.fullscreen(encoder, &mut dirty, &self.deferred, &self.plan.deferred);
             parts.timer.mark_encoder(encoder, Section::Post);
         }
         let mut steps = vec![Step::Terrain(TRANSLUCENT, false)];
         if self.terrain[TRANSLUCENT].is_none() {
             steps.push(Step::WaterDepth);
         }
-        self.run(encoder, parts, depth, &steps, false);
+        self.run(encoder, &mut dirty, parts, depth, &steps, false);
         self.keep_depths(encoder, depth, Moment::Water);
         let mut steps = vec![Step::Weather];
         if parts.clouds.is_active() {
             steps.push(Step::Clouds);
         }
         steps.push(Step::Particles);
-        self.run(encoder, parts, depth, &steps, false);
+        self.run(encoder, &mut dirty, parts, depth, &steps, false);
         self.keep_depths(encoder, depth, Moment::World);
         let mut steps = Vec::new();
         if parts.entities.has_hand() {
@@ -1525,7 +1538,8 @@ impl GlslPipeline {
         {
             steps.push(Step::HandExtras);
         }
-        self.run(encoder, parts, depth, &steps, true);
+        self.run(encoder, &mut dirty, parts, depth, &steps, true);
+        self.mip_dirty = dirty;
         readback
     }
 
@@ -1609,15 +1623,40 @@ impl GlslPipeline {
         }
     }
 
+    /// Makes the mip levels of those `buffers` whose current copy has changed. Has to come before the pass that
+    /// reads them.
+    fn make_mips(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        dirty: &mut MipDirty,
+        buffers: impl Iterator<Item = usize>,
+        fronts: &Fronts,
+    ) {
+        for n in buffers {
+            if let Some(chains) = &self.targets.mips[n]
+                && dirty.take(n)
+            {
+                chains[fronts[n]].make(encoder);
+            }
+        }
+    }
+
     /// Runs programs over the whole screen.
     fn fullscreen(
         &self,
         encoder: &mut wgpu::CommandEncoder,
+        dirty: &mut MipDirty,
         programs: &[Fullscreen],
         turns: &[Turn<COLORS>],
     ) {
         let screen = &self.globals_groups[Slot::Screen as usize];
-        run_fullscreen(encoder, programs, turns, &self.targets.colors, screen);
+        for (program, turn) in programs.iter().zip(turns) {
+            let reads = color_reads(&program.textures.reads, true);
+            self.make_mips(encoder, dirty, reads, &turn.fronts);
+            let (program, turns) = (std::slice::from_ref(program), std::slice::from_ref(turn));
+            run_fullscreen(encoder, program, turns, &self.targets.colors, screen);
+            dirty.turned(turn);
+        }
     }
 
     fn clear(
@@ -1683,6 +1722,7 @@ impl GlslPipeline {
     fn run(
         &self,
         encoder: &mut wgpu::CommandEncoder,
+        dirty: &mut MipDirty,
         parts: &Parts<'_>,
         depth: &wgpu::TextureView,
         steps: &[Step],
@@ -1694,6 +1734,12 @@ impl GlslPipeline {
             };
             let target = self.target(*first);
             let fronts = self.fronts(target.stage);
+            for look in steps.iter().filter_map(|step| self.look(*step)) {
+                // What it draws to is not bound, see `view`.
+                let reads = color_reads(&look.textures.reads, false);
+                let reads = reads.filter(|n| !target.buffers.contains(n));
+                self.make_mips(encoder, dirty, reads, fronts);
+            }
             let work = self.targets.work.as_ref().filter(|_| target.work);
             if let Some(work) = work {
                 self.lend(encoder, work, fronts[0]);
@@ -1726,6 +1772,7 @@ impl GlslPipeline {
             if work.is_some() {
                 self.take_back(encoder, fronts[0]);
             }
+            dirty.drawn(target.buffers);
         }
     }
 
@@ -1927,7 +1974,12 @@ impl GlslPipeline {
     /// The composites and `final`.
     pub fn draw(&self, encoder: &mut wgpu::CommandEncoder, output: &wgpu::TextureView) {
         let screen = &self.globals_groups[Slot::Screen as usize];
-        self.fullscreen(encoder, &self.composites, &self.plan.composites);
+        let mut dirty = self.mip_dirty;
+        self.fullscreen(encoder, &mut dirty, &self.composites, &self.plan.composites);
+        if let Some(last) = &self.last {
+            let reads = color_reads(&last.textures.reads, true);
+            self.make_mips(encoder, &mut dirty, reads, &self.plan.last);
+        }
         match (&self.last, &self.bridge.last_group) {
             (Some(last), _) => {
                 if let Some(group) = &last.group {
@@ -2065,6 +2117,7 @@ pub(crate) mod fixtures {
             name: "test".into(),
             programs,
             buffers: Default::default(),
+            mipmap_enabled: Default::default(),
             shadow: ShadowConfig::default(),
             properties: Properties::default(),
             block_ids: BlockIds::default(),

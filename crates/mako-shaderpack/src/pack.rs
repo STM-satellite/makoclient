@@ -13,7 +13,8 @@ use crate::preprocess::{Preprocessed, preprocess, program_enabled, program_path,
 use crate::properties::{BlockIds, Properties};
 pub use crate::translate::BufferSettings;
 use crate::translate::{
-    DEFAULT_VERTEX, Directives, TranslateOptions, directives, read_shadow, translate,
+    DEFAULT_VERTEX, Directives, TranslateOptions, directives, read_shadow, read_vertex_mipmaps,
+    translate,
 };
 
 /// Set to `1` to write the translated programs to `shaderpacks/_debug/<pack>/`.
@@ -196,6 +197,8 @@ pub struct CompiledPack {
     pub programs: Vec<CompiledProgram>,
     /// By `colortex` number. Buffers without settings are not in here.
     pub buffers: BTreeMap<u8, BufferSettings>,
+    /// The `colortex` that need mip levels, because some program turns them on.
+    pub mipmap_enabled: [bool; COLORTEX_TOTAL as usize],
     /// See [`CompiledPack::uses_shadows`] for whether there is any need for it.
     pub shadow: ShadowConfig,
     pub properties: Properties,
@@ -330,10 +333,15 @@ impl ShaderPack {
                 .map_err(|fault| fault.in_pack(&self.name))?;
             programs.push(compiled);
         }
+        let mipmap_enabled = std::array::from_fn(|n| {
+            let settings = u8::try_from(n).ok().and_then(|n| buffers.get(&n));
+            settings.and_then(|settings| settings.mipmap) == Some(true)
+        });
         Ok(CompiledPack {
             name: self.name.clone(),
             programs,
             buffers,
+            mipmap_enabled,
             shadow,
             properties,
             block_ids: self.block_ids(options)?,
@@ -367,7 +375,8 @@ impl ShaderPack {
         };
         // Only `shadow` draws depth too, so it still has a use without any color.
         let drop_unbacked = program == Program::Shadow;
-        let found = directives(&fragment, targets, drop_unbacked)?;
+        let mut found = directives(&fragment, targets, drop_unbacked)?;
+        read_vertex_mipmaps(&vertex, &mut found.settings);
         Ok(Some(Source {
             program,
             vertex,
@@ -422,14 +431,18 @@ impl ShaderPack {
     }
 }
 
-/// Later programs' settings replace those of earlier ones.
+/// Later programs' settings replace those of earlier ones. But mipmaps are for the program that turns them on, so
+/// one that does without must not take them away from the others.
 fn merge_settings(found: &Directives, buffers: &mut BTreeMap<u8, BufferSettings>) {
     for (buffer, settings) in &found.settings {
         let known: &mut BufferSettings = buffers.entry(*buffer).or_default();
         known.format = settings.format.clone().or(known.format.take());
         known.clear = settings.clear.or(known.clear);
         known.clear_color = settings.clear_color.or(known.clear_color);
-        known.mipmap = settings.mipmap.or(known.mipmap);
+        known.mipmap = match (known.mipmap, settings.mipmap) {
+            (Some(known), Some(new)) => Some(known || new),
+            (known, new) => new.or(known),
+        };
     }
 }
 
@@ -554,6 +567,49 @@ void main() { gl_FragColor = vec4(pixel, mixed, 1.0); }";
         for bad in ["deferred16", "composite0", "shadow1", "prepare01"] {
             assert_eq!(Program::parse(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn programs_turn_on_mipmaps() -> Result<(), ShaderPackError> {
+        let with = |settings: &str| format!("{settings}\n{MAIN}");
+        let composite = with(
+            "const bool colortex0MipmapEnabled = true; const bool gaux3MipmapEnabled = true;
+const bool colortex9MipmapEnabled = false; const bool colortex16MipmapEnabled = true;
+//const bool colortex2MipmapEnabled = true;
+#ifdef NEVER
+const bool colortex3MipmapEnabled = true;
+#endif",
+        );
+        let last = with("const bool colortex6MipmapEnabled = false;");
+        let vertex = "const bool gaux4MipmapEnabled = true;
+varying vec2 texcoord; void main() { gl_Position = ftransform(); texcoord = vec2(0.0); }";
+        let files = [
+            ("composite.vsh", vertex),
+            ("composite.fsh", &composite),
+            ("final.fsh", &last),
+        ];
+        let enabled = |pack: &CompiledPack| -> Vec<usize> {
+            let all = pack.mipmap_enabled.iter().enumerate();
+            all.filter(|(_, on)| **on).map(|(n, _)| n).collect()
+        };
+        let pack = compile(&files, &CompileOptions::default())?;
+        assert_eq!(enabled(&pack), [0, 6, 7]);
+        let names = [
+            "gcolor",
+            "gdepth",
+            "gnormal",
+            "composite",
+            "gaux1",
+            "gaux2",
+            "gaux3",
+            "gaux4",
+        ];
+        for (n, name) in names.into_iter().enumerate() {
+            let source = with(&format!("const bool {name}MipmapEnabled = true;"));
+            let pack = compile(&[("final.fsh", &source)], &CompileOptions::default())?;
+            assert_eq!(enabled(&pack), [n], "{name}");
+        }
+        Ok(())
     }
 
     #[test]
