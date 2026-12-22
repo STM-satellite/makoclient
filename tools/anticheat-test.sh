@@ -110,7 +110,7 @@ grim_debug() {
     done
     sleep 0.3
     echo "grim consoledebug $player" >> "$dir/console.in"
-  ) &
+  ) >/dev/null 2>&1 &
 }
 cleanup() {
   if [[ -n "$proxy_pid" ]]; then kill "$proxy_pid" 2>/dev/null || true; fi
@@ -249,7 +249,7 @@ for scenario in "${scenarios[@]}"; do
   client_exit=0
   if [[ "$vanilla" == 1 ]]; then
     [[ -f "$route_file" ]] || { echo "the vanilla client needs a route file: $route_file" >&2; exit 2; }
-    (cd "$root/tools/oracle-189" && { [[ -z "${MAKO_VANILLA_JAVA_HOME:-}" ]] || export JAVA_HOME="$MAKO_VANILLA_JAVA_HOME" PATH="$MAKO_VANILLA_JAVA_HOME/bin:$PATH"; } && exec xvfb-run -a -s "-screen 0 1280x720x24" timeout "${MAKO_VANILLA_TIMEOUT:-2400}" ./gradlew --no-daemon runClient -PgrimPort="$bot_port" -PgrimName="$name" -PgrimRoute="$route_file" -PgrimOut="$runs/$scenario.vanilla.log") > "$runs/$scenario.client.log" 2>&1 &
+    (cd "$root/tools/oracle-189" && { [[ -z "${MAKO_VANILLA_JAVA_HOME:-}" ]] || export JAVA_HOME="$MAKO_VANILLA_JAVA_HOME" PATH="$MAKO_VANILLA_JAVA_HOME/bin:$PATH"; } && exec xvfb-run -a -s "-screen 0 1280x720x24" timeout "${MAKO_VANILLA_TIMEOUT:-2400}" ./gradlew --no-daemon runClient -PgrimPort="$bot_port" -PgrimName="$name" -PgrimRoute="$route_file" -PgrimOut="$runs/$scenario.vanilla.log") > >(head -c 30000000 > "$runs/$scenario.client.log") 2>&1 &
     vanilla_pid=$!
     for ((i = 0; i < 900; i++)); do
       tail -n +"$((marker + 1))" "$log" | grep -qaF "]: $name[/" && break

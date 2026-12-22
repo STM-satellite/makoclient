@@ -46,6 +46,9 @@ loom {
 				vmArg "-Dmako.grim.out=${project.grimOut}"
 				vmArg "--add-opens=java.base/java.nio=ALL-UNNAMED"
 				vmArg "--add-opens=java.base/java.lang=ALL-UNNAMED"
+				// The old netty cannot use its epoll transport on a new Java: make the native library fail to load.
+				vmArg "-Dio.netty.native.workdir=/proc/nowhere"
+				vmArg "-Dio.netty.tmpdir=/proc/nowhere"
 				programArgs "--server", "127.0.0.1", "--port", "${project.grimPort}", "--username", "${project.grimName}", "--width", "480", "--height", "270"
 			} else if (project.hasProperty("replayPort")) {
 				// Joins a replay server and sends no input at all (an idle player).
