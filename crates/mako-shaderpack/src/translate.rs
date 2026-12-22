@@ -273,6 +273,11 @@ impl Texture {
                 .contains(&self.binding)
     }
 
+    /// `texture`, which is `colortex0` for fullscreen programs.
+    fn is_source(self) -> bool {
+        self.binding == layout::TEXTURE_BINDING
+    }
+
     fn is_target(self) -> bool {
         !matches!(
             self.binding,
@@ -961,6 +966,8 @@ struct Rewriter<'a> {
     shadows: &'a Shadows,
     /// [`TranslateOptions::attachments`]
     attachments: &'a [Option<u8>],
+    /// [`TranslateOptions::fullscreen`]
+    fullscreen: bool,
     /// The pack has a function called `dot` itself.
     own_dot: bool,
     globals: HashMap<Rc<str>, Global>,
@@ -968,6 +975,8 @@ struct Rewriter<'a> {
     structs: HashSet<Rc<str>>,
     declared: HashSet<Rc<str>>,
     out: Vec<Token>,
+    /// Gives the globals their first values.
+    initial: Vec<Token>,
     textures: BTreeSet<Texture>,
     attributes: BTreeSet<usize>,
     /// `gl_FragData` indices in use.
@@ -1027,10 +1036,79 @@ impl Rewriter<'_> {
             ItemKind::Other => match self.reader.text(start) {
                 ";" | "precision" | "invariant" => {}
                 "const" if is_buffer_setting(self.reader.text(start + 2)) => {}
-                _ => self.rewrite(start..end)?,
+                _ => {
+                    if !self.variables(start..end)? {
+                        self.rewrite(start..end)?;
+                    }
+                }
             },
         }
         Ok(())
+    }
+
+    /// Splits `float a = near, b = a;` into declarations and assignments that run before the pack's main function.
+    /// naga evaluates values that are not constant, like those of uniforms and textures, but does not store them.
+    /// Returns `false` if `range` is something else, or has to stay in one piece.
+    fn variables(&mut self, range: Range<usize>) -> Outcome<bool> {
+        let mut start = range.start;
+        while matches!(self.reader.text(start), "highp" | "mediump" | "lowp") {
+            start += 1;
+        }
+        let Some(first) = self.declared_name(start) else {
+            return Ok(false);
+        };
+        let mut found = Vec::new();
+        let mut name = first;
+        loop {
+            let mut array = name + 1;
+            while self.reader.is(array, "[") {
+                array = self.reader.after_group(array, range.end);
+            }
+            let mut value = array..array;
+            if self.reader.is(array, "=") {
+                value = array + 1..array + 1;
+                while value.end < range.end && !matches!(self.reader.text(value.end), "," | ";") {
+                    value.end = match self.reader.text(value.end) {
+                        "(" | "[" | "{" => self.reader.after_group(value.end, range.end),
+                        _ => value.end + 1,
+                    };
+                }
+            }
+            let end = value.end;
+            found.push((name, array, value));
+            if !self.reader.is(end, ",") {
+                break;
+            }
+            name = end + 1;
+        }
+        // An array without a size gets it from its value, and a list in braces is not an expression.
+        let unsized_array = (start..range.end)
+            .any(|index| self.reader.is(index, "[") && self.reader.is(index + 1, "]"));
+        let braces = found
+            .iter()
+            .any(|(.., value)| self.reader.is(value.start, "{"));
+        if unsized_array || braces || found.iter().all(|(.., value)| value.is_empty()) {
+            return Ok(false);
+        }
+        for (name, array, value) in found {
+            self.rewrite(start..first)?;
+            self.name(name);
+            self.rewrite(name + 1..array)?;
+            self.raw(name, ";");
+            if !value.is_empty() {
+                let declared = std::mem::take(&mut self.out);
+                self.scopes.push(HashMap::new());
+                self.name(name);
+                self.raw(name, "=");
+                self.rewrite(value)?;
+                self.raw(name, ";");
+                self.scopes.truncate(1);
+                let assigned = std::mem::replace(&mut self.out, declared);
+                self.initial.extend(assigned);
+            }
+            self.declare(name, Meaning::Plain);
+        }
+        Ok(true)
     }
 
     fn global(&mut self, found: &Declaration) -> Outcome<()> {
@@ -1389,7 +1467,12 @@ impl Rewriter<'_> {
         Sampled {
             texture: format!("mako_tex_{}", texture.name),
             sampler: format!("mako_{sampler}"),
-            flip: if texture.is_target() { "1.0" } else { "0.0" }.to_owned(),
+            flip: if texture.is_target() || self.fullscreen && texture.is_source() {
+                "1.0"
+            } else {
+                "0.0"
+            }
+            .to_owned(),
             compare: compared.then_some(Compare {
                 texture: Some(texture.name),
                 scalar,
@@ -1846,6 +1929,7 @@ fn rewrite_stage(
     links: &HashMap<String, Link>,
     shadows: &Shadows,
     attachments: &[Option<u8>],
+    fullscreen: bool,
 ) -> Outcome<Stage> {
     let vertex = reader.stage == ShaderStage::Vertex;
     let own_dot = items
@@ -1856,12 +1940,14 @@ fn rewrite_stage(
         links,
         shadows,
         attachments,
+        fullscreen,
         own_dot,
         globals: HashMap::new(),
         scopes: vec![HashMap::new()],
         structs: HashSet::new(),
         declared: HashSet::new(),
         out: Vec::new(),
+        initial: Vec::new(),
         textures: BTreeSet::new(),
         attributes: BTreeSet::new(),
         outputs: BTreeSet::new(),
@@ -1891,6 +1977,14 @@ fn rewrite_stage(
                 this.epilogue += &format!("    mako_out{output} = mako_out0;\n");
             }
         }
+    }
+    if !this.initial.is_empty() {
+        // After the varyings, which the values can use, and before everything else.
+        this.prologue += "    mako_init_globals();\n";
+        this.raw(0, "void mako_init_globals() {");
+        let initial = std::mem::take(&mut this.initial);
+        this.out.extend(initial);
+        this.raw(0, "}");
     }
     let (body, places) = render(&this.out);
     let header = this.header(&body);
@@ -2322,6 +2416,8 @@ pub(crate) struct TranslateOptions<'a> {
     pub attachments: &'a [Option<u8>],
     /// The settings of the whole pack.
     pub shadow: &'a ShadowConfig,
+    /// Whether the program draws over the whole screen, so that `texture` is `colortex0`.
+    pub fullscreen: bool,
 }
 
 /// `dump` gets each stage's name and code as soon as it exists, so also when the next step fails.
@@ -2360,7 +2456,14 @@ pub(crate) fn translate(
         ],
         options.shadow,
     );
-    let vertex_stage = rewrite_stage(vertex_reader, &vertex_items, &links, &shadows, &[])?;
+    let vertex_stage = rewrite_stage(
+        vertex_reader,
+        &vertex_items,
+        &links,
+        &shadows,
+        &[],
+        options.fullscreen,
+    )?;
     dump("vsh.glsl", &vertex_stage.glsl);
     let fragment_stage = rewrite_stage(
         fragment_reader,
@@ -2368,6 +2471,7 @@ pub(crate) fn translate(
         &links,
         &shadows,
         options.attachments,
+        options.fullscreen,
     )?;
     dump("fsh.glsl", &fragment_stage.glsl);
     let vertex_wgsl = to_wgsl(&vertex_stage, ShaderStage::Vertex, &vertex.files)?;
@@ -2426,6 +2530,7 @@ mod tests {
             let options = TranslateOptions {
                 attachments: &found.attachments,
                 shadow: &shadow,
+                fullscreen: false,
             };
             let mut dump = |name: &str, text: &str| {
                 if name.ends_with("glsl") {
@@ -2682,6 +2787,53 @@ const vec4 colortex2ClearColor = vec4(0.5, -1.0, 0.0, 1.0);
             let error = failure(fragment(&format!("\n/* {bad} */\n{main}")));
             assert!(error.starts_with("a.fsh:2: cannot draw"), "{error}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn draw_buffers_with_gaps_count_by_position() -> Result<(), String> {
+        let built = fragment(
+            "/* DRAWBUFFERS:024 */
+void main() { gl_FragData[0] = vec4(0.0); gl_FragData[1] = vec4(1.0); gl_FragData[2] = vec4(2.0); }",
+        )?;
+        assert_eq!(built.draw_buffers, [0, 2, 4]);
+        assert_eq!(built.translated.outputs, [0, 1, 2]);
+        for location in 0..3 {
+            let output = format!("layout(location = {location}) out vec4 mako_out{location};");
+            assert!(built.glsl.contains(&output), "{}", built.glsl);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn globals_start_with_values_that_are_not_constant() -> Result<(), String> {
+        let built = fragment(
+            "#version 120
+uniform sampler2D gaux1; uniform float near; uniform float far; uniform int worldTime;
+varying vec2 texcoord;
+const float fixed_one = 1.0;
+float comp = 1.0 - near / far, twice = comp * 2.0, unset;
+float matflag = texture2D(gaux1, texcoord.xy).g;
+float time = worldTime;
+float light = dot(vec3(matflag), vec3(time));
+float list[2] = float[2](comp, light);
+vec3 sum() { return vec3(comp + twice + unset, matflag * light, list[1]); }
+void main() { gl_FragColor = vec4(sum(), fixed_one); }",
+        )?;
+        let wgsl = &built.translated.fragment_wgsl;
+        for name in ["comp", "twice", "matflag", "time", "light", "list"] {
+            assert!(wgsl.contains(&format!("\n    {name} = ")), "{name}: {wgsl}");
+        }
+        assert!(!wgsl.contains("\n    unset = "), "{wgsl}");
+        // The varyings have their values by then, and the pack's own code comes after it.
+        let (_, main) = built.glsl.rsplit_once("void main()").ok_or("no main")?;
+        let first = main.find("mako_init_globals();").ok_or("not called")?;
+        assert!(main.find("mako_user_main();").is_some_and(|at| first < at));
+        // Errors in a value still have their line.
+        let error = failure(fragment(
+            "uniform float far;\nfloat a = far;\nfloat b = missing;\nvoid main() { gl_FragColor = vec4(a + b); }",
+        ));
+        assert!(error.starts_with("a.fsh:3: "), "{error}");
         Ok(())
     }
 

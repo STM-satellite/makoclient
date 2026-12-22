@@ -3798,6 +3798,89 @@ void main() {
         Ok(())
     }
 
+    /// Marks the solid terrain in `colortex4`, and shows what `composite1` makes of that and of the depths.
+    fn marked_glsl() -> Result<Arc<ProgramSet>, String> {
+        let gbuffer = |mark: &str| {
+            format!(
+                "{VARYINGS}uniform sampler2D texture;
+/* DRAWBUFFERS:024 */
+void main() {{
+    gl_FragData[0] = vec4(texture2D(texture, uv).rgb * tint.rgb, 1.0);
+    gl_FragData[1] = vec4(normal * 0.5 + 0.5, 1.0);
+    gl_FragData[2] = vec4(0.0, {mark}, 0.0, 1.0);
+}}"
+            )
+        };
+        let screen = |buffers: &str, value: &str| {
+            format!(
+                "#version 120
+varying vec2 uv; uniform sampler2D texture; uniform sampler2D gaux1;
+uniform sampler2D depthtex0; uniform sampler2D depthtex1;
+float mark = texture2D(gaux1, uv).g;
+float all = texture2D(depthtex0, uv).r, solid = texture2D(depthtex1, uv).r;
+/* DRAWBUFFERS:{buffers} */
+void main() {{ gl_FragData[0] = {value}; }}"
+            )
+        };
+        let same = "texture2D(texture, uv) + vec4(mark + all + solid) * 0.00001";
+        let shown = "vec4(step(0.9, mark), step(solid, 0.99999), step(all + 0.00001, solid), 1.0)";
+        let last = "#version 120
+varying vec2 uv; uniform sampler2D colortex5; void main() { gl_FragColor = texture2D(colortex5, uv); }";
+        let files = [
+            ("gbuffers_terrain.vsh", VERTEX),
+            ("gbuffers_terrain.fsh", &gbuffer("1.0")),
+            ("gbuffers_water.vsh", VERTEX),
+            ("gbuffers_water.fsh", &gbuffer("0.05")),
+            ("deferred.vsh", SCREEN_VERTEX),
+            ("deferred.fsh", &screen("0", same)),
+            ("composite.vsh", SCREEN_VERTEX),
+            ("composite.fsh", &screen("3", same)),
+            ("composite1.vsh", SCREEN_VERTEX),
+            ("composite1.fsh", &screen("5", shown)),
+            ("final.vsh", SCREEN_VERTEX),
+            ("final.fsh", last),
+        ];
+        crate::glsl::fixtures::load("marked", &files)
+    }
+
+    #[test]
+    fn opaque_terrain_data_reaches_the_composites() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?;
+        let camera = furnish(&mut renderer);
+        renderer.set_shaders(shader_frame(marked_glsl()?));
+        assert_eq!(renderer.shader_error(), None);
+        assert!(renderer.capture(&camera).is_ok());
+        let glsl = renderer.glsl.as_ref().ok_or("no pipeline")?;
+        crate::glsl::fixtures::check_opaque_data(glsl)
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn composites_tell_terrain_from_water_and_texture_is_upright() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        renderer.resize(320, 240);
+        floor_below(&mut renderer, 9, 63);
+        let camera = Camera::new(Vec3::new(8.5, 66.62, 11.5), 0.0, -0.8);
+        renderer.set_shaders(shader_frame(marked_glsl()?));
+        assert_eq!(renderer.shader_error(), None);
+        let image = settled(&mut renderer, &camera)?;
+        let floor = pixel(&image, &camera, Vec3::new(11.5, 61.0, 8.5))?;
+        assert_eq!(floor, [255, 255, 0]);
+        let water = pixel(&image, &camera, Vec3::new(8.5, 63.89, 8.5))?;
+        assert_eq!(water, [0, 255, 255]);
+
+        renderer.set_shaders(shader_frame(final_only()?));
+        let expected = settled(&mut renderer, &camera)?;
+        let alias = FINAL.replace("colortex0", "texture");
+        let files = [("final.vsh", SCREEN_VERTEX), ("final.fsh", &alias)];
+        let alias = crate::glsl::fixtures::load("alias", &files)?;
+        renderer.set_shaders(shader_frame(alias));
+        assert_eq!(renderer.shader_error(), None);
+        let shown = settled(&mut renderer, &camera)?;
+        assert!(difference(&expected, &shown, 0.0) < 0.1);
+        Ok(())
+    }
+
     #[test]
     #[ignore = "needs a graphics adapter"]
     fn shadows_fall_where_the_sun_does_not_reach() -> Result<(), String> {

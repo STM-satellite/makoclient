@@ -128,6 +128,11 @@ impl Program {
     pub fn draws_shadow_colors(self) -> bool {
         matches!(self, Self::Shadow | Self::ShadowComposite(_))
     }
+
+    /// Whether it draws over the whole screen (or shadow map) and not the world.
+    pub fn is_fullscreen(self) -> bool {
+        !matches!(self, Self::Shadow | Self::Gbuffers(_))
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -380,6 +385,7 @@ impl ShaderPack {
         let settings = TranslateOptions {
             attachments: &source.found.attachments,
             shadow,
+            fullscreen: source.program.is_fullscreen(),
         };
         let mut dump = |file: &str, text: &str| self.dump(options, name, file, text);
         let translated = translate(source.vertex, source.fragment, &settings, &mut dump)?;
@@ -478,6 +484,27 @@ mod tests {
     fn names(pack: &CompiledPack) -> Vec<&str> {
         let programs = pack.programs.iter();
         programs.map(|program| program.program.name()).collect()
+    }
+
+    #[test]
+    fn texture_is_upright_like_colortex0_in_fullscreen_programs() -> Result<(), String> {
+        let source = "uniform sampler2D texture; varying vec2 texcoord;
+void main() { gl_FragColor = texture2D(texture, texcoord); }";
+        let files = [
+            ("gbuffers_terrain.fsh", source),
+            ("deferred.fsh", source),
+            ("composite.fsh", source),
+            ("final.fsh", source),
+        ];
+        let pack = compile(&files, &CompileOptions::default()).map_err(|e| e.to_string())?;
+        assert_eq!(pack.programs.len(), files.len());
+        for program in &pack.programs {
+            assert_eq!(program.textures, [crate::layout::TEXTURE_BINDING]);
+            let flipped = program.fragment_wgsl.contains(", 1f);\n");
+            let name = program.program.name();
+            assert_eq!(flipped, program.program.is_fullscreen(), "{name}");
+        }
+        Ok(())
     }
 
     #[test]

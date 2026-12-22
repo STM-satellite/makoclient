@@ -46,8 +46,8 @@ use crate::weather::WeatherRenderer;
 use crate::world_renderer::{EntityTable, PackTerrain, SECTION_ID_LAYOUT, WorldRenderer};
 
 use targets::{
-    Buffer, COLORS, DEPTH_FORMAT, DEPTHS, Fronts, Plan, Targets, Turn, Work, attachments,
-    blend_state, copy, shadow_buffer, texture,
+    Buffer, COLORS, DEPTH_FORMAT, Fronts, Plan, Targets, Turn, Work, attachments, blend_state,
+    copy, shadow_buffer, texture,
 };
 pub(crate) use uniforms::GlslFrame;
 pub use uniforms::ShaderPlayer;
@@ -722,6 +722,27 @@ enum Caster {
     BlockEntities,
 }
 
+/// When the depth of the world so far goes to the `depthtex` textures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moment {
+    /// The solid world is complete, and nothing translucent was drawn.
+    Solid,
+    /// After the translucent terrain.
+    Water,
+    /// Everything but the hand.
+    World,
+}
+
+/// The `depthtex` that get the depth at `moment`. `early` is whether something reads the others before they are due.
+fn kept_depths(moment: Moment, early: bool) -> &'static [usize] {
+    match moment {
+        Moment::Solid if early => &[0, 1, 2],
+        Moment::Solid => &[1],
+        Moment::Water => &[2],
+        Moment::World => &[0],
+    }
+}
+
 /// What a program can read while it draws.
 struct Reading<'a> {
     fronts: &'a Fronts,
@@ -1193,6 +1214,23 @@ impl GlslPipeline {
         }
     }
 
+    /// What a fullscreen program reads. Its `texture` is `colortex0`.
+    fn screen_reading<'a>(
+        &'a self,
+        fronts: &'a Fronts,
+        shadow_fronts: [usize; SHADOWCOLOR_COUNT as usize],
+    ) -> Reading<'a> {
+        let source = self.targets.colors[0].as_ref();
+        Reading {
+            fronts,
+            attached: &[],
+            shadow_fronts,
+            shadow_attached: None,
+            source: source.map_or(&self.images.blank, |copies| &copies[fronts[0]]),
+            sampler: &self.samplers.linear,
+        }
+    }
+
     /// Group 1 for a program.
     fn textures(
         &self,
@@ -1258,14 +1296,7 @@ impl GlslPipeline {
         };
         let made: Vec<_> = self.looks().map(|look| look.map(groups)).collect();
         let fullscreen = |program: &Fullscreen, fronts: &Fronts, shadow_fronts| {
-            let reading = Reading {
-                fronts,
-                attached: &[],
-                shadow_fronts,
-                shadow_attached: None,
-                source: &self.images.white,
-                sampler: &self.samplers.linear,
-            };
+            let reading = self.screen_reading(fronts, shadow_fronts);
             self.textures(device, &program.textures, &reading)
         };
         let all = |programs: &[Fullscreen], turns: &[Turn<COLORS>]| -> Vec<_> {
@@ -1440,9 +1471,7 @@ impl GlslPipeline {
         steps.extend(sky.filter(|part| parts.sky.shows(*part)).map(Step::Sky));
         steps.extend([Step::Entities, Step::Things]);
         self.run(encoder, parts, depth, &steps, false);
-        for kept in (0..DEPTHS).filter(|kept| *kept == 1 || self.early_depth) {
-            self.keep_depth(encoder, depth, kept);
-        }
+        self.keep_depths(encoder, depth, Moment::Solid);
         if !self.deferred.is_empty() {
             self.fullscreen(encoder, &self.deferred, &self.plan.deferred);
             parts.timer.mark_encoder(encoder, Section::Post);
@@ -1452,14 +1481,14 @@ impl GlslPipeline {
             steps.push(Step::WaterDepth);
         }
         self.run(encoder, parts, depth, &steps, false);
-        self.keep_depth(encoder, depth, 2);
+        self.keep_depths(encoder, depth, Moment::Water);
         let mut steps = vec![Step::Weather];
         if parts.clouds.is_active() {
             steps.push(Step::Clouds);
         }
         steps.push(Step::Particles);
         self.run(encoder, parts, depth, &steps, false);
-        self.keep_depth(encoder, depth, 0);
+        self.keep_depths(encoder, depth, Moment::World);
         let mut steps = Vec::new();
         if parts.entities.has_hand() {
             steps.push(Step::Hand);
@@ -1612,14 +1641,16 @@ impl GlslPipeline {
         self.fresh = false;
     }
 
-    fn keep_depth(
+    fn keep_depths(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         depth: &wgpu::TextureView,
-        into: usize,
+        moment: Moment,
     ) {
-        if let Some(kept) = &self.targets.depths[into] {
-            copy(encoder, depth, kept, self.targets.size);
+        for into in kept_depths(moment, self.early_depth) {
+            if let Some(kept) = &self.targets.depths[*into] {
+                copy(encoder, depth, kept, self.targets.size);
+            }
         }
     }
 
@@ -2005,6 +2036,43 @@ pub(crate) mod fixtures {
         }
     }
 
+    /// For a pack whose terrain draws to the buffers 0, 2 and 4, with `deferred`, `composite` and `composite1` that
+    /// read `texture`, `colortex4` and both depths, but do not draw to `colortex4`.
+    pub fn check_opaque_data(glsl: &GlslPipeline) -> Result<(), String> {
+        let terrain = glsl.target(Step::Terrain(OPAQUE, false));
+        assert_eq!(terrain.buffers, [0, 2, 4]);
+        assert!(terrain.stage == Stage::Early && !terrain.work);
+        assert_eq!(glsl.plan.depths, [true, true, false]);
+        let [Some(all), Some(solid), None] = &glsl.targets.depths else {
+            return Err("not the depth textures that are read".into());
+        };
+        assert_ne!(all, solid);
+        let size = solid.texture().size();
+        assert_eq!((size.width, size.height), glsl.targets.size);
+
+        let copies = |n: usize| glsl.targets.colors[n].as_ref().ok_or("no such colortex");
+        let drawn = &copies(4)?[glsl.plan.early[4]];
+        let first = copies(0)?;
+        let turns = glsl.plan.deferred.iter().chain(&glsl.plan.composites);
+        let turns: Vec<_> = turns.collect();
+        assert_eq!(turns.len(), 3);
+        for turn in &turns {
+            assert!(turn.writes.iter().all(|(buffer, _)| *buffer != 4));
+            let reading = glsl.screen_reading(&turn.fronts, Default::default());
+            let view = |binding| glsl.view(binding, &reading);
+            assert_eq!(view(DEPTHTEX0_BINDING), all);
+            assert_eq!(view(DEPTHTEX0_BINDING + 1), solid);
+            assert_eq!(view(colortex_binding(4).ok_or("no binding")?), drawn);
+            assert_eq!(view(TEXTURE_BINDING), &first[turn.fronts[0]]);
+            assert_ne!(view(TEXTURE_BINDING), &glsl.images.white);
+        }
+        // `deferred` draws to colortex0, so what comes after it reads the other copy.
+        assert_ne!(first[0], first[1]);
+        let fronts: Vec<_> = turns.iter().map(|turn| turn.fronts[0]).collect();
+        assert_eq!(fronts, [0, 1, 1]);
+        Ok(())
+    }
+
     /// Writes the files of a pack to a folder of its own and loads it as the game does.
     pub fn load(name: &str, files: &[(&str, &str)]) -> Result<Arc<ProgramSet>, String> {
         let dir = std::env::temp_dir().join(format!("mako-glsl-{}-{name}", std::process::id()));
@@ -2050,6 +2118,19 @@ mod tests {
         assert_eq!(entity(8, 2), (8, 2));
         assert_eq!(entity(1, 0), (1, 0));
         Ok(())
+    }
+
+    #[test]
+    fn the_depth_of_the_solid_world_is_kept_once_before_the_water() {
+        for early in [false, true] {
+            assert!(kept_depths(Moment::Solid, early).contains(&1));
+            for later in [Moment::Water, Moment::World] {
+                assert!(!kept_depths(later, early).contains(&1));
+            }
+            assert!(kept_depths(Moment::World, early).contains(&0));
+        }
+        // `deferred` reads all of them before the translucent world is there.
+        assert_eq!(kept_depths(Moment::Solid, true), [0, 1, 2]);
     }
 
     #[test]
