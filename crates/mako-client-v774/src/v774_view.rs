@@ -215,12 +215,32 @@ fn thin_shape(
             px(out, at, [0.0, 0.0, 0.0], [16.0, 2.0, 16.0]);
             px(out, at, [4.0, 2.0, 4.0], [12.0, 14.0, 12.0]);
         }
-        // Only the floor forms of these two are measured.
-        "grindstone" if prop(info, "face") == Some("floor") => {
-            if matches!(prop(info, "facing"), Some("east" | "west")) {
-                px(out, at, [2.0, 4.0, 4.0], [14.0, 16.0, 12.0]);
-            } else {
-                px(out, at, [4.0, 4.0, 2.0], [12.0, 16.0, 14.0]);
+        // How far these reach along z is measured (`camera_1211`); their other sides are from
+        // the Minecraft Wiki, mirrored where only one facing was recorded.
+        "grindstone" => {
+            let facing = prop(info, "facing").unwrap_or("north");
+            let turned = matches!(facing, "east" | "west");
+            match prop(info, "face") {
+                Some("wall") => {
+                    let (from, to) = match facing {
+                        "south" => ([4.0, 2.0, 4.0], [12.0, 14.0, 16.0]),
+                        "north" => ([4.0, 2.0, 0.0], [12.0, 14.0, 12.0]),
+                        "east" => ([4.0, 2.0, 4.0], [16.0, 14.0, 12.0]),
+                        _ => ([0.0, 2.0, 4.0], [12.0, 14.0, 12.0]),
+                    };
+                    px(out, at, from, to);
+                    if turned {
+                        px(out, at, [7.0, 5.0, 2.0], [13.0, 11.0, 14.0]);
+                    }
+                }
+                face => {
+                    let lift = if face == Some("floor") { 4.0 } else { 0.0 };
+                    if turned {
+                        px(out, at, [2.0, lift, 4.0], [14.0, lift + 12.0, 12.0]);
+                    } else {
+                        px(out, at, [4.0, lift, 2.0], [12.0, lift + 12.0, 14.0]);
+                    }
+                }
             }
         }
         "bell" if prop(info, "attachment") == Some("floor") => {
@@ -230,17 +250,43 @@ fn thin_shape(
                 px(out, at, [0.0, 0.0, 4.0], [16.0, 16.0, 12.0]);
             }
         }
+        // Hung from a wall or a ceiling: the bell and its lip.
+        "bell" => {
+            px(out, at, [5.0, 6.0, 5.0], [11.0, 13.0, 11.0]);
+            px(out, at, [4.0, 4.0, 4.0], [12.0, 6.0, 12.0]);
+        }
         "cake" => {
             let bites = prop(info, "bites").and_then(|b| b.parse::<u8>().ok());
             let west = 1.0 + 2.0 * f64::from(bites.unwrap_or(0));
             px(out, at, [west, 0.0, 1.0], [15.0, 8.0, 15.0]);
         }
-        // Fewer than four candles are not measured.
-        "candle" if prop(info, "candles") == Some("4") => {
-            px(out, at, [5.0, 0.0, 5.0], [11.0, 6.0, 10.0]);
+        _ if short == "candle" || short.ends_with("_candle") => {
+            let (from, to) = match prop(info, "candles") {
+                Some("2") => ([5.0, 0.0, 7.0], [11.0, 6.0, 9.0]),
+                Some("3") => ([5.0, 0.0, 6.0], [10.0, 6.0, 11.0]),
+                Some("4") => ([5.0, 0.0, 5.0], [11.0, 6.0, 10.0]),
+                _ => ([7.0, 0.0, 7.0], [9.0, 6.0, 9.0]),
+            };
+            px(out, at, from, to);
         }
-        _ if short.ends_with("_candle") && prop(info, "candles") == Some("4") => {
-            px(out, at, [5.0, 0.0, 5.0], [11.0, 6.0, 10.0]);
+        // Bamboo and dripstone stand off the middle of their cell, by the block's position.
+        "bamboo" | "pointed_dripstone" => {
+            let (from, to) = if short == "bamboo" {
+                ([6.5, 0.0, 6.5], [9.5, 16.0, 9.5])
+            } else {
+                match (prop(info, "thickness"), prop(info, "vertical_direction")) {
+                    (Some("tip"), Some("down")) => ([5.0, 5.0, 5.0], [11.0, 16.0, 11.0]),
+                    (Some("tip"), _) => ([5.0, 0.0, 5.0], [11.0, 11.0, 11.0]),
+                    (Some("tip_merge"), _) => ([5.0, 0.0, 5.0], [11.0, 16.0, 11.0]),
+                    (Some("frustum"), _) => ([4.0, 0.0, 4.0], [12.0, 16.0, 12.0]),
+                    (Some("middle"), _) => ([3.0, 0.0, 3.0], [13.0, 16.0, 13.0]),
+                    _ => ([2.0, 0.0, 2.0], [14.0, 16.0, 14.0]),
+                }
+            };
+            let [dx, _, dz] = mako_world_v774::position::outline_offset(short, x, z);
+            let shift = [dx * 16.0, 0.0, dz * 16.0];
+            let moved = |p: [f64; 3]| std::array::from_fn(|i| p[i] + shift[i]);
+            px(out, at, moved(from), moved(to));
         }
         // The rim, the funnel and, pointing down, the spout (a side spout is above the funnel's foot).
         "hopper" => {
