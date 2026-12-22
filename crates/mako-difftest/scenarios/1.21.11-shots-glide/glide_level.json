@@ -1,0 +1,58 @@
+{
+ "name": "glide_level",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 150.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "elytra": true,
+ "flight": true,
+ "fall": true,
+ "settle": 2,
+ "camera_pos": true,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    150
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "J"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "back"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "front"
+  }
+ ]
+}
