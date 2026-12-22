@@ -11,6 +11,7 @@ use anyhow::{Result, anyhow};
 use mako_assets::{MinecraftDir, ResourcePack};
 use mako_render::{Ui, rgba};
 
+use crate::v774_containers::{Background, ContainerTextures};
 use crate::v774_game::{Assets, load_assets_with};
 use crate::v774_packs::Stamp;
 
@@ -126,7 +127,7 @@ impl Overlay {
         left.clamp(0.0, 1.0) * self.alpha(now)
     }
 
-    pub fn draw(&self, ui: &mut Ui, monochrome: bool, now: Instant) {
+    pub fn draw(&self, ui: &mut Ui, art: &ContainerTextures, monochrome: bool, now: Instant) {
         let alpha = self.alpha(now);
         let (w, h) = ui.size();
         // The real screen centres on a whole GUI pixel.
@@ -134,6 +135,15 @@ impl Overlay {
         let scale = (w * 0.75).min(h) / 240.0;
         let background = if monochrome { MONOCHROME } else { BACKGROUND };
         ui.rect(0.0, 0.0, w, h, rgba(background, alpha), 0.0);
+        if let Some([x, y, tw, th]) = art.sheet(Background::MojangLogo) {
+            // The texture holds the logo's left half above its right half.
+            let (half_w, half_h) = (120.0 * scale, 60.0 * scale);
+            let top = (h / 2.0 - half_h / 2.0).floor();
+            for (half, left) in [(0.0, centre - half_w), (1.0, centre)] {
+                let src = [x, y + half * th / 2.0, tw, th / 2.0];
+                ui.sprite(left, top, half_w, half_h, src, rgba(WHITE, alpha));
+            }
+        }
         let bar = self.bar_alpha(now);
         if bar <= 0.0 {
             return;
@@ -203,7 +213,7 @@ mod tests {
         let mut ui = Ui::new();
         ui.begin(854, 480, 2.0);
         let start = Instant::now();
-        Overlay::new(start).draw(&mut ui, false, at(start, 1.0));
-        Overlay::new(start).draw(&mut ui, true, at(start, 1.0));
+        Overlay::new(start).draw(&mut ui, &ContainerTextures::empty(), false, at(start, 1.0));
+        Overlay::new(start).draw(&mut ui, &ContainerTextures::empty(), true, at(start, 1.0));
     }
 }

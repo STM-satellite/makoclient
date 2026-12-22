@@ -5403,7 +5403,7 @@ impl Game {
             );
             if let Some(overlay) = &self.reload_overlay {
                 let monochrome = self.options.modern.on(Setting::MonochromeLogo);
-                overlay.draw(ui, monochrome, now);
+                overlay.draw(ui, &self.assets.containers, monochrome, now);
             }
             // Toasts lie over every screen; F1 hides them while their time runs on.
             let toast_time = self

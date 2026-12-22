@@ -153,10 +153,12 @@ pub enum Background {
     NetherPortal,
     /// What darkens the panorama behind the loading screen.
     MenuBackground,
+    /// The logo of the resource reload overlay.
+    MojangLogo,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 62] = [
+const BACKGROUNDS: [(&str, u32, u32); 63] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -219,6 +221,7 @@ const BACKGROUNDS: [(&str, u32, u32); 62] = [
     ("dynamic/smithing_stand", 224, 320),
     ("block/nether_portal", 16, 16),
     ("menu_background", 16, 16),
+    ("title/mojangstudios", 256, 256),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -720,6 +723,33 @@ fn atlas_origins() -> (
     (sheets, sprites)
 }
 
+/// The picture at half its size, each pixel the mean of four, weighted by how solid they are.
+fn halve(image: Image) -> Image {
+    let (width, height) = (image.width / 2, image.height / 2);
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let mut colour = [0u32; 3];
+            let mut alpha = 0u32;
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let at = (((y * 2 + dy) * image.width + x * 2 + dx) * 4) as usize;
+                let solid = u32::from(image.rgba[at + 3]);
+                alpha += solid;
+                for (sum, &value) in colour.iter_mut().zip(&image.rgba[at..at + 3]) {
+                    *sum += u32::from(value) * solid;
+                }
+            }
+            rgba.extend(colour.map(|sum| (sum / alpha.max(1)) as u8));
+            rgba.push((alpha / 4) as u8);
+        }
+    }
+    Image {
+        width,
+        height,
+        rgba,
+    }
+}
+
 /// The top left `w` by `h` pixels of `image`, `None` when it is smaller.
 fn crop(image: Image, w: u32, h: u32) -> Option<Image> {
     if image.width < w || image.height < h {
@@ -814,7 +844,13 @@ impl ContainerTextures {
                 (_, Some(rest)) => format!("{FONT_TEXTURES}{rest}.png"),
                 _ => format!("{GUI_TEXTURES}{name}.png"),
             };
-            if let Some(image) = read(&path, 0, 0).and_then(|image| crop(image, w, h)) {
+            // The logo is 512 pixels square in the jar, more than the atlas has room for; half
+            // of that is still a texel per pixel at GUI scale 2.
+            let shrink = index == Background::MojangLogo as usize;
+            if let Some(image) = read(&path, 0, 0)
+                .map(|image| if shrink { halve(image) } else { image })
+                .and_then(|image| crop(image, w, h))
+            {
                 if index == Background::SgaFont as usize {
                     textures.sga_advance = sga_advances(&image);
                 }
