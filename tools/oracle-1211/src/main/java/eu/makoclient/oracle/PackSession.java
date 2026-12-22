@@ -274,8 +274,10 @@ final class PackSession {
 		Files.createDirectories(folder);
 		File[] old = folder.toFile().listFiles();
 		for (File file : old == null ? new File[0] : old) {
-			if (file.isFile()) {
-				Files.delete(file.toPath());
+			try (var paths = Files.walk(file.toPath())) {
+				for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+					Files.delete(path);
+				}
 			}
 		}
 		File[] packs = fixtures(from).toFile().listFiles();
