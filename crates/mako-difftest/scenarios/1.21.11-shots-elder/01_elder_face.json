@@ -1,0 +1,147 @@
+{
+ "name": "01_elder_face",
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -4
+   ],
+   "to": [
+    10,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    10
+   ],
+   "to": [
+    10,
+    14,
+    10
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 20,
+   "commands": [
+    "particle minecraft:elder_guardian 0.5 5.6 0.5 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "particle minecraft:elder_guardian 0.5 5.6 0.5 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "particle minecraft:elder_guardian 0.5 5.6 0.5 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "particle minecraft:elder_guardian 0.5 5.6 0.5 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "particle minecraft:elder_guardian 0.5 5.6 0.5 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 220,
+   "commands": [
+    "tp @a 0.5 4 0.5 40 -20"
+   ]
+  },
+  {
+   "tick": 240,
+   "commands": [
+    "particle minecraft:elder_guardian 0.5 5.6 0.5 0 0 0 0 1 force"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "a03"
+  },
+  {
+   "ticks": 37,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "a08"
+  },
+  {
+   "ticks": 32,
+   "keys": ""
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "a15"
+  },
+  {
+   "ticks": 25,
+   "keys": ""
+  },
+  {
+   "ticks": 22,
+   "keys": "",
+   "screenshot": "a22"
+  },
+  {
+   "ticks": 18,
+   "keys": ""
+  },
+  {
+   "ticks": 27,
+   "keys": "",
+   "screenshot": "a27"
+  },
+  {
+   "ticks": 13,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "turned15"
+  }
+ ],
+ "cleanup": [
+  "fill -10 4 10 10 14 10 minecraft:air"
+ ]
+}
