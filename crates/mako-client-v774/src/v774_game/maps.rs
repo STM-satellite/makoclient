@@ -322,9 +322,10 @@ impl MapStore {
 /// (about 0.94 and 0.96; `1.21.11-map-shots` run 50494032577).
 pub const HELD_LIGHT: f32 = 0.94;
 
-/// The first cell of the map pictures, after the banners and the off hand's item cell.
+/// The first cell of the map pictures, after the passive mobs' cells (which reach past the
+/// banners and the off hand's item cell).
 pub fn map_start() -> u16 {
-    super::entities::offhand_item_slot() + 1
+    super::entities::passive_end().max(super::entities::offhand_item_slot() + 1)
 }
 
 fn background_cell() -> u16 {

@@ -523,7 +523,10 @@ impl MesherV774 {
                     if registry.is_air(state) {
                         continue;
                     }
-                    let Some(primary) = models.model(state) else {
+                    // A waterlogged block the mesh draws nothing for (a conduit) still has
+                    // its water.
+                    let modelled = models.model(state);
+                    let Some(primary) = modelled.or_else(|| models.water_model(state)) else {
                         continue;
                     };
                     // A block with no face to show needs no model picked for it.
@@ -558,7 +561,9 @@ impl MesherV774 {
                     // A waterlogged block or a water plant is drawn with the water that fills its cell.
                     let placed = models.placed_models(state, at);
                     let single = placed.is_none().then_some(primary);
-                    let water = models.water_model(state).map(|model| (model, true));
+                    let water = modelled
+                        .and(models.water_model(state))
+                        .map(|model| (model, true));
                     let block = single.into_iter().chain(placed.into_iter().flatten());
                     for (model, water_overlay) in block.map(|model| (model, false)).chain(water) {
                         let pass = if !fancy && model.is_leaves {

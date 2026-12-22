@@ -3,7 +3,7 @@ use mako_assets::MobTexture;
 
 use crate::entities::EntityMesh;
 use crate::mob_model::texture_origin;
-use crate::player_model::{PartKind, SkinBox, inventory_light};
+use crate::player_model::{PartKind, SkinBox, box_faces, inventory_light};
 
 const BOOK_DEPTH: f32 = 50.0;
 const SPREAD_BASE: f32 = 1.25;
@@ -53,64 +53,93 @@ impl EntityMesh {
     }
 
     pub fn table_book(&mut self, table: Vec3, yaw: f32, pose: &BookPose) {
-        let bob = TABLE_BOB_LIFT + (pose.time * TABLE_BOB_RATE).sin() * TABLE_BOB_REACH;
-        let base = Mat4::from_translation(table + Vec3::new(0.5, TABLE_TOP + bob, 0.5))
-            * Mat4::from_rotation_y(-yaw)
-            * Mat4::from_rotation_z(TABLE_TILT.to_radians());
+        let base = table_book_base(table, yaw, pose.time);
         self.book_boxes(base, pose, Mat3::IDENTITY);
     }
 
     fn book_boxes(&mut self, base: Mat4, pose: &BookPose, light: Mat3) {
-        let open = pose.open.clamp(0.0, 1.0);
-        let spread = ((pose.time * SPREAD_RATE).sin() * SPREAD_WOBBLE + SPREAD_BASE) * open;
-        let pivot = |sign: f32, angle: f32| {
-            base * Mat4::from_translation(Vec3::new(sign * spread.sin(), 0.0, 0.0) / UNIT)
-                * Mat4::from_rotation_y(angle)
-        };
-        let sweep = |angle: f32| {
-            base * Mat4::from_translation(Vec3::new(angle.sin(), 0.0, 0.0) / UNIT)
-                * Mat4::from_rotation_y(angle)
-        };
         let origin = texture_origin(MobTexture::EnchantBook);
-        let white = [1.0; 4];
-        let extra = [1.0, 0.0];
-        let t = SHEET_THICKNESS;
-        let pi = std::f32::consts::PI;
-        let parts: [(SkinBox, Mat4); 7] = [
-            (
-                book_box([0.0, 0.0], [-6.0, -5.0, 0.0], [6.0, 10.0, t]),
-                pivot(0.0, pi + spread),
-            ),
-            (
-                book_box([16.0, 0.0], [0.0, -5.0, 0.0], [6.0, 10.0, t]),
-                pivot(0.0, -spread),
-            ),
-            (
-                book_box([12.0, 0.0], [-1.0, -5.0, 0.0], [2.0, 10.0, t]),
-                base,
-            ),
-            (
-                book_box([0.0, 10.0], [0.0, -4.0, -0.99], [5.0, 8.0, 1.0]),
-                pivot(1.0, spread),
-            ),
-            (
-                book_box([12.0, 10.0], [0.0, -4.0, -0.01], [5.0, 8.0, 1.0]),
-                pivot(-1.0, -spread),
-            ),
-            (
-                book_box([24.0, 10.0], [0.0, -4.0, 0.0], [5.0, 8.0, t]),
-                sweep(spread - spread * 2.0 * pose.flip_right.clamp(0.0, 1.0)),
-            ),
-            (
-                book_box([24.0, 10.0], [0.0, -4.0, 0.0], [5.0, 8.0, t]),
-                sweep(spread - spread * 2.0 * pose.flip_left.clamp(0.0, 1.0)),
-            ),
-        ];
-        for (b, m) in &parts {
-            self.skin_box(b, *m, light, origin, white, extra);
+        for (b, m) in &book_parts(base, pose, -1.0) {
+            self.skin_box(b, *m, light, origin, [1.0; 4], [1.0, 0.0]);
         }
     }
 }
+
+/// Where the open book over an enchanting table is, turned by `yaw` radians to its reader.
+pub fn table_book_base(table: Vec3, yaw: f32, time: f32) -> Mat4 {
+    let bob = TABLE_BOB_LIFT + (time * TABLE_BOB_RATE).sin() * TABLE_BOB_REACH;
+    Mat4::from_translation(table + Vec3::new(0.5, TABLE_TOP + bob, 0.5))
+        * Mat4::from_rotation_y(-yaw)
+        * Mat4::from_rotation_z(TABLE_TILT.to_radians())
+}
+
+/// One face of the book: corners in blocks (top left, top right, bottom right, bottom left of
+/// its texture rectangle) and that rectangle `[u0, v0, u1, v1]` in texture pixels.
+#[derive(Debug, Clone, Copy)]
+pub struct BookQuad {
+    pub corners: [Vec3; 4],
+    pub uv: [f32; 4],
+}
+
+/// The faces of the book placed by `base`, for a renderer with its own vertex format.
+pub fn book_quads(base: Mat4, pose: &BookPose) -> impl Iterator<Item = BookQuad> {
+    // Both page blocks lie on their covers, as the real 1.21.11 frames show them.
+    book_parts(base, pose, 1.0).into_iter().flat_map(|(b, m)| {
+        box_faces(&b).into_iter().map(move |face| BookQuad {
+            corners: face.corners.map(|c| m.transform_point3(c / UNIT)),
+            uv: face.uv,
+        })
+    })
+}
+
+/// `left` is the side of the spine the left page block's hinge is moved to: 1 lays it on its
+/// cover; the 1.8.9 pass keeps its -1.
+fn book_parts(base: Mat4, pose: &BookPose, left: f32) -> [(SkinBox, Mat4); 7] {
+    // A lectern's book lies open wider than a table's ever does.
+    let open = pose.open.clamp(0.0, 1.2);
+    let spread = ((pose.time * SPREAD_RATE).sin() * SPREAD_WOBBLE + SPREAD_BASE) * open;
+    let pivot = |sign: f32, angle: f32| {
+        base * Mat4::from_translation(Vec3::new(sign * spread.sin(), 0.0, 0.0) / UNIT)
+            * Mat4::from_rotation_y(angle)
+    };
+    let sweep = |angle: f32| {
+        base * Mat4::from_translation(Vec3::new(angle.sin(), 0.0, 0.0) / UNIT)
+            * Mat4::from_rotation_y(angle)
+    };
+    let t = SHEET_THICKNESS;
+    let pi = std::f32::consts::PI;
+    [
+        (
+            book_box([0.0, 0.0], [-6.0, -5.0, 0.0], [6.0, 10.0, t]),
+            pivot(0.0, pi + spread),
+        ),
+        (
+            book_box([16.0, 0.0], [0.0, -5.0, 0.0], [6.0, 10.0, t]),
+            pivot(0.0, -spread),
+        ),
+        (
+            book_box([12.0, 0.0], [-1.0, -5.0, 0.0], [2.0, 10.0, t]),
+            base,
+        ),
+        (
+            book_box([0.0, 10.0], [0.0, -4.0, -0.99], [5.0, 8.0, 1.0]),
+            pivot(1.0, spread),
+        ),
+        (
+            book_box([12.0, 10.0], [0.0, -4.0, -0.01], [5.0, 8.0, 1.0]),
+            pivot(left, -spread),
+        ),
+        (
+            book_box([24.0, 10.0], [0.0, -4.0, 0.0], [5.0, 8.0, t]),
+            sweep(spread - spread * 2.0 * pose.flip_right.clamp(0.0, 1.0)),
+        ),
+        (
+            book_box([24.0, 10.0], [0.0, -4.0, 0.0], [5.0, 8.0, t]),
+            sweep(spread - spread * 2.0 * pose.flip_left.clamp(0.0, 1.0)),
+        ),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

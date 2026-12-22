@@ -3348,7 +3348,7 @@ pub fn draw_item(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
         Some(slot) => {
             ui.icon(x, y, CELL, CELL, slot, rgb(WHITE));
             if icon.glint {
-                ui.glint_icon(x, y, CELL, CELL, slot, crate::v774_hud::ITEM_GLINT_STRENGTH);
+                ui.glint_icon(x, y, CELL, CELL, slot);
             }
         }
         None => ui.rect(x, y, CELL, CELL, rgb(icon.rgb), 0.0),

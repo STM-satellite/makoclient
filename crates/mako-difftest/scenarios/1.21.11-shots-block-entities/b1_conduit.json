@@ -1,0 +1,144 @@
+{
+ "name": "b1_conduit",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -11,
+    3,
+    -9
+   ],
+   "to": [
+    11,
+    3,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    5
+   ],
+   "to": [
+    2,
+    8,
+    9
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    6
+   ],
+   "to": [
+    1,
+    7,
+    8
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    7
+   ],
+   "to": [
+    2,
+    4,
+    7
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    -2,
+    8,
+    7
+   ],
+   "to": [
+    2,
+    8,
+    7
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    7
+   ],
+   "to": [
+    -2,
+    7,
+    7
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    2,
+    5,
+    7
+   ],
+   "to": [
+    2,
+    7,
+    7
+   ],
+   "state": "minecraft:prismarine"
+  },
+  {
+   "from": [
+    0,
+    6,
+    7
+   ],
+   "to": [
+    0,
+    6,
+    7
+   ],
+   "state": "minecraft:conduit[waterlogged=true]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "gamemode": "spectator"
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @p",
+  "fill -11 4 -9 11 14 15 minecraft:air",
+  "fill -11 3 -9 11 3 15 minecraft:air",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 0,
+   "pitch": -8,
+   "screenshot": "conduit"
+  },
+  {
+   "ticks": 7,
+   "keys": "",
+   "yaw": 0,
+   "pitch": -8,
+   "screenshot": "conduit2"
+  }
+ ]
+}

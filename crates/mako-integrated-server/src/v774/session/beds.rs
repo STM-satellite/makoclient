@@ -25,6 +25,14 @@ const DAY: i64 = 24_000;
 const NIGHT: std::ops::RangeInclusive<i64> = 12_542..=23_459;
 const RAINY_NIGHT: std::ops::RangeInclusive<i64> = 12_010..=23_991;
 
+impl SleepConditions {
+    /// Whether it is plainly day again for a sleeper, with no storm dark enough to sleep
+    /// through (`dark_storm` is `Weather::dark_enough_to_sleep`).
+    pub fn day_again(time_of_day: i64, dark_storm: bool) -> bool {
+        !dark_storm && !RAINY_NIGHT.contains(&time_of_day.rem_euclid(DAY))
+    }
+}
+
 /// The bed a player lies in, by the position of its head.
 #[derive(Debug, Clone, Copy)]
 pub struct Sleep {
@@ -204,13 +212,22 @@ impl Session {
         if !near {
             return Self::say(out, "block.minecraft.bed.too_far_away", true);
         }
-        let covered = world
-            .block(head.x, head.y + 1, head.z)
-            .is_some_and(|state| {
-                self.config.blocks.render_class(state) == mako_world_v774::BlockRenderClass::Opaque
-            });
+        let covered = [head, Self::foot(head, facing)].iter().any(|part| {
+            world
+                .block(part.x, part.y + 1, part.z)
+                .is_some_and(|state| {
+                    self.config.blocks.render_class(state)
+                        == mako_world_v774::BlockRenderClass::Opaque
+                })
+        });
         if covered {
             return Self::say(out, "block.minecraft.bed.obstructed", true);
+        }
+        let taken = world
+            .block(head.x, head.y, head.z)
+            .is_some_and(|state| self.config.blocks.property(state, "occupied") == Some("true"));
+        if taken {
+            return Self::say(out, "block.minecraft.bed.occupied", true);
         }
         let spawn = [head.x, head.y, head.z];
         if self.bed_spawn != Some(spawn) {

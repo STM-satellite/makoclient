@@ -115,8 +115,9 @@ fn a_light_update_changes_what_the_unsent_sections_below_it_read() {
 #[test]
 fn relighting_an_unsent_section_keeps_the_rest_of_it() {
     let mut world = loaded(OVERWORLD, Dimension::OVERWORLD, true);
+    world.track_light_changes();
     assert!(world.set_block(4002, 200, 2, 1));
-    world.relight_sky_box([4002, 200, 2], [4002, 200, 2], 1, &|state| state != 0);
+    world.relight(&mut Vec::new());
     assert_eq!(world.sky_light(4002, 200, 2), Some(0));
     assert_eq!(world.sky_light(4002, 199, 2), Some(14));
     assert_eq!(world.sky_light(4014, 195, 14), Some(15));

@@ -4,11 +4,27 @@ use std::time::{Duration, Instant};
 use mako_render::BookPose;
 use rustc_hash::FxHashMap;
 
-use crate::enchant_ui::JavaRandom;
+use crate::JavaRandom;
 
 const TICK: Duration = Duration::from_millis(50);
 const MAX_CATCH_UP: u32 = 5;
 pub const READ_RANGE: f32 = 3.0;
+
+/// The reader a table at `centre` turns to: the nearest one within reach.
+pub fn nearest_reader(
+    centre: [f32; 3],
+    readers: impl IntoIterator<Item = [f32; 3]>,
+) -> Option<[f32; 3]> {
+    readers
+        .into_iter()
+        .map(|at| {
+            let d = [at[0] - centre[0], at[1] - centre[1], at[2] - centre[2]];
+            (d[0] * d[0] + d[1] * d[1] + d[2] * d[2], at)
+        })
+        .filter(|(distance, _)| *distance <= READ_RANGE * READ_RANGE)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, at)| at)
+}
 const OPEN_STEP: f32 = 0.1;
 const IDLE_TURN: f32 = 0.02;
 const TURN_EASE: f32 = 0.4;

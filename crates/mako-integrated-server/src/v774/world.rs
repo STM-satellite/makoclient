@@ -58,6 +58,7 @@ pub struct FlatWorld {
     layers: Vec<(BlockState, u32)>,
     chunks: HashMap<(i32, i32), Vec<Section>>,
     opacity: Option<LightOpacity>,
+    lit: LitChunks,
 }
 
 impl FlatWorld {
@@ -67,6 +68,7 @@ impl FlatWorld {
             layers,
             chunks: HashMap::new(),
             opacity: None,
+            lit: LitChunks::default(),
         }
     }
 
@@ -143,6 +145,7 @@ impl FlatWorld {
             return false;
         };
         let local_y = (y - self.dimension.min_y) as usize & 15;
+        self.lit.forget((x >> 4, z >> 4));
         let column = self.column_mut(x >> 4, z >> 4);
         match column.get_mut(index) {
             Some(section) => {
@@ -164,6 +167,22 @@ impl FlatWorld {
 
     pub fn set_light_opacity(&mut self, opacity: LightOpacity) {
         self.opacity = Some(opacity);
+    }
+
+    /// Sky light in a cell, 0 to 15; above the world it is 15.
+    pub fn sky_light(&mut self, x: i32, y: i32, z: i32) -> u8 {
+        let Some(height) = self
+            .section_index(y)
+            .map(|_| (y - self.dimension.min_y) as usize)
+        else {
+            return if y < self.dimension.min_y { 0 } else { 15 };
+        };
+        self.column_mut(x >> 4, z >> 4);
+        let table = self.opacity.as_ref();
+        let sections = &self.chunks[&(x >> 4, z >> 4)];
+        self.lit.level(x, height, z, sections, &|state| {
+            opacity_of(table, &[], state)
+        })
     }
 
     pub fn chunk_positions(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
@@ -189,6 +208,7 @@ impl FlatWorld {
         {
             return false;
         }
+        self.lit.forget((cx, cz));
         let column = self.column_mut(cx, cz);
         for &(y, ref section) in sections {
             column[usize::from(y)] = section.clone();
@@ -352,6 +372,41 @@ pub(super) fn opacity_of(
         None if state == AIR => 0,
         None if extra.contains(&state) => 1,
         None => 15,
+    }
+}
+
+/// Sky light of chunks already asked about, so that a block change is all that costs another run.
+#[derive(Debug, Default)]
+pub(super) struct LitChunks(HashMap<(i32, i32), Vec<Vec<u8>>>);
+
+const LIT_CHUNKS: usize = 256;
+
+impl LitChunks {
+    pub(super) fn forget(&mut self, chunk: (i32, i32)) {
+        self.0.remove(&chunk);
+    }
+
+    /// The level `height` blocks above the bottom of the world.
+    pub(super) fn level(
+        &mut self,
+        x: i32,
+        height: usize,
+        z: i32,
+        sections: &[Section],
+        opacity: &dyn Fn(BlockState) -> u8,
+    ) -> u8 {
+        let key = (x >> 4, z >> 4);
+        if self.0.len() >= LIT_CHUNKS && !self.0.contains_key(&key) {
+            self.0.clear();
+        }
+        let lit = self
+            .0
+            .entry(key)
+            .or_insert_with(|| sky_arrays(sections, opacity));
+        let cell = (height & 15) << 8 | ((z & 15) << 4 | (x & 15)) as usize;
+        lit.get(height >> 4)
+            .and_then(|section| section.get(cell / 2))
+            .map_or(15, |&pair| pair >> (cell % 2 * 4) & 15)
     }
 }
 
@@ -549,6 +604,13 @@ impl ServerWorld {
         match self {
             Self::Flat(world) => world.set_block(x, y, z, state),
             Self::Generated(world) => world.set_block(x, y, z, state),
+        }
+    }
+
+    pub fn sky_light(&mut self, x: i32, y: i32, z: i32) -> u8 {
+        match self {
+            Self::Flat(world) => world.sky_light(x, y, z),
+            Self::Generated(world) => world.sky_light(x, y, z),
         }
     }
 

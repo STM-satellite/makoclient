@@ -8,7 +8,7 @@ use mako_physics_v774::ProjectileKind;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::hand::{display_matrix, held_quads};
-use mako_render::v774::{EntityMeshV774, MobQuad, glint_scroll};
+use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world_v774::display;
 use mako_world_v774::{Entity, World};
 use rustc_hash::FxHashMap;
@@ -353,6 +353,7 @@ impl DroppedItems {
         arm: Mat4,
         left: bool,
         brightness: f32,
+        glint: bool,
         mesh: &mut EntityMeshV774,
     ) {
         let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
@@ -369,6 +370,9 @@ impl DroppedItems {
             &mut self.quads,
         );
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        if glint {
+            self.draw_glint(mesh);
+        }
     }
 
     /// The skull a baked item draws, if it is a skull: its kind and its sprite.
@@ -485,17 +489,8 @@ impl DroppedItems {
     }
 
     /// The enchantment glint over what was drawn last.
-    pub fn draw_glint(&self, seconds: f32, mesh: &mut EntityMeshV774) {
-        // The glint pattern lies in blocks around the first corner of what it covers.
-        let Some(origin) = self.quads.first().map(|quad| quad.corners[0]) else {
-            return;
-        };
-        mesh.push_glint(
-            &self.quads,
-            |corner| corner - origin,
-            glint_slot(),
-            glint_scroll(seconds),
-        );
+    pub fn draw_glint(&self, mesh: &mut EntityMeshV774) {
+        mesh.push_item_glint(&self.quads, [HELD_ATLAS; 2], glint_slot());
     }
 
     /// Draws one item entity at `position` (camera-relative feet). Items
@@ -531,11 +526,13 @@ impl DroppedItems {
 }
 
 /// Where a held item sits against the arm matrix `arm`: out in front of the hand with the
-/// model's third person display.
+/// model's third person display. A left hand mirrors the model's left-hand entry, or the right
+/// one's when it has none: the shield, the bow and every tool have their own.
 fn held_matrix(sprite: &HeldSprite, arm: Mat4, left: bool) -> Mat4 {
     let side = if left { -1.0 } else { 1.0 };
     let mut display = sprite.model.third_person;
     if left {
+        display = sprite.contexts.third_person_left.unwrap_or(display);
         display.translation[0] = -display.translation[0];
         display.rotation[1] = -display.rotation[1];
         display.rotation[2] = -display.rotation[2];
@@ -637,7 +634,7 @@ mod tests {
         let mut items = DroppedItems::default();
         items.ensure("minecraft:stick", &mut |_| Some(sprite(false)));
         let mut mesh = EntityMeshV774::default();
-        items.draw_held("minecraft:stick", mats[arm], left, 1.0, &mut mesh);
+        items.draw_held("minecraft:stick", mats[arm], left, 1.0, false, &mut mesh);
         assert!(!items.quads.is_empty());
         let corners: Vec<Vec3> = items.quads.iter().flat_map(|q| q.corners).collect();
         corners.iter().sum::<Vec3>() / corners.len() as f32
@@ -653,6 +650,24 @@ mod tests {
         let left = held_centre(true, [false, true]);
         assert!(left.x > 0.15 && left.x < 0.7, "{left}");
         assert!((left.y - right.y).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_shield_hangs_as_high_in_the_left_hand_as_in_the_right() {
+        let display = |pixels: [f32; 3]| ItemDisplay {
+            rotation: [0.0, 90.0, 0.0],
+            translation: pixels.map(|v| v / 16.0),
+            scale: [1.0; 3],
+        };
+        // The entries of the game's `item/shield` model.
+        let mut shield = sprite(true);
+        shield.model.third_person = display([10.0, 6.0, -4.0]);
+        shield.contexts.third_person_left = Some(display([10.0, 6.0, 12.0]));
+        let at = |left| held_matrix(&shield, Mat4::IDENTITY, left).transform_point3(Vec3::ZERO);
+        let (left, right) = (at(true), at(false));
+        assert!((left.y - right.y).abs() < 1e-5, "{left} {right}");
+        assert!((left.z - right.z).abs() < 1e-5, "{left} {right}");
+        assert!((left.x + right.x).abs() < 1e-5, "{left} {right}");
     }
 
     #[test]
@@ -789,7 +804,7 @@ mod tests {
         items.draw_display_item("minecraft:stone", 7, Mat4::IDENTITY, 1.0, &mut mesh);
         items.draw_display_item("minecraft:apple", 7, Mat4::IDENTITY, 1.0, &mut mesh);
         let before = mesh.quad_count();
-        items.draw_glint(0.0, &mut mesh);
+        items.draw_glint(&mut mesh);
         assert_eq!(mesh.quad_count(), before);
     }
 }

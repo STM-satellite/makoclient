@@ -142,7 +142,7 @@ pub fn shape_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option
 }
 
 /// Quarter turns from south: south, west, north, east.
-fn turns_of(facing: &str) -> u8 {
+pub(super) fn turns_of(facing: &str) -> u8 {
     match facing {
         "west" => 1,
         "north" => 2,
@@ -168,7 +168,7 @@ fn turn_direction(direction: u8, turns: u8) -> u8 {
     }
 }
 
-fn turn(quad: ShapeQuad, turns: u8) -> ShapeQuad {
+pub(super) fn turn(quad: ShapeQuad, turns: u8) -> ShapeQuad {
     ShapeQuad {
         corners: quad.corners.map(|p| turn_point(p, turns)),
         uvs: quad.uvs,
@@ -230,7 +230,7 @@ const FACE_CORNERS: [[[f32; 3]; 4]; 6] = [
 /// How a face maps onto its texture rectangle: which block axis the texture's
 /// u and v run along and whether they run against it.
 #[derive(Debug, Clone, Copy)]
-struct Mapping {
+pub(super) struct Mapping {
     /// The rectangle `[u0, v0, u1, v1]` in texture pixels.
     rect: [f32; 4],
     u_axis: usize,
@@ -239,7 +239,7 @@ struct Mapping {
     v_reversed: bool,
 }
 
-const fn map(
+pub(super) const fn map(
     rect: [f32; 4],
     u_axis: usize,
     u_reversed: bool,
@@ -255,7 +255,7 @@ const fn map(
     }
 }
 
-fn face(min: [f32; 3], max: [f32; 3], direction: u8, mapping: Mapping) -> ShapeQuad {
+pub(super) fn face(min: [f32; 3], max: [f32; 3], direction: u8, mapping: Mapping) -> ShapeQuad {
     let unit = FACE_CORNERS[usize::from(direction)];
     let corners = unit.map(|c| {
         [
@@ -294,7 +294,7 @@ const Z: usize = 2;
 /// The six faces of a box laid out like a Minecraft model box: `u`, `v` is
 /// the texture offset and the box measures `w` (x) by `h` (y) by `d` (z).
 /// The front is the south side.
-fn model_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
+pub(super) fn model_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
     let max = [min[0] + w, min[1] + h, min[2] + d];
     vec![
         // Top: the strip's upper edge is the front.
@@ -352,7 +352,7 @@ fn model_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<Shape
 /// A model box as the game draws entity models (upside down): the strip's
 /// first square is the underside and the second the top, the reverse of
 /// [`model_box`].
-fn entity_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
+pub(super) fn entity_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
     let mut quads = model_box(min, u, v, w, h, d);
     let (top, bottom) = (quads[0].uvs, quads[1].uvs);
     quads[0].uvs = bottom;

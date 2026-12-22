@@ -60,6 +60,14 @@ final class Scenario {
 	@SerializedName("shot_after_frame")
 	boolean shotAfterFrame;
 	/** Writes `block-sounds.json` and `sound-events.json` next to this trace. */
+	@SerializedName("dump_light_table")
+	boolean dumpLightTable;
+	/**
+	 * Boxes (x0, y0, z0, x1, y1, z1) whose client sky light, block light and block states every
+	 * screenshot's state records; the chunk packets around them go into the trace as light_wire.
+	 */
+	@SerializedName("light_boxes")
+	int[][] lightBoxes = new int[0][];
 	@SerializedName("dump_block_sounds")
 	boolean dumpBlockSounds;
 	/** Writes `sounds-catalog.json`: the game's sounds.json reduced to attenuation distances and music events. */
@@ -403,6 +411,10 @@ final class Scenario {
 		String tag;
 		/** `main` or `off`. */
 		String hand = "main";
+		/** The recorded player swings, not the tagged entities. */
+		boolean self;
+		/** With `self`: send the animation packet alone, past the server's "already swinging" check. */
+		boolean raw;
 	}
 
 	static final class Window {
@@ -457,6 +469,10 @@ final class Scenario {
 		Double scroll;
 		/** Characters typed into the open screen one by one (the real charTyped path), for sign and book editors. */
 		String text;
+		/** GLFW key codes pressed, in order, through the real keyboard handler; they stay down. */
+		List<Integer> press = new ArrayList<>();
+		/** GLFW key codes let go of through the real keyboard handler, after the presses. */
+		List<Integer> lift = new ArrayList<>();
 	}
 
 	static final class ServerBlock {

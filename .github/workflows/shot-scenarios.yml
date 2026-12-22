@@ -79,7 +79,13 @@ jobs:
           set -euo pipefail
           case "$STATE_RUN" in ''|*[!0-9]*) echo "state_run must be a number"; exit 1 ;; esac
           mkdir -p real
-          gh run download "$STATE_RUN" -D real --repo "$GITHUB_REPOSITORY"
+          # A rerun keeps the failed attempt's artifact under the same name: take the newest of each.
+          ids="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STATE_RUN/artifacts?per_page=100" \
+            --jq '[.artifacts[] | select(.expired | not)] | group_by(.name) | map(max_by(.created_at).id) | .[]')"
+          for id in $ids; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "real/$id.zip"
+            unzip -q "real/$id.zip" -d "real/$id"
+          done
           state="$(find real -name '*.state.json' -print -quit)"
           [ -n "$state" ] || { echo "no state.json in run $STATE_RUN"; exit 1; }
           echo "STATE_DIR=$(dirname "$state")" >> "$GITHUB_ENV"

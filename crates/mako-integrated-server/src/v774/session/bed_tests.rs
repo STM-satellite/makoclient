@@ -60,6 +60,19 @@ fn at(time_of_day: i64) -> SleepConditions {
     }
 }
 
+/// A player asleep in the bed at the returned position, for the server's own tests.
+pub(in crate::v774) fn sleeper() -> (ServerConfig, ServerWorld, Session, BlockPos) {
+    let mut room = room();
+    room.click(at(13_000));
+    assert!(room.session.is_sleeping());
+    (
+        room.session.config.clone(),
+        room.world,
+        room.session,
+        room.bed,
+    )
+}
+
 /// The chat messages of `out` as (translation key, action bar).
 fn said(out: &Output) -> Vec<(String, bool)> {
     out.own
@@ -104,6 +117,35 @@ fn a_bed_by_day_only_sets_the_spawn() {
         said(&room.click(at(1000))),
         [("block.minecraft.bed.no_sleep".into(), true)]
     );
+}
+
+/// What the real server answered to these beds (`1.21.11-bed-rules`): neither sets the spawn.
+#[test]
+fn a_covered_foot_or_a_taken_bed_turns_the_player_away() {
+    let mut covered = room();
+    let y = covered.bed.y;
+    assert!(covered.world.set_block(0, y + 1, 1, 1));
+    assert_eq!(
+        said(&covered.click(at(13_000))),
+        [("block.minecraft.bed.obstructed".into(), true)]
+    );
+    assert!(!covered.session.is_sleeping());
+
+    let mut taken = room();
+    assert!(taken.world.set_block(0, y, 2, 103));
+    assert_eq!(
+        said(&taken.click(at(13_000))),
+        [("block.minecraft.bed.occupied".into(), true)]
+    );
+    assert!(!taken.session.is_sleeping());
+}
+
+#[test]
+fn a_sleeper_gets_up_when_the_day_storm_thins() {
+    assert!(!SleepConditions::day_again(6_000, true));
+    assert!(SleepConditions::day_again(6_000, false));
+    // A night that has just passed its last bed time does not wake anyone.
+    assert!(!SleepConditions::day_again(23_550, false));
 }
 
 #[test]

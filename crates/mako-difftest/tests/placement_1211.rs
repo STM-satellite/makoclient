@@ -23,10 +23,11 @@ use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::SpawnEntity;
 use mako_protocol::v774::entities::serverbound::UseItemOn;
-use mako_protocol::v774::hud::clientbound::PlayerRotation;
+use mako_protocol::v774::hud::clientbound::{Animate, PlayerRotation};
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart};
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::serverbound as play_sb;
+use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_world_v774::registry::{REGISTRY_ENTITY_TYPE, REGISTRY_ITEM};
@@ -1144,6 +1145,23 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
                     pitch: step.pitch.unwrap_or_else(|| local.pitch()),
                     relative_pitch: false,
                 });
+            }
+            // The server swinging the player's own arm (a bed, a sign): the recorded Animate
+            // packet, or `server_swings` for recordings made before those were listed.
+            let listed = scenario["server_swings"]
+                .as_array()
+                .is_some_and(|ticks| ticks.iter().any(|t| t.as_u64() == Some(tick as u64 + 1)));
+            let received = want["packets"]
+                .as_array()
+                .is_some_and(|list| list.iter().any(|p| p["type"] == "recv_animate"));
+            if listed || received {
+                local.apply_event(
+                    &PlayEvent::Animate(Animate {
+                        entity_id: local.entity_id(),
+                        animation: 0,
+                    }),
+                    &mut out,
+                );
             }
             let first = n == 0;
             apply_server_block_packets(

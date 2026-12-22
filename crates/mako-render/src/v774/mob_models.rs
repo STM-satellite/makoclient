@@ -459,7 +459,7 @@ const COW_HEAD: [Cube; 4] = [
     c([0.0, 0.0], [-4.0, -4.0, -6.0], [8.0, 8.0, 6.0]),
     c([22.0, 0.0], [-5.0, -5.0, -4.0], [1.0, 3.0, 1.0]),
     c([22.0, 0.0], [4.0, -5.0, -4.0], [1.0, 3.0, 1.0]),
-    c([0.0, 32.0], [-3.0, -1.0, -7.0], [6.0, 3.0, 1.0]),
+    c([0.0, 32.0], [-3.0, -1.0, -7.0], [6.0, 3.0, 2.0]),
 ];
 const COW_BODY: [Cube; 2] = [
     c([18.0, 4.0], [-6.0, -10.0, -7.0], [12.0, 18.0, 10.0]),
@@ -1168,7 +1168,13 @@ pub(crate) fn push_cube(
         let corners = face
             .corners
             .map(|corner| m.transform_point3(corner * PIXEL));
-        let [u0, v0, u1, v1] = face.uv;
+        let [u0, mut v0, u1, mut v1] = face.uv;
+        // A box's underside runs the same way up as its top: the cow's net has a pink row in
+        // the underside's square next to the udder, and the real client shows it there
+        // (`1.21.11-shots-crystal/53_cow_top`).
+        if face.normal == Vec3::Y {
+            std::mem::swap(&mut v0, &mut v1);
+        }
         out.push(MobQuad {
             corners,
             uvs: [
@@ -3671,7 +3677,8 @@ mod tests {
     fn cow_muzzle_and_udder() {
         let m = mob_model("minecraft:cow").unwrap();
         let head = &m.parts[0];
-        assert_eq!(head.cubes[3].size, [6.0, 3.0, 1.0]);
+        // The net in the texture is 16 texels wide: twice the width of 6 and twice the depth.
+        assert_eq!(head.cubes[3].size, [6.0, 3.0, 2.0]);
         assert_eq!(head.cubes[3].uv, [0.0, 32.0]);
         let body = &m.parts[1];
         assert_eq!(body.cubes[0].size, [12.0, 18.0, 10.0]);

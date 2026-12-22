@@ -425,6 +425,11 @@ pub fn projectile_start() -> u16 {
     armour::armour_start() + armour::ARMOUR_CELLS
 }
 
+/// The first texture cell after the passive mobs' region.
+pub fn passive_end() -> u16 {
+    passive::region_end()
+}
+
 /// The first texture cell after the projectiles, glint, shadow and fire frames.
 pub fn projectile_end() -> u16 {
     fire_slot(1) + 1
@@ -1281,7 +1286,6 @@ pub struct EntitiesV774Client {
     display_motion: crate::v774_displays::Interpolator,
     /// The boxes of the block a shadow is looking at, kept to not allocate each frame.
     shadow_boxes: Vec<mako_physics_v774::Aabb>,
-    glint_seconds: f32,
     frame_dt: f32,
 }
 
@@ -1560,7 +1564,10 @@ impl EntitiesV774Client {
                 .player_slots
                 .get(menu)
                 .filter(|stack| !stack.is_empty())
-                .and_then(|stack| world.item_name(stack.item_id))
+                .and_then(|stack| {
+                    let glints = crate::v774_hud::glints(stack, &world.registries);
+                    Some((world.item_name(stack.item_id)?, glints))
+                })
         };
         // The right arm's item, then the left's.
         let mut items = [held(36 + hands.selected.clamp(0, 8) as usize), held(45)];
@@ -1621,6 +1628,9 @@ impl EntitiesV774Client {
                 false,
                 worn.tint,
             );
+            if crate::v774_hud::glints(stack, &world.registries) {
+                mesh.push_armour_glint(&self.armour_quads, glint_slot());
+            }
             if let Some(overlay) = worn.overlay {
                 model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
                 place(&mut self.armour_quads);
@@ -1638,9 +1648,9 @@ impl EntitiesV774Client {
             .into_iter()
             .zip([("right_arm", false), ("left_arm", true)])
         {
-            if let (Some(item), Some(part)) = (item, model.part_index(part)) {
+            if let (Some((item, glint)), Some(part)) = (item, model.part_index(part)) {
                 let arm = matrix * self.part_mats.0[part];
-                self.dropped.draw_held(item, arm, left, 1.0, mesh);
+                self.dropped.draw_held(item, arm, left, 1.0, glint, mesh);
             }
         }
     }
@@ -1897,7 +1907,6 @@ impl EntitiesV774Client {
             scene.dt
         };
         self.display_motion.advance(dt);
-        self.glint_seconds = (self.glint_seconds + dt.clamp(0.0, 1.0)) % 600.0;
         self.frame_dt = dt;
         // At most eight ticks at a time: the motions drop what is beyond ten.
         let mut left = dt;
@@ -2042,7 +2051,7 @@ impl EntitiesV774Client {
                                 if stack
                                     .is_some_and(|s| crate::v774_hud::glints(s, &world.registries))
                                 {
-                                    self.dropped.draw_glint(self.glint_seconds, mesh);
+                                    self.dropped.draw_glint(mesh);
                                 }
                             }
                         }
@@ -2204,7 +2213,7 @@ impl EntitiesV774Client {
                         self.dropped
                             .draw_display_item(name, context, pose, brightness, mesh);
                         if crate::v774_hud::glints(stack, &world.registries) {
-                            self.dropped.draw_glint(self.glint_seconds, mesh);
+                            self.dropped.draw_glint(mesh);
                         }
                     }
                 }
@@ -2322,7 +2331,7 @@ impl EntitiesV774Client {
                 } else {
                     self.dropped.draw(item, &look, mesh);
                     if crate::v774_hud::glints(stack, &world.registries) {
-                        self.dropped.draw_glint(self.glint_seconds, mesh);
+                        self.dropped.draw_glint(mesh);
                     }
                 }
                 let shadow = Shadow {
@@ -2741,6 +2750,9 @@ impl EntitiesV774Client {
                 false,
                 worn.tint,
             );
+            if crate::v774_hud::glints(stack, &world.registries) {
+                mesh.push_armour_glint(&self.armour_quads, glint_slot());
+            }
             if let Some(overlay) = worn.overlay {
                 model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
                 let quads = &self.armour_quads;
@@ -2786,7 +2798,12 @@ impl EntitiesV774Client {
                         );
                     }
                 } else {
-                    self.dropped.draw_held(item, matrix, left, brightness, mesh);
+                    let glint = entity
+                        .equipment
+                        .get(&hand)
+                        .is_some_and(|stack| crate::v774_hud::glints(stack, &world.registries));
+                    self.dropped
+                        .draw_held(item, matrix, left, brightness, glint, mesh);
                 }
             }
         }

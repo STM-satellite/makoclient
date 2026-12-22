@@ -1,0 +1,9 @@
+{
+ "name": "reload_overlay",
+ "start": { "x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0 },
+ "blocks": [],
+ "steps": [
+  { "ticks": 30, "keys": "" },
+  { "ticks": 14, "keys": "", "reload": true, "screenshot": "full" }
+ ]
+}

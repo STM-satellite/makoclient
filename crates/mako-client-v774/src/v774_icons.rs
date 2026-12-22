@@ -90,6 +90,9 @@ fn pick_model(node: &Value) -> Option<(String, Vec<Value>)> {
     if let Some(base) = node.get("base").and_then(Value::as_str) {
         return Some((base.to_string(), Vec::new()));
     }
+    if let Some(found) = gui_case(node).and_then(pick_model) {
+        return Some(found);
+    }
     for key in ["fallback", "on_false", "on_true"] {
         if let Some(found) = node.get(key).and_then(pick_model) {
             return Some(found);
@@ -108,6 +111,23 @@ fn pick_model(node: &Value) -> Option<(String, Vec<Value>)> {
         }
     }
     None
+}
+
+/// The case of a select on `display_context` that applies to a slot.
+fn gui_case(node: &Value) -> Option<&Value> {
+    let property = node.get("property")?.as_str()?;
+    if strip_namespace(property) != "display_context" {
+        return None;
+    }
+    let is_gui = |when: &Value| match when {
+        Value::Array(values) => values.iter().any(|value| value == "gui"),
+        value => value == "gui",
+    };
+    node.get("cases")?
+        .as_array()?
+        .iter()
+        .find(|case| case.get("when").is_some_and(is_gui))?
+        .get("model")
 }
 
 fn json_color(value: &Value) -> Option<u32> {
@@ -1442,6 +1462,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(pick_model(&select).unwrap().0, "minecraft:item/c");
+    }
+
+    #[test]
+    fn a_slot_shows_the_gui_case_of_a_display_context_select() {
+        let spear: Value = serde_json::from_str(
+            r#"{"type":"minecraft:select","property":"minecraft:display_context","cases":[{"when":["gui","ground"],"model":{"type":"minecraft:model","model":"minecraft:item/spear"}}],"fallback":{"type":"minecraft:model","model":"minecraft:item/spear_in_hand"}}"#,
+        )
+        .unwrap();
+        assert_eq!(pick_model(&spear).unwrap().0, "minecraft:item/spear");
     }
 
     fn icons_with_slots(slots: u16) -> (ItemIcons, Rc<RefCell<Vec<u16>>>) {

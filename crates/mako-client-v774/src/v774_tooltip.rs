@@ -850,6 +850,33 @@ pub fn map_lines(slot: &Slot, locked: Option<bool>, lang: &Lang, out: &mut Vec<T
 }
 
 /// The tooltip of `slot` as plain lines with their base colour; empty for an empty slot.
+/// What advanced tooltips (F3+H) add under an item's lines: its wear and its id.
+pub fn advanced_lines(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    items: &ItemRegistry,
+    lang: &Lang,
+    out: &mut Vec<TooltipLine>,
+) {
+    let mut line = |text: String, color: u32| {
+        out.push(TooltipLine {
+            text,
+            color,
+            italic: false,
+        });
+    };
+    let (damage, max) = crate::v774_hud_mods::durability(slot, items);
+    if damage > 0 && max > 0 {
+        let text = tr(lang, "item.durability")
+            .replacen("%s", &(max - damage).max(0).to_string(), 1)
+            .replacen("%s", &max.to_string(), 1);
+        line(text, WHITE);
+    }
+    if let Some(id) = registry_name(slot, lookups, items) {
+        line(id.to_string(), DARK_GRAY);
+    }
+}
+
 pub fn lines(
     slot: &Slot,
     lookups: &RegistryLookups,

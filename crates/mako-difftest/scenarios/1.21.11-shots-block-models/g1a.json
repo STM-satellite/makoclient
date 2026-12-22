@@ -1,0 +1,683 @@
+{
+ "name": "g1a",
+ "start": {
+  "x": -3.5,
+  "y": 7.0,
+  "z": -0.5,
+  "yaw": 0.0,
+  "pitch": 45.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -11,
+    3,
+    -9
+   ],
+   "to": [
+    11,
+    3,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    6,
+    -1
+   ],
+   "to": [
+    -4,
+    6,
+    -1
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    2
+   ],
+   "to": [
+    -7,
+    4,
+    2
+   ],
+   "state": "minecraft:oak_stairs[facing=north]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    2
+   ],
+   "to": [
+    -5,
+    4,
+    2
+   ],
+   "state": "minecraft:oak_stairs[facing=east,half=top]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    2
+   ],
+   "to": [
+    -3,
+    4,
+    2
+   ],
+   "state": "minecraft:stone_brick_stairs[facing=north,shape=inner_left]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    2
+   ],
+   "to": [
+    -1,
+    4,
+    2
+   ],
+   "state": "minecraft:stone_brick_stairs[facing=south,shape=outer_right]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    2
+   ],
+   "to": [
+    1,
+    4,
+    2
+   ],
+   "state": "minecraft:brick_stairs[facing=west,half=top,shape=inner_right]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    2
+   ],
+   "to": [
+    3,
+    4,
+    2
+   ],
+   "state": "minecraft:oak_slab"
+  },
+  {
+   "from": [
+    5,
+    4,
+    2
+   ],
+   "to": [
+    5,
+    4,
+    2
+   ],
+   "state": "minecraft:oak_slab[type=top]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    2
+   ],
+   "to": [
+    7,
+    4,
+    2
+   ],
+   "state": "minecraft:stone_slab[type=double]"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    4
+   ],
+   "to": [
+    -7,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    4
+   ],
+   "to": [
+    -5,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_fence_gate"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    4
+   ],
+   "to": [
+    -3,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_fence_gate[open=true]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    4
+   ],
+   "to": [
+    -1,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_fence_gate[in_wall=true,facing=east]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    4
+   ],
+   "to": [
+    1,
+    4,
+    4
+   ],
+   "state": "minecraft:cobblestone_wall"
+  },
+  {
+   "from": [
+    3,
+    4,
+    4
+   ],
+   "to": [
+    3,
+    4,
+    4
+   ],
+   "state": "minecraft:stone_brick_wall[north=tall,south=low,up=true]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    4
+   ],
+   "to": [
+    5,
+    4,
+    4
+   ],
+   "state": "minecraft:cobblestone_wall[east=low,west=tall]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    4
+   ],
+   "to": [
+    7,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_fence[east=true]"
+  },
+  {
+   "from": [
+    8,
+    4,
+    4
+   ],
+   "to": [
+    8,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_fence[west=true]"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    6
+   ],
+   "to": [
+    -7,
+    4,
+    6
+   ],
+   "state": "minecraft:glass_pane"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    6
+   ],
+   "to": [
+    -5,
+    4,
+    6
+   ],
+   "state": "minecraft:glass_pane[east=true,west=true]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    6
+   ],
+   "to": [
+    -3,
+    4,
+    6
+   ],
+   "state": "minecraft:iron_bars[north=true,south=true,east=true,west=true]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    6
+   ],
+   "to": [
+    -1,
+    4,
+    6
+   ],
+   "state": "minecraft:red_stained_glass_pane[north=true,east=true]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    6
+   ],
+   "to": [
+    1,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_door[half=lower]"
+  },
+  {
+   "from": [
+    1,
+    5,
+    6
+   ],
+   "to": [
+    1,
+    5,
+    6
+   ],
+   "state": "minecraft:oak_door[half=upper]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    6
+   ],
+   "to": [
+    3,
+    4,
+    6
+   ],
+   "state": "minecraft:iron_door[half=lower,open=true]"
+  },
+  {
+   "from": [
+    3,
+    5,
+    6
+   ],
+   "to": [
+    3,
+    5,
+    6
+   ],
+   "state": "minecraft:iron_door[half=upper,open=true]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    6
+   ],
+   "to": [
+    5,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_trapdoor"
+  },
+  {
+   "from": [
+    7,
+    4,
+    6
+   ],
+   "to": [
+    7,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_trapdoor[open=true,facing=north]"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    8
+   ],
+   "to": [
+    -7,
+    4,
+    8
+   ],
+   "state": "minecraft:iron_trapdoor[half=top]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    8
+   ],
+   "to": [
+    -5,
+    4,
+    8
+   ],
+   "state": "minecraft:rail[shape=north_south]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    8
+   ],
+   "to": [
+    -3,
+    4,
+    8
+   ],
+   "state": "minecraft:rail[shape=south_east]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    9
+   ],
+   "to": [
+    -1,
+    4,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    8
+   ],
+   "to": [
+    -1,
+    4,
+    8
+   ],
+   "state": "minecraft:rail[shape=ascending_south]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    8
+   ],
+   "to": [
+    2,
+    4,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    4,
+    8
+   ],
+   "to": [
+    1,
+    4,
+    8
+   ],
+   "state": "minecraft:powered_rail[shape=ascending_east]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    8
+   ],
+   "to": [
+    3,
+    4,
+    8
+   ],
+   "state": "minecraft:powered_rail"
+  },
+  {
+   "from": [
+    5,
+    4,
+    8
+   ],
+   "to": [
+    5,
+    4,
+    8
+   ],
+   "state": "minecraft:detector_rail[shape=east_west]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    8
+   ],
+   "to": [
+    7,
+    4,
+    8
+   ],
+   "state": "minecraft:activator_rail"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    10
+   ],
+   "to": [
+    -7,
+    4,
+    10
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    11
+   ],
+   "to": [
+    -5,
+    4,
+    11
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    10
+   ],
+   "to": [
+    -5,
+    4,
+    10
+   ],
+   "state": "minecraft:wall_torch[facing=north]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    10
+   ],
+   "to": [
+    -3,
+    4,
+    10
+   ],
+   "state": "minecraft:redstone_torch"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    10
+   ],
+   "to": [
+    -1,
+    4,
+    10
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    1,
+    4,
+    10
+   ],
+   "to": [
+    1,
+    4,
+    10
+   ],
+   "state": "minecraft:lantern"
+  },
+  {
+   "from": [
+    3,
+    6,
+    10
+   ],
+   "to": [
+    3,
+    6,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    5,
+    10
+   ],
+   "to": [
+    3,
+    5,
+    10
+   ],
+   "state": "minecraft:lantern[hanging=true]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    10
+   ],
+   "to": [
+    5,
+    4,
+    10
+   ],
+   "state": "minecraft:soul_lantern"
+  },
+  {
+   "from": [
+    7,
+    6,
+    10
+   ],
+   "to": [
+    7,
+    6,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    7,
+    5,
+    10
+   ],
+   "to": [
+    7,
+    5,
+    10
+   ],
+   "state": "minecraft:iron_chain"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "gamemode": "survival"
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @p",
+  "fill -11 4 -9 11 14 15 minecraft:air",
+  "fill -11 3 -9 11 3 15 minecraft:air",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 45,
+   "screenshot": "v"
+  }
+ ]
+}

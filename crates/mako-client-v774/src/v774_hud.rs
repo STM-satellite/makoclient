@@ -102,9 +102,6 @@ const COUNT_SHADOW: u32 = 0x3f3f3f;
 /// Where the inventory's player stands (its feet) and where it looks, in panel pixels.
 pub const INV_PREVIEW_FEET: (f32, f32) = (50.5, 71.0);
 pub const INV_PREVIEW_LOOK: (f32, f32) = (51.0, 25.0);
-/// The game's default glint strength option.
-pub const ITEM_GLINT_STRENGTH: f32 = 0.75;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotIcon {
     pub rgb: u32,
@@ -450,7 +447,7 @@ pub fn draw_stack(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
         Some(slot) => {
             ui.icon(x, y, INV_ICON, INV_ICON, slot, rgb(WHITE));
             if icon.glint {
-                ui.glint_icon(x, y, INV_ICON, INV_ICON, slot, ITEM_GLINT_STRENGTH);
+                ui.glint_icon(x, y, INV_ICON, INV_ICON, slot);
             }
         }
         None => ui.rect(x, y, INV_ICON, INV_ICON, rgb(icon.rgb), 0.0),

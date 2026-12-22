@@ -31,5 +31,6 @@
     {"ticks": 3, "keys": ""},
     {"ticks": 1, "keys": "V", "yaw": -144.4623, "pitch": 3.9898},
     {"ticks": 6, "keys": ""}
-  ]
+  ],
+ "server_swings": [17]
 }

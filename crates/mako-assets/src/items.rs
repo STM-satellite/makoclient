@@ -1138,7 +1138,15 @@ fn bake_held_trident(
             .get("display")
             .and_then(|table| table.get("firstperson_lefthand"))
             .map(|value| ItemDisplay::from_json(Some(value))),
-        contexts: Box::default(),
+        contexts: Box::new(ContextDisplays {
+            ground: display("ground"),
+            fixed: display("fixed"),
+            gui: display("gui"),
+            third_person_left: model
+                .get("display")
+                .and_then(|table| table.get("thirdperson_lefthand"))
+                .map(|value| ItemDisplay::from_json(Some(value))),
+        }),
     })
 }
 
@@ -1522,7 +1530,13 @@ fn bake_shield(
         },
         special: None,
         first_person_left: display("firstperson_lefthand").map(|v| ItemDisplay::from_json(Some(v))),
-        contexts: Box::default(),
+        contexts: Box::new(ContextDisplays {
+            ground: ItemDisplay::from_json(display("ground")),
+            fixed: ItemDisplay::from_json(display("fixed")),
+            gui: ItemDisplay::from_json(display("gui")),
+            third_person_left: display("thirdperson_lefthand")
+                .map(|v| ItemDisplay::from_json(Some(v))),
+        }),
     })
 }
 

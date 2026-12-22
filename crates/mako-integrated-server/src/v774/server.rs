@@ -969,9 +969,13 @@ impl State {
     }
 
     fn leave(&mut self, id: u64) {
-        let Some(peer) = self.peers.remove(&id) else {
+        let Some(mut peer) = self.peers.remove(&id) else {
             return;
         };
+        let mut out = Output::default();
+        if peer.session.wake(&mut self.world, &mut out).is_ok() {
+            self.broadcast(&out.broadcast);
+        }
         if peer.announced {
             let mut payloads = Vec::new();
             if let Ok(payload) = (ent_cb::RemoveEntities {
@@ -1053,7 +1057,11 @@ impl State {
             let mut out = Output::default();
             let done = peer.session.sleep_tick();
             slept |= done;
-            if (done || peer.session.bed_broken(&mut self.world))
+            let day =
+                SleepConditions::day_again(self.time_of_day, self.weather.dark_enough_to_sleep());
+            if (done
+                || (day && peer.session.is_sleeping())
+                || peer.session.bed_broken(&mut self.world))
                 && peer.session.wake(&mut self.world, &mut out).is_err()
             {
                 continue;
@@ -1137,6 +1145,10 @@ impl State {
                 let _ = reply.send(self.world.block(x, y, z));
             }
             Inbound::Shutdown => {
+                // Nobody may stay in bed: the saved bed would count as taken for ever.
+                for peer in self.peers.values_mut() {
+                    let _ = peer.session.wake(&mut self.world, &mut Output::default());
+                }
                 if self.save.is_some() {
                     let result = self.save_world();
                     self.record_save_result(result);
@@ -1226,7 +1238,46 @@ fn thread_main(
 
 #[cfg(test)]
 mod tests {
-    use super::angle_byte;
+    use super::super::session::bed_tests::sleeper;
+    use super::*;
+
+    /// A saved bed that stayed taken would turn everyone away for ever.
+    #[test]
+    fn a_sleeper_who_leaves_or_closes_the_world_frees_the_bed() {
+        for message in [Inbound::Close(1), Inbound::Shutdown] {
+            let (config, world, session, bed) = sleeper();
+            let empty = config.blocks.default_state("minecraft:red_bed");
+            let mut state = State {
+                items: ItemEntities::new(),
+                mobs: Mobs::new(1),
+                physics: mako_physics_v774::BlockPhysicsTable::new(&config.blocks),
+                config,
+                world,
+                peers: HashMap::new(),
+                save: None,
+                save_error: None,
+                tick: 0,
+                world_age: 0,
+                time_of_day: 13_000,
+                weather: Weather::new(Default::default(), 0),
+            };
+            let taken = state.world.block(bed.x, bed.y, bed.z);
+            let (tx, _rx) = crossbeam_channel::unbounded();
+            let peer = Peer {
+                session,
+                tx,
+                announced: false,
+                last_pos: [0.0; 3],
+                last_yaw: 0,
+                last_pitch: 0,
+                last_attack: 0,
+            };
+            state.peers.insert(1, peer);
+            state.handle(message);
+            assert_ne!(taken, empty);
+            assert_eq!(state.world.block(bed.x, bed.y, bed.z), empty);
+        }
+    }
 
     #[test]
     fn angles_wrap_into_one_byte() {

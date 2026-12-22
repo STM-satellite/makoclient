@@ -198,6 +198,15 @@ impl Flow {
             .collect()
     }
 
+    /// The ids behind [`Self::pending_stack`].
+    pub fn pending_ids(&self) -> Vec<u128> {
+        self.entries
+            .iter()
+            .filter(|entry| matches!(entry.state, State::Active | State::Applying))
+            .map(|entry| entry.offer.uuid)
+            .collect()
+    }
+
     fn position(&self, uuid: u128) -> Option<usize> {
         self.entries
             .iter()
@@ -610,6 +619,19 @@ mod tests {
         assert!(flow.enter_play().is_empty());
         assert!(matches!(flow.push(numbered(2)).as_slice(), [Step::Ask(_)]));
         assert_eq!(replies(&flow.answer(2, true)), [ACCEPTED]);
+    }
+
+    #[test]
+    fn a_pack_that_arrives_during_a_reload_shows_in_the_pending_ids() {
+        let mut flow = allowed(Flow::new());
+        flow.push(numbered(1));
+        assert!(flow.downloaded(1, Ok(pack())).contains(&Step::Reload));
+        let building = flow.pending_ids();
+        flow.push(numbered(2));
+        assert!(!flow.downloaded(2, Ok(pack())).contains(&Step::Reload));
+        assert_ne!(flow.pending_ids(), building);
+        assert_eq!(replies(&flow.reloaded(true)), [LOADED, LOADED]);
+        assert!(flow.reloaded(true).is_empty());
     }
 
     #[test]

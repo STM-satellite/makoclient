@@ -1,0 +1,145 @@
+{
+ "name": "01_nether",
+ "start": {
+  "x": 4000.5,
+  "y": 40,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    3990,
+    39,
+    -8
+   ],
+   "to": [
+    4010,
+    39,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "light_boxes": [
+  [
+   3994,
+   36,
+   -6,
+   4008,
+   46,
+   8
+  ]
+ ],
+ "events": [
+  {
+   "tick": 121,
+   "commands": [
+    "execute in minecraft:the_nether run setblock 4000 40 0 torch"
+   ]
+  },
+  {
+   "tick": 181,
+   "commands": [
+    "execute in minecraft:the_nether run setblock 4000 40 0 air"
+   ]
+  },
+  {
+   "tick": 241,
+   "commands": [
+    "execute in minecraft:the_nether run setblock 4000 43 0 glowstone"
+   ]
+  },
+  {
+   "tick": 301,
+   "commands": [
+    "execute in minecraft:the_nether run fill 4001 40 -2 4001 43 2 stone"
+   ]
+  },
+  {
+   "tick": 361,
+   "commands": [
+    "execute in minecraft:the_nether run setblock 4001 43 0 stone_slab[type=top]"
+   ]
+  },
+  {
+   "tick": 421,
+   "commands": [
+    "execute in minecraft:the_nether run setblock 4001 43 0 oak_stairs[facing=south]"
+   ]
+  },
+  {
+   "tick": 481,
+   "commands": [
+    "execute in minecraft:the_nether run fill 4001 40 -2 4001 43 2 air",
+    "execute in minecraft:the_nether run setblock 4000 43 0 air"
+   ]
+  },
+  {
+   "tick": 541,
+   "commands": [
+    "execute in minecraft:the_nether run setblock 3998 39 4 lava"
+   ]
+  },
+  {
+   "tick": 621,
+   "commands": [
+    "execute in minecraft:the_nether run setblock 3998 39 4 stone"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 120,
+   "keys": "",
+   "screenshot": "base"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "torch"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "torch_gone"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "glowstone"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "wall"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "wall_slab"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "wall_stairs"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "wall_gone"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "lava"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "lava_gone"
+  }
+ ],
+ "dimension": "minecraft:the_nether"
+}

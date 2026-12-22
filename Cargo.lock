@@ -4691,6 +4691,7 @@ dependencies = [
  "mako-audio",
  "mako-auth",
  "mako-client-base",
+ "mako-client-survival",
  "mako-integrated-server",
  "mako-inventory",
  "mako-mods",

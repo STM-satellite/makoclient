@@ -107,6 +107,8 @@ pub struct HandItem<'a> {
     pub name: Option<&'a str>,
     /// How far the hand is lowered by the equip dip, 0 to 1.
     pub lowered: f32,
+    /// The item shows the enchantment glint.
+    pub glint: bool,
 }
 
 /// Whether the own skin is not drawn: the Invisibility effect or spectator mode. Armour and held
@@ -371,6 +373,13 @@ impl Hand {
             scene.brightness,
             false,
         );
+        if side.glint {
+            mesh.push_item_glint(
+                &self.quads,
+                [HELD_ATLAS; 2],
+                crate::v774_game::entities::glint_slot(),
+            );
+        }
         let name = item?;
         if self.uploaded[hand].as_deref() == Some(name) {
             return None;
@@ -426,6 +435,7 @@ mod tests {
             main: HandItem {
                 name: item,
                 lowered: 0.0,
+                glint: false,
             },
             off: HandItem::default(),
             left_handed: false,
@@ -601,6 +611,7 @@ mod tests {
     fn a_crossbow_charged_while_the_button_is_held_rests_in_the_off_hand() {
         let mut scene = scene(None);
         scene.off = HandItem {
+            glint: false,
             name: Some("minecraft:crossbow_arrow"),
             lowered: 0.0,
         };
@@ -648,6 +659,7 @@ mod tests {
         scene.off = HandItem {
             name: Some("minecraft:torch"),
             lowered: 0.0,
+            glint: false,
         };
         let [main, off] = hand.fill(&scene, [60, 61], |_| Some(sprite()), &mut mesh);
         assert_eq!(main.map(|u| u.slot), Some(60));

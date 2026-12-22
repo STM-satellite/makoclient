@@ -442,6 +442,8 @@ pub struct GameOptions {
     pub chat_height_unfocused: f32,
     pub reduced_debug_info: bool,
     pub advanced_item_tooltips: bool,
+    /// F3+P: the game pauses when its window loses focus.
+    pub pause_on_lost_focus: bool,
     pub skin_parts: u8,
     pub keys: KeyBinds,
     pub last_server: String,
@@ -499,6 +501,7 @@ impl Default for GameOptions {
             chat_height_unfocused: 0.44366196,
             reduced_debug_info: false,
             advanced_item_tooltips: false,
+            pause_on_lost_focus: true,
             skin_parts: 0x7f,
             keys: KeyBinds::default(),
             last_server: String::new(),
@@ -1283,6 +1286,11 @@ impl GameOptions {
                     self.reduced_debug_info = v;
                 }
             }
+            "pauseOnLostFocus" => {
+                if let Some(v) = parse_bool(value) {
+                    self.pause_on_lost_focus = v;
+                }
+            }
             "advancedItemTooltips" => {
                 if let Some(v) = parse_bool(value) {
                     self.advanced_item_tooltips = v;
@@ -1380,6 +1388,7 @@ impl GameOptions {
             format!("{}", self.chat_height_unfocused),
         );
         line("reducedDebugInfo", self.reduced_debug_info.to_string());
+        line("pauseOnLostFocus", self.pause_on_lost_focus.to_string());
         line(
             "advancedItemTooltips",
             self.advanced_item_tooltips.to_string(),

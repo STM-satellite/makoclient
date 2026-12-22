@@ -92,7 +92,6 @@ mod software_renderer;
 mod sound;
 mod startup;
 mod tab_complete;
-mod table_books;
 mod teardown;
 mod telemetry;
 mod theme_particles;

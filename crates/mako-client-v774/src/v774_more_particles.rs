@@ -899,46 +899,30 @@ pub fn make(
     Some(p)
 }
 
-/// The particle colour of a mob effect by its 1.21.11 registry id (the Minecraft Wiki's table),
-/// `None` for the instant effects, which have no swirl, and for ids it does not know.
-pub fn effect_colour(id: i32) -> Option<i32> {
-    Some(match id {
-        1 => 0x33EBFF,
-        2 => 0x8BAFE0,
-        3 => 0xD9C043,
-        4 => 0x4A4217,
-        5 => 0xFFC700,
-        8 => 0xFDFF84,
-        9 => 0x551D4A,
-        10 => 0xCD5CAB,
-        11 => 0x99453A,
-        12 => 0xFF9900,
-        13 => 0x98DAC0,
-        14 => 0xF6F6F6,
-        15 => 0x1F1F23,
-        16 => 0xC2FF66,
-        17 => 0x587653,
-        18 => 0x484D48,
-        19 => 0x87A363,
-        20 => 0x352A27,
-        21 => 0xF87D23,
-        22 => 0x2552A5,
-        24 => 0x94A061,
-        25 => 0xCEFFFF,
-        26 => 0x59C106,
-        27 => 0xC0A44D,
-        28 => 0xF3CFB9,
-        29 => 0x1DC2D1,
-        30 => 0x88A3BE,
-        31 => 0x0B6138,
-        32 => 0x44FF44,
-        33 => 0x292929,
-        34 => 0x16A6A6,
-        35 => 0xDE4058,
-        36 => 0xBDC9FF,
-        37 => 0x78695A,
-        38 => 0x99FFA3,
-        39 => 0x8C9B8C,
-        _ => return None,
-    })
+/// The swirl colour of a mob effect by its registry name, `None` for the instant effects, which
+/// have no swirl, and for names it does not know.
+pub fn effect_colour(name: &str) -> Option<i32> {
+    if matches!(
+        name,
+        "minecraft:instant_health" | "minecraft:instant_damage" | "minecraft:saturation"
+    ) {
+        return None;
+    }
+    match crate::v774_effect_colors::effect_color(name) {
+        0 => None,
+        colour => i32::try_from(colour).ok(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::effect_colour;
+
+    #[test]
+    fn swirls_take_the_colour_of_their_own_effect() {
+        assert_eq!(effect_colour("minecraft:hunger"), Some(0x58_7653));
+        assert_eq!(effect_colour("minecraft:night_vision"), Some(0xC2_FF66));
+        assert_eq!(effect_colour("minecraft:instant_health"), None);
+        assert_eq!(effect_colour("minecraft:unheard_of"), None);
+    }
 }

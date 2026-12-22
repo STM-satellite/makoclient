@@ -136,6 +136,99 @@ pub fn crack(
     }))
 }
 
+/// How many other diggers are remembered; the packet names any entity id it likes.
+const MAX_BREAKERS: usize = 256;
+/// Ticks a stage is kept without news of its digger.
+const BREAKER_TICKS: f32 = 400.0;
+/// How far from the camera a crack is drawn, to the block's centre.
+const CRACK_DISTANCE: f32 = 32.0;
+
+struct Breaker {
+    entity_id: i32,
+    block: [i32; 3],
+    stage: u8,
+    seen: f32,
+}
+
+type Cracked = ([i32; 3], u8, Option<BlockState>);
+
+/// The cracked blocks in sight: the own dig and the stages the server reports for other
+/// diggers, the highest stage where several dig one block.
+#[derive(Default)]
+pub struct Cracks {
+    others: Vec<Breaker>,
+    drawn: Vec<Cracked>,
+    wanted: Vec<Cracked>,
+    cubes: Vec<Crack>,
+    faces: Vec<FaceCrack>,
+}
+
+impl Cracks {
+    /// A Block Destruction packet: stage 0 to 9 shows, any other value takes it back.
+    pub fn report(&mut self, entity_id: i32, block: [i32; 3], stage: i8, now: f32) {
+        self.others.retain(|other| other.entity_id != entity_id);
+        if let Ok(stage) = u8::try_from(stage)
+            && stage < STAGES
+            && self.others.len() < MAX_BREAKERS
+        {
+            self.others.push(Breaker {
+                entity_id,
+                block,
+                stage,
+                seen: now,
+            });
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.others.clear();
+    }
+
+    /// The cracks to draw, or `None` when they are the ones last returned. `own` is the own
+    /// dig and its progress.
+    pub fn update(
+        &mut self,
+        own: Option<([i32; 3], f32)>,
+        eye: Vec3,
+        now: f32,
+        state_at: impl Fn([i32; 3]) -> Option<BlockState>,
+        models: &ModelSetV774,
+        registry: &BlockRegistry,
+    ) -> Option<(&[Crack], &[FaceCrack])> {
+        self.others
+            .retain(|other| now - other.seen <= BREAKER_TICKS);
+        self.wanted.clear();
+        let own = own.and_then(|(block, progress)| Some((block, crack_stage(progress)?)));
+        let others = self.others.iter().map(|other| (other.block, other.stage));
+        for (block, stage) in own.into_iter().chain(others) {
+            let centre = Vec3::new(block[0] as f32, block[1] as f32, block[2] as f32) + 0.5;
+            if centre.distance(eye) > CRACK_DISTANCE {
+                continue;
+            }
+            match self.wanted.iter_mut().find(|wanted| wanted.0 == block) {
+                Some(wanted) => wanted.1 = wanted.1.max(stage),
+                None => self.wanted.push((block, stage, state_at(block))),
+            }
+        }
+        if self.wanted == self.drawn {
+            return None;
+        }
+        self.drawn.clone_from(&self.wanted);
+        self.cubes.clear();
+        self.faces.clear();
+        for &(block, stage, state) in &self.drawn {
+            // The middle of the stage's tenth, so rounding cannot land in a neighbour.
+            let progress = (f32::from(stage) + 0.5) / f32::from(STAGES);
+            match crack(Some((block, progress)), models, registry, state) {
+                Some(BlockCrack::Cube(cube)) => self.cubes.push(cube),
+                Some(BlockCrack::Faces(faces)) => self.faces.push(faces),
+                None => {}
+            }
+        }
+        Some((&self.cubes, &self.faces))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -329,5 +422,37 @@ mod tests {
             crack(Some(([0; 3], f32::NAN)), &fx.models, &fx.registry, Some(1)),
             None
         );
+    }
+
+    #[test]
+    fn other_diggers_cracks_take_the_highest_stage_expire_and_stay_near() {
+        let fx = fixture();
+        let mut cracks = Cracks::default();
+        let near = [1, 0, 0];
+        let stages = |cracks: &mut Cracks, own, now| {
+            cracks
+                .update(own, Vec3::ZERO, now, |_| Some(2), &fx.models, &fx.registry)
+                .map(|(cubes, faces)| {
+                    assert!(cubes.is_empty());
+                    faces.iter().map(|f| (f.block, f.stage)).collect::<Vec<_>>()
+                })
+        };
+        assert_eq!(stages(&mut cracks, None, 0.0), None);
+        cracks.report(1, near, 3, 0.0);
+        cracks.report(2, near, 7, 0.0);
+        cracks.report(3, [40, 0, 0], 5, 0.0);
+        assert_eq!(stages(&mut cracks, None, 1.0), Some(vec![(near, 7)]));
+        // Nothing new: the renderer keeps what it has.
+        assert_eq!(stages(&mut cracks, None, 2.0), None);
+        // A stage outside 0 to 9 takes that digger's crack back.
+        cracks.report(2, near, -1, 3.0);
+        assert_eq!(stages(&mut cracks, None, 3.0), Some(vec![(near, 3)]));
+        let own = Some((near, 0.95));
+        assert_eq!(stages(&mut cracks, own, 4.0), Some(vec![(near, 9)]));
+        assert_eq!(stages(&mut cracks, None, 401.0), Some(Vec::new()));
+        for entity in 0..1000 {
+            cracks.report(entity, near, 1, 500.0);
+        }
+        assert_eq!(cracks.others.len(), MAX_BREAKERS);
     }
 }

@@ -114,6 +114,13 @@ impl Controls {
         }
     }
 
+    /// The action of a bind that works whatever screen is open: screenshot and fullscreen.
+    pub fn works_everywhere(&self, bind: Bind) -> Option<Action> {
+        [Action::Screenshot, Action::Fullscreen]
+            .into_iter()
+            .find(|&action| bind != Bind::None && self.binds.get(action) == bind)
+    }
+
     /// Records a key or mouse button change and returns the actions bound to it.
     /// Held movement keys update the state here; the caller handles the rest.
     pub fn bind_changed(
@@ -276,6 +283,16 @@ mod tests {
         assert_eq!(scroll_amount(1.0, 3.0, false, false), 3.0);
         assert_eq!(scroll_amount(1.0, 3.0, false, true), 1.0);
         assert_eq!(scroll_amount(1.0, 0.25, false, true), 0.25);
+    }
+
+    #[test]
+    fn only_screenshot_and_fullscreen_work_under_a_screen() {
+        let c = controls();
+        let under = |code| c.works_everywhere(Bind::Key(code));
+        assert_eq!(under(KeyCode::F2), Some(Action::Screenshot));
+        assert_eq!(under(KeyCode::F11), Some(Action::Fullscreen));
+        assert_eq!(under(KeyCode::F5), None);
+        assert_eq!(c.works_everywhere(Bind::None), None);
     }
 
     #[test]

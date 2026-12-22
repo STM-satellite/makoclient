@@ -1467,6 +1467,10 @@ fn column(page: Page, row: Row, which: usize, x: f32, y: f32) -> Option<(Item, R
 }
 
 impl OptionsScreen {
+    pub fn capturing(&self) -> bool {
+        self.capture.is_some()
+    }
+
     pub fn set_language(&mut self, lang: Lang) {
         self.lang = lang;
     }

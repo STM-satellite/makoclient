@@ -218,7 +218,7 @@ impl Phase {
 }
 
 #[cfg(test)]
-mod bed_tests;
+pub(super) mod bed_tests;
 mod beds;
 
 pub use beds::SleepConditions;

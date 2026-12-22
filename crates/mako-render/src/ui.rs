@@ -130,6 +130,8 @@ pub struct Ui {
     icon_nudge: f32,
     glint_time: f32,
     glint_tint: Color,
+    /// The 1.21.11 item glint's clock and Glint Strength.
+    item_glint: (crate::v774::GlintClock, f32),
     cells: HashMap<u64, u32>,
     cells_full: bool,
     cell_uploads: Vec<(u32, Box<[u8; mako_assets::GLYPH_CELL_BYTES]>)>,
@@ -169,6 +171,7 @@ impl Ui {
             icon_nudge: 0.0,
             glint_time: 0.0,
             glint_tint: VANILLA_GLINT_TINT,
+            item_glint: (crate::v774::GlintClock::new(0.0, 0.5), 0.75),
             cells: HashMap::new(),
             cells_full: false,
             cell_uploads: Vec::new(),
@@ -185,6 +188,11 @@ impl Ui {
         } else {
             VANILLA_GLINT_TINT
         };
+    }
+
+    /// The moment and the Glint Strength of the 1.21.11 item glint ([`Self::glint_icon`]).
+    pub fn set_item_glint(&mut self, clock: crate::v774::GlintClock, strength: f32) {
+        self.item_glint = (clock, strength);
     }
 
     pub fn set_glint_time(&mut self, seconds: f32) {
@@ -855,8 +863,9 @@ impl Ui {
     }
 
     /// The glint over a 1.21.11 icon-sheet item: the icon's alpha masks it, and `strength` (the
-    /// game's glint strength option, 0.75 by default) scales the glint picture.
-    pub fn glint_icon(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16, strength: f32) {
+    /// Glint Strength option scales the glint picture ([`Self::set_item_glint`]).
+    pub fn glint_icon(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16) {
+        let (clock, strength) = self.item_glint;
         if w <= 0.0 || h <= 0.0 || slot >= ICON_SLOTS || strength.is_nan() || strength <= 0.0 {
             return;
         }
@@ -879,7 +888,8 @@ impl Ui {
                 pos: [(x + lx) * s, (y + ly) * s],
                 uv: [u, v],
                 color: tint,
-                local: [lx, ly],
+                // The icon is 16 texels of its item, whatever size it is drawn at.
+                local: clock.item_uv([lx / w * 16.0, ly / h * 16.0]),
                 half: [0.0, 0.0],
                 shape: [0.0, 6.3],
                 clip: self.clip,
@@ -2210,9 +2220,10 @@ mod tests {
     fn an_icon_glint_is_one_quad_masked_by_the_icon_and_scaled_by_the_strength() {
         let mut ui = Ui::new();
         ui.begin(100, 100, 2.0);
-        ui.glint_icon(3.0, 4.0, 16.0, 16.0, 5, 0.75);
+        ui.glint_icon(3.0, 4.0, 16.0, 16.0, 5);
         assert_eq!(ui.vertices.len(), 4);
-        assert_eq!(ui.vertices[2].local, [16.0, 16.0]);
+        let clock = crate::v774::GlintClock::new(0.0, 0.5);
+        assert_eq!(ui.vertices[2].local, clock.item_uv([16.0, 16.0]));
         assert_eq!(ui.vertices[2].pos, [38.0, 40.0]);
         assert!(
             ui.vertices
@@ -2220,9 +2231,11 @@ mod tests {
                 .all(|v| v.color == [0.75, 0.75, 0.75, 1.0])
         );
         ui.begin(100, 100, 2.0);
-        ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5, 0.0);
-        ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5, f32::NAN);
-        ui.glint_icon(0.0, 0.0, 16.0, 16.0, u16::MAX, 0.75);
+        ui.glint_icon(0.0, 0.0, 16.0, 16.0, u16::MAX);
+        ui.set_item_glint(clock, 0.0);
+        ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5);
+        ui.set_item_glint(clock, f32::NAN);
+        ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5);
         assert!(ui.vertices.is_empty());
     }
 
