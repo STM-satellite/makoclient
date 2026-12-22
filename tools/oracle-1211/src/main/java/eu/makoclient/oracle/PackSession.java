@@ -525,7 +525,13 @@ final class PackSession {
 
 	/** A frame that may follow the last one by a single tick: each is written into a folder of its own. */
 	private static void burst(Minecraft mc, String name) throws IOException {
-		probe(mc, name);
+		Map<String, Object> entry = new LinkedHashMap<>();
+		entry.put("scenario", scenarios.get(index).get("name"));
+		entry.put("label", name);
+		entry.put("levelTicks", levelTicks);
+		entry.put("millis", System.currentTimeMillis());
+		entry.put("overlay", mc.getOverlay() == null ? "none" : mc.getOverlay().getClass().getSimpleName());
+		RESULTS.add(entry);
 		File dir = new File(new File(System.getProperty("mako.oracle.out", "."), "burst"), name);
 		Files.createDirectories(dir.toPath());
 		Screenshot.grab(dir, mc.getMainRenderTarget(), message -> { });
