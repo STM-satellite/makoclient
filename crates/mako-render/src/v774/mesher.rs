@@ -683,7 +683,7 @@ impl MesherV774 {
         section_idx: usize,
     ) {
         let center_sec = &center_col.sections[section_idx];
-        let center_sky = &center_col.sky_light[section_idx + 1];
+        let (center_sky, center_layer) = world.sky_source(center_col, section_idx + 1);
         let center_block = &center_col.block_light[section_idx + 1];
 
         for y in 0..SECTION_SIZE {
@@ -691,7 +691,7 @@ impl MesherV774 {
                 let dst = pad_index(0, y, z);
                 for x in 0..SECTION_SIZE {
                     self.padded[dst + x] = center_sec.get(x, y, z);
-                    self.sky[dst + x] = center_sky.get(x, y, z);
+                    self.sky[dst + x] = center_sky.get(x, center_layer.unwrap_or(y), z);
                     self.block[dst + x] = center_block.get(x, y, z);
                 }
             }
@@ -709,6 +709,13 @@ impl MesherV774 {
             a if a > SECTION_SIZE => (2, 0),
             a => (1, a - 1),
         };
+        // The sky light of the three light sections the padded grid reaches, per column.
+        let skies = cols.map(|col| {
+            col.map(|col| {
+                std::array::from_fn::<_, 3, _>(|i| world.sky_source(col, section_idx + i))
+            })
+        });
+
         let base_y = pos.y * SECTION_SIZE as i32;
         let min_y = world.dimension.min_y;
         let height = world.dimension.height;
@@ -740,8 +747,13 @@ impl MesherV774 {
                             };
                             match light_sec {
                                 Some((li, ly)) => {
-                                    self.sky[idx] =
-                                        col.sky_light.get(li).map_or(15, |l| l.get(lx, ly, lz));
+                                    self.sky[idx] = skies[cz * 3 + cx]
+                                        .and_then(|skies| {
+                                            skies.get(li.checked_sub(section_idx)?).copied()
+                                        })
+                                        .map_or(15, |(l, layer)| {
+                                            l.get(lx, layer.unwrap_or(ly), lz)
+                                        });
                                     self.block[idx] =
                                         col.block_light.get(li).map_or(0, |l| l.get(lx, ly, lz));
                                 }
@@ -1099,6 +1111,40 @@ mod tests {
             r##"{"parent": "minecraft:block/cube_all", "textures": {"all": "minecraft:block/oak_leaves"}}"##,
         );
         files
+    }
+
+    #[test]
+    fn a_block_placed_where_the_server_sent_no_light_is_lit_by_the_sky() {
+        let report = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]}
+        }"#;
+        let reg = BlockRegistry::from_blocks_report(report).unwrap();
+        let assets = sample_assets();
+        let models = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+        let mut world = World::new(Dimension::OVERWORLD);
+        let packet = include_bytes!("../../../mako-world-v774/tests/data/chunk_sky_overworld.bin");
+        world
+            .load_chunk(&ChunkData::decode(packet).unwrap())
+            .unwrap();
+        assert!(world.set_block(4002, 200, 2, 1));
+        let mesh = MesherV774::with_settings(TerrainSettings::default()).mesh_section(
+            &world,
+            &reg,
+            &models,
+            SectionPos {
+                x: 250,
+                y: 12,
+                z: 0,
+            },
+        );
+        let open_sky = VertexLight::flat(15, 0).sky;
+        assert!(!mesh.vertices.is_empty());
+        assert!(
+            mesh.vertices
+                .iter()
+                .all(|v| v.unpack_model().sky == open_sky)
+        );
     }
 
     fn empty_chunk(x: i32, z: i32, sky_fill: u8, block_fill: u8) -> ChunkData {

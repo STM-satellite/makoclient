@@ -1,0 +1,90 @@
+{
+ "name": "ev_14_spark_y",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    0,
+    4,
+    6
+   ],
+   "state": "minecraft:lightning_rod[facing=up]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 165,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "level_event": {
+    "type": 3002,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 1
+   }
+  },
+  {
+   "tick": 45,
+   "level_event": {
+    "type": 3002,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 1
+   }
+  },
+  {
+   "tick": 85,
+   "level_event": {
+    "type": 3002,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 1
+   }
+  }
+ ],
+ "cleanup": [
+  "fill -24 4 -10 24 12 40 minecraft:air",
+  "kill @e[type=!player]"
+ ]
+}

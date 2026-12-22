@@ -131,6 +131,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
 import net.minecraft.world.level.dimension.LevelStem;
 import net.minecraft.world.level.levelgen.WorldDimensions;
@@ -345,6 +346,7 @@ public final class Oracle {
 		if (shots) {
 			mc.options.bobView().set(scenario != null && scenario.bobView);
 		}
+		mc.options.fovEffectScale().set(scenario != null && scenario.fovEffects != null ? scenario.fovEffects : 1.0);
 		switch (phase) {
 			case HOP:
 				if (++waited > MAX_WAIT_TICKS) {
@@ -432,7 +434,7 @@ public final class Oracle {
 				capturing = false;
 				Map<String, Object> state = snapshot(mc.player, tick);
 				state.put("packets", packets);
-				if (scenario.shotAfterFrame) {
+				if (scenario.fovTrace || scenario.shotAfterFrame) {
 					state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
 				}
 				List<Map<String, Object>> played = Capture.drainSounds();
@@ -553,10 +555,35 @@ public final class Oracle {
 	private final java.util.List<net.minecraft.world.entity.player.PlayerModelPart> hiddenParts = new ArrayList<>();
 	private String savedLanguage;
 
+	private final Map<net.minecraft.client.KeyMapping, String> savedBinds = new LinkedHashMap<>();
+
+	private void bind(net.minecraft.client.KeyMapping mapping, String input) {
+		mapping.setKey(com.mojang.blaze3d.platform.InputConstants.getKey(input));
+	}
+
+	private void applyBinds(Minecraft mc, Scenario target) {
+		for (Map.Entry<String, String> entry : target.binds.entrySet()) {
+			net.minecraft.client.KeyMapping found = null;
+			for (net.minecraft.client.KeyMapping mapping : mc.options.keyMappings) {
+				if (mapping.getName().equals(entry.getKey())) {
+					found = mapping;
+				}
+			}
+			if (found == null) {
+				throw new IllegalStateException("no key binding named " + entry.getKey());
+			}
+			savedBinds.putIfAbsent(found, found.saveString());
+			bind(found, entry.getValue());
+			log("bind " + entry.getKey() + " = " + entry.getValue());
+		}
+		net.minecraft.client.KeyMapping.resetMapping();
+	}
+
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	private void applyOptions(Minecraft mc, Scenario target) {
 		mc.options.getSoundSourceOptionInstance(SoundSource.MASTER)
 				.set(target.masterVolume == null ? 0.0 : target.masterVolume);
+		applyBinds(mc, target);
 		for (Map.Entry<String, Double> entry : target.options.entrySet()) {
 			try {
 				Method accessor = Options.class.getMethod(entry.getKey());
@@ -626,6 +653,9 @@ public final class Oracle {
 
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	private void restoreOptions(Minecraft mc) {
+		savedBinds.forEach(this::bind);
+		savedBinds.clear();
+		net.minecraft.client.KeyMapping.resetMapping();
 		for (Map.Entry<String, Object> entry : savedOptions.entrySet()) {
 			try {
 				Method accessor = Options.class.getMethod(entry.getKey());
@@ -859,6 +889,9 @@ public final class Oracle {
 			entry.put("particles", effect.isVisible());
 		}
 		state.put("effects", effects);
+		if (scenario.lightProbe.length > 0) {
+			state.put("light", probedLight(mc));
+		}
 		try {
 			// The levels the sky, fog and clouds are drawn with (the client's smoothed values at the frame's partial tick).
 			state.put("rain_level", (Float) findMethod(mc.level.getClass(), "getRainLevel", float.class).invoke(mc.level, 1.0F));
@@ -1249,6 +1282,40 @@ public final class Oracle {
 			IntegratedServer server = mc.getSingleplayerServer();
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
+			}
+			if (event.levelEvent != null) {
+				Scenario.LevelEventSpec spec = event.levelEvent;
+				server.execute(() -> {
+					var pos = new net.minecraft.core.BlockPos(spec.pos[0], spec.pos[1], spec.pos[2]);
+					if (spec.global) {
+						server.overworld().globalLevelEvent(spec.type, pos, spec.data);
+					} else {
+						server.overworld().levelEvent(null, spec.type, pos, spec.data);
+					}
+				});
+			}
+			if (event.sendParticles != null) {
+				Scenario.ParticleSpec spec = event.sendParticles;
+				server.execute(() -> {
+					var type = (net.minecraft.core.particles.SimpleParticleType) BuiltInRegistries.PARTICLE_TYPE.getValue(Identifier.parse(spec.type));
+					server.overworld().sendParticles(type, spec.force, spec.always, spec.pos[0], spec.pos[1], spec.pos[2],
+							spec.count, spec.spread[0], spec.spread[1], spec.spread[2], spec.speed);
+				});
+			}
+			if (event.entityEvent != null) {
+				Scenario.EntityEventSpec spec = event.entityEvent;
+				server.execute(() -> {
+					var level = server.overworld();
+					if (spec.tag == null) {
+						level.broadcastEntityEvent(server.getPlayerList().getPlayers().get(0), (byte) spec.status);
+						return;
+					}
+					for (var entity : level.getAllEntities()) {
+						if (entity.getTags().contains(spec.tag)) {
+							level.broadcastEntityEvent(entity, (byte) spec.status);
+						}
+					}
+				});
 			}
 			if (event.awardStats != null) {
 				List<Scenario.StatAward> awards = event.awardStats;
@@ -2186,6 +2253,29 @@ public final class Oracle {
 		recipesPacket = packet;
 	}
 
+	/** The chunk and light update packets of the probed column, in the order the client handled them. */
+	private final List<Map<String, Object>> lightWire = new ArrayList<>();
+
+	public void lightPacket(String name, int chunkX, int chunkZ, Packet<?> packet) {
+		if (scenario == null || scenario.lightProbe.length == 0 || !Minecraft.getInstance().isSameThread()
+				|| chunkX != scenario.lightProbe[0][0] >> 4 || chunkZ != scenario.lightProbe[0][2] >> 4) {
+			return;
+		}
+		Map<String, Object> p = new LinkedHashMap<>();
+		p.put("type", name);
+		p.put("wire", packetWire(packet));
+		lightWire.add(p);
+	}
+
+	private List<List<Integer>> probedLight(Minecraft mc) {
+		List<List<Integer>> out = new ArrayList<>();
+		for (int[] at : scenario.lightProbe) {
+			BlockPos pos = new BlockPos(at[0], at[1], at[2]);
+			out.add(List.of(mc.level.getBrightness(LightLayer.SKY, pos), mc.level.getBrightness(LightLayer.BLOCK, pos)));
+		}
+		return out;
+	}
+
 	/** A container packet the client handled; recorded in order with the packets it sent. */
 	public void received(String name, Packet<?> packet) {
 		Minecraft mc = Minecraft.getInstance();
@@ -3033,6 +3123,10 @@ public final class Oracle {
 			}
 			out.put("resources", resources);
 		}
+		if (scenario.lightProbe.length > 0) {
+			out.put("light_wire", new ArrayList<>(lightWire));
+		}
+		lightWire.clear();
 		List<Map<String, Object>> traffic = Capture.drainTraffic();
 		if (scenario.receivedWire) {
 			out.put("traffic", traffic);
@@ -3211,6 +3305,7 @@ public final class Oracle {
 			case "language" -> new String[] {"net.minecraft.client.gui.screens.options.LanguageSelectScreen"};
 			case "controls" -> new String[] {"net.minecraft.client.gui.screens.options.controls.ControlsScreen"};
 			case "keybinds" -> new String[] {"net.minecraft.client.gui.screens.options.controls.KeyBindsScreen"};
+			case "worlds" -> new String[] {"net.minecraft.client.gui.screens.worldselection.SelectWorldScreen"};
 			default -> throw new IllegalStateException("unknown screen " + which);
 		};
 		try {
@@ -3219,6 +3314,7 @@ public final class Oracle {
 				new Object[] {null, mc.options, mc.getLanguageManager()},
 				new Object[] {null, mc.options},
 				new Object[] {true},
+				new Object[] {null},
 			};
 			for (Object candidate : candidates) {
 				Object[] args = (Object[]) candidate;
@@ -3242,6 +3338,29 @@ public final class Oracle {
 			throw new IllegalStateException("no usable constructor on " + names[0]);
 		} catch (ReflectiveOperationException e) {
 			throw new IllegalStateException("cannot open " + which, e);
+		}
+	}
+
+	/** Copies this world's level.dat into one folder per fixture, under the fixture's name and dates. */
+	private void writeWorlds(Minecraft mc, List<Scenario.WorldFixture> worlds) {
+		java.nio.file.Path saves = mc.gameDirectory.toPath().resolve("saves");
+		try {
+			net.minecraft.nbt.CompoundTag own = net.minecraft.nbt.NbtIo.readCompressed(
+				saves.resolve(WORLD).resolve("level.dat"), net.minecraft.nbt.NbtAccounter.unlimitedHeap());
+			for (Scenario.WorldFixture world : worlds) {
+				net.minecraft.nbt.CompoundTag tag = own.copy();
+				net.minecraft.nbt.CompoundTag data = tag.getCompoundOrEmpty("Data");
+				data.putString("LevelName", world.name);
+				data.putLong("LastPlayed", world.played);
+				data.putInt("GameType", world.mode);
+				data.putBoolean("hardcore", world.hardcore);
+				data.putBoolean("allowCommands", world.cheats);
+				java.nio.file.Path folder = saves.resolve(world.folder);
+				java.nio.file.Files.createDirectories(folder);
+				net.minecraft.nbt.NbtIo.writeCompressed(tag, folder.resolve("level.dat"));
+			}
+		} catch (java.io.IOException e) {
+			throw new IllegalStateException("cannot write the world fixtures", e);
 		}
 	}
 
@@ -3283,6 +3402,9 @@ public final class Oracle {
 			return;
 		}
 		if (action.open != null) {
+			if (action.worlds != null) {
+				writeWorlds(mc, action.worlds);
+			}
 			openOptionsScreen(mc, action.open);
 			return;
 		}
@@ -3540,7 +3662,12 @@ public final class Oracle {
 						}
 						if (type == int.class || type == float.class || type == double.class || type == boolean.class
 								|| type == long.class) {
-							entry.putIfAbsent(field.getName(), field.get(particle));
+							Object value = field.get(particle);
+							// Gson refuses NaN and the infinities, which some particles hold.
+							if (!(value instanceof Double d && !Double.isFinite(d))
+									&& !(value instanceof Float f && !Float.isFinite(f))) {
+								entry.putIfAbsent(field.getName(), value);
+							}
 						} else if (type.getSimpleName().equals("TextureAtlasSprite") && field.get(particle) != null) {
 							Object sprite = field.get(particle);
 							Object contents = sprite.getClass().getMethod("contents").invoke(sprite);

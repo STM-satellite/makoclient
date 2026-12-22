@@ -12,7 +12,7 @@
 //!   (0, 6), a 3 x 2 x 1 crossbar at (4, 0), a 1 x 4 x 1 middle prong at
 //!   (0, 0) and two 1 x 4 x 1 side prongs sharing (4, 3).
 
-use glam::{Mat4, Vec3};
+use glam::{Mat3, Mat4, Vec3};
 
 use super::mob_models::{MobQuad, push_cube};
 use crate::mob_parts::{Cube, c};
@@ -165,6 +165,20 @@ pub fn trident_quads(position: Vec3, rotation: Mat4, out: &mut Vec<MobQuad>) {
     ];
     for cube in &TRIDENT_CUBES {
         push_cube(out, m, cube, inv, "trident", false, false);
+    }
+}
+
+/// Appends the trident held in a hand: the thrown trident's model under the item's own display
+/// matrix, turned over as its definition draws it (model y down), sampling its texture at the
+/// corner of a square sheet `atlas_size` pixels wide.
+pub fn held_trident_quads(matrix: Mat4, light: Mat3, atlas_size: f32, out: &mut Vec<MobQuad>) {
+    let m = matrix * Mat4::from_scale(Vec3::new(1.0, -1.0, -1.0));
+    let first = out.len();
+    for cube in &TRIDENT_CUBES {
+        push_cube(out, m, cube, [1.0 / atlas_size; 2], "trident", false, false);
+    }
+    for quad in &mut out[first..] {
+        quad.normal = (light * quad.normal).normalize_or_zero();
     }
 }
 

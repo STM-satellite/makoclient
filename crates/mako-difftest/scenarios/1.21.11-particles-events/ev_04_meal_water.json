@@ -1,0 +1,102 @@
+{
+ "name": "ev_04_meal_water",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    2
+   ],
+   "to": [
+    6,
+    4,
+    14
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 205,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "level_event": {
+    "type": 1505,
+    "pos": [
+     0,
+     4,
+     8
+    ],
+    "data": 15
+   }
+  },
+  {
+   "tick": 45,
+   "level_event": {
+    "type": 1505,
+    "pos": [
+     0,
+     4,
+     8
+    ],
+    "data": 15
+   }
+  },
+  {
+   "tick": 85,
+   "level_event": {
+    "type": 1505,
+    "pos": [
+     0,
+     4,
+     8
+    ],
+    "data": 15
+   }
+  },
+  {
+   "tick": 125,
+   "level_event": {
+    "type": 1505,
+    "pos": [
+     0,
+     4,
+     8
+    ],
+    "data": 15
+   }
+  }
+ ],
+ "cleanup": [
+  "fill -24 4 -10 24 12 40 minecraft:air",
+  "kill @e[type=!player]"
+ ]
+}

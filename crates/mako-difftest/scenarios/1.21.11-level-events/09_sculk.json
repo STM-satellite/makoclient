@@ -1,0 +1,159 @@
+{
+ "name": "09_sculk",
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    0,
+    4,
+    6
+   ],
+   "state": "minecraft:sculk_shrieker"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 405,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "level_event": {
+    "type": 3006,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 515
+   }
+  },
+  {
+   "tick": 45,
+   "level_event": {
+    "type": 3006,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 85,
+   "level_event": {
+    "type": 3007,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 125,
+   "level_event": {
+    "type": 3006,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 515
+   }
+  },
+  {
+   "tick": 165,
+   "level_event": {
+    "type": 3006,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 205,
+   "level_event": {
+    "type": 3007,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 245,
+   "level_event": {
+    "type": 3006,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 515
+   }
+  },
+  {
+   "tick": 285,
+   "level_event": {
+    "type": 3006,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 325,
+   "level_event": {
+    "type": 3007,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ],
+ "record_particles": true
+}

@@ -1,0 +1,240 @@
+{
+ "name": "status_a",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 420,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:pig -8 4 8 {NoAI:1b,Silent:0b,PersistenceRequired:1b,Tags:[\"pig\"]}",
+    "summon minecraft:zombie -6 4 8 {NoAI:1b,Silent:0b,PersistenceRequired:1b,Tags:[\"zom\"],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:wolf -4 4 8 {NoAI:1b,Silent:0b,PersistenceRequired:1b,Tags:[\"wolf\"]}",
+    "summon minecraft:villager -2 4 8 {NoAI:1b,Silent:0b,PersistenceRequired:1b,Tags:[\"vil\"]}",
+    "summon minecraft:witch 0 4 8 {NoAI:1b,Silent:0b,PersistenceRequired:1b,Tags:[\"witch\"]}",
+    "summon minecraft:ocelot 2 4 8 {NoAI:1b,Silent:0b,PersistenceRequired:1b,Tags:[\"oce\"]}",
+    "summon minecraft:fox 4 4 8 {NoAI:1b,Silent:0b,PersistenceRequired:1b,Tags:[\"fox\"],equipment:{mainhand:{id:\"minecraft:sweet_berries\",count:1}}}",
+    "summon minecraft:ravager 8 4 9 {NoAI:1b,Silent:0b,PersistenceRequired:1b,Tags:[\"rav\"]}",
+    "summon minecraft:dolphin 6 4 8 {NoAI:1b,Silent:0b,PersistenceRequired:1b,Tags:[\"dol\"]}",
+    "summon minecraft:snowball -3 5 6 {NoGravity:1b,Tags:[\"snow\"]}",
+    "summon minecraft:egg 3 5 6 {NoGravity:1b,Tags:[\"egg\"]}",
+    "summon minecraft:arrow 1 5 6 {NoGravity:1b,Tags:[\"arr\"],item:{id:\"minecraft:tipped_arrow\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:swiftness\"}}}}",
+    "summon minecraft:armor_stand -1 4 6 {NoAI:1b,Silent:0b,PersistenceRequired:1b,Tags:[\"stand\"]}"
+   ]
+  },
+  {
+   "tick": 10,
+   "entity_event": {
+    "tag": "pig",
+    "status": 18
+   }
+  },
+  {
+   "tick": 20,
+   "entity_event": {
+    "tag": "wolf",
+    "status": 7
+   }
+  },
+  {
+   "tick": 30,
+   "entity_event": {
+    "tag": "vil",
+    "status": 12
+   }
+  },
+  {
+   "tick": 40,
+   "entity_event": {
+    "tag": "witch",
+    "status": 15
+   }
+  },
+  {
+   "tick": 50,
+   "entity_event": {
+    "tag": "oce",
+    "status": 41
+   }
+  },
+  {
+   "tick": 60,
+   "entity_event": {
+    "tag": "fox",
+    "status": 45
+   }
+  },
+  {
+   "tick": 70,
+   "entity_event": {
+    "tag": "rav",
+    "status": 69
+   }
+  },
+  {
+   "tick": 80,
+   "entity_event": {
+    "tag": "dol",
+    "status": 38
+   }
+  },
+  {
+   "tick": 90,
+   "entity_event": {
+    "tag": "snow",
+    "status": 3
+   }
+  },
+  {
+   "tick": 95,
+   "entity_event": {
+    "tag": "egg",
+    "status": 3
+   }
+  },
+  {
+   "tick": 100,
+   "entity_event": {
+    "tag": "arr",
+    "status": 0
+   }
+  },
+  {
+   "tick": 105,
+   "entity_event": {
+    "tag": "stand",
+    "status": 32
+   }
+  },
+  {
+   "tick": 110,
+   "entity_event": {
+    "tag": "wolf",
+    "status": 6
+   }
+  },
+  {
+   "tick": 130,
+   "entity_event": {
+    "tag": "vil",
+    "status": 13
+   }
+  },
+  {
+   "tick": 150,
+   "entity_event": {
+    "tag": "oce",
+    "status": 40
+   }
+  },
+  {
+   "tick": 170,
+   "entity_event": {
+    "tag": "vil",
+    "status": 14
+   }
+  },
+  {
+   "tick": 190,
+   "entity_event": {
+    "tag": "vil",
+    "status": 42
+   }
+  },
+  {
+   "tick": 210,
+   "entity_event": {
+    "tag": "pig",
+    "status": 46
+   }
+  },
+  {
+   "tick": 230,
+   "entity_event": {
+    "tag": "zom",
+    "status": 47
+   }
+  },
+  {
+   "tick": 250,
+   "entity_event": {
+    "tag": "zom",
+    "status": 53
+   }
+  },
+  {
+   "tick": 260,
+   "entity_event": {
+    "tag": "zom",
+    "status": 54
+   }
+  },
+  {
+   "tick": 270,
+   "entity_event": {
+    "tag": "zom",
+    "status": 67
+   }
+  },
+  {
+   "tick": 290,
+   "entity_event": {
+    "tag": "pig",
+    "status": 60
+   }
+  },
+  {
+   "tick": 310,
+   "entity_event": {
+    "tag": "zom",
+    "status": 20
+   }
+  },
+  {
+   "tick": 330,
+   "commands": [
+    "summon minecraft:evoker_fangs 0 4 5 {Tags:[\"fang\"]}"
+   ]
+  },
+  {
+   "tick": 360,
+   "commands": [
+    "kill @e[tag=pig]",
+    "kill @e[tag=zom]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "fill -24 4 -10 24 12 40 minecraft:air",
+  "kill @e[type=!player]"
+ ]
+}

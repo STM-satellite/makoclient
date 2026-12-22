@@ -28,6 +28,7 @@ use winit::keyboard::KeyCode;
 
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item, item_label};
 use crate::v774_crafting::table_slot_rect;
+use crate::v774_edit::{Field, Mods};
 use crate::v774_hud::{
     IconResolver, SlotIcon, inventory_origin, inventory_slot_rect, item_icon, layout_width,
 };
@@ -353,7 +354,7 @@ pub struct RecipeBookUi {
     filtering: bool,
     tab: usize,
     page: usize,
-    search: String,
+    search: Field,
     focused: bool,
     names: Vec<String>,
     dirty: bool,
@@ -500,7 +501,7 @@ impl RecipeBookUi {
             filtering: false,
             tab: 0,
             page: 0,
-            search: String::new(),
+            search: Field::new(MAX_SEARCH_CHARS),
             focused: false,
             names: Vec::new(),
             dirty: true,
@@ -818,7 +819,7 @@ impl RecipeBookUi {
         items: &ItemRegistry,
         language: &HashMap<String, String>,
     ) {
-        let query = self.search.trim().to_lowercase();
+        let query = self.search.text().trim().to_lowercase();
         if !query.is_empty() && self.names.len() != self.entries.len() {
             self.names = self
                 .entries
@@ -1274,28 +1275,19 @@ impl RecipeBookUi {
     }
 
     /// A key press while the search box has the focus. True when the box took it.
-    pub fn key(&mut self, code: KeyCode, text: Option<&str>) -> bool {
+    pub fn key(&mut self, code: KeyCode, text: Option<&str>, mods: Mods) -> bool {
         if !self.typing() {
             return false;
         }
-        let before = self.search.len();
         match code {
-            KeyCode::Backspace => {
-                self.search.pop();
-            }
             KeyCode::Enter | KeyCode::NumpadEnter => self.focused = false,
             KeyCode::Escape => return false,
             _ => {
-                for ch in text.unwrap_or("").chars().filter(|c| !c.is_control()) {
-                    if self.search.chars().count() < MAX_SEARCH_CHARS {
-                        self.search.push(ch);
-                    }
+                if self.search.key(code, text, mods) {
+                    self.page = 0;
+                    self.dirty = true;
                 }
             }
-        }
-        if self.search.len() != before {
-            self.page = 0;
-            self.dirty = true;
         }
         true
     }
@@ -1486,8 +1478,8 @@ impl RecipeBookUi {
             rgb(0x000000),
             0.0,
         );
-        let top = y + SEARCH_HEIGHT / 2.0 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
-        if self.search.is_empty() {
+        if self.search.text().is_empty() {
+            let top = y + SEARCH_HEIGHT / 2.0 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
             ui.text(
                 x + 4.0,
                 top,
@@ -1509,26 +1501,8 @@ impl RecipeBookUi {
             }
             return;
         }
-        ui.text(
-            x + 4.0,
-            top,
-            &self.search,
-            TEXT_SIZE,
-            Weight::Regular,
-            rgb(0xe0e0e0),
-        );
-        if self.typing() {
-            let width = ui.text_width(&self.search, TEXT_SIZE, Weight::Regular);
-            ui.rect(x + 4.0 + width, y + 3.0, 5.0, 1.0, rgb(0xe0e0e0), 0.0);
-            ui.rect(
-                x + 4.0 + width,
-                y + SEARCH_HEIGHT - 4.0,
-                5.0,
-                1.0,
-                rgb(0xe0e0e0),
-                0.0,
-            );
-        }
+        let at = (x + 4.0, y + 3.0, SEARCH_WIDTH - 8.0, 11.0);
+        self.search.draw(ui, at, 0xffffff, 0x000000, self.typing());
     }
 
     /// The faint items of the recipe the server could not place, over the
@@ -2172,21 +2146,24 @@ mod tests {
             });
         };
         assert!(
-            !book.key(KeyCode::KeyS, Some("s")),
+            !book.key(KeyCode::KeyS, Some("s"), Mods::default()),
             "an unfocused box ignores keys"
         );
         book.screen_opened(Screen::Inventory);
         assert!(book.typing());
         for (code, text) in [(KeyCode::KeyT, "T"), (KeyCode::KeyO, "o")] {
-            assert!(book.key(code, Some(text)));
+            assert!(book.key(code, Some(text), Mods::default()));
         }
         run(&mut book);
         assert_eq!(visible(&book), vec![2]);
-        assert!(book.key(KeyCode::Backspace, None));
-        assert!(book.key(KeyCode::Backspace, None));
+        assert!(book.key(KeyCode::Backspace, None, Mods::default()));
+        assert!(book.key(KeyCode::Backspace, None, Mods::default()));
         run(&mut book);
         assert_eq!(visible(&book), vec![1, 2]);
-        assert!(!book.key(KeyCode::Escape, None), "escape closes the screen");
+        assert!(
+            !book.key(KeyCode::Escape, None, Mods::default()),
+            "escape closes the screen"
+        );
         press_at(
             &mut book,
             book_point(FILTER_X - 5.0, FILTER_Y - 6.0),

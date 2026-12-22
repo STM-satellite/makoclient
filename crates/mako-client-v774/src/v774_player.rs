@@ -43,7 +43,7 @@ use serde_json::Value;
 
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
-use crate::v774_item_use::{self, HeldUse};
+use crate::v774_item_use::{self, HeldTool, HeldUse};
 use crate::v774_particles;
 
 const TICK_US: u32 = 50_000;
@@ -64,6 +64,8 @@ const EQUIPMENT_SADDLE: u8 = 7;
 /// The Entity Animation numbers of the two arm swings (Minecraft Wiki, Java Edition protocol).
 const ANIMATE_MAIN_HAND: u8 = 0;
 const ANIMATE_OFF_HAND: u8 = 3;
+/// Ticks a brush stays in use.
+const BRUSH_USE_TICKS: f32 = 200.0;
 // Entity data indices of the player's own entity (Entity, then Player).
 const COMMAND_LEAVE_BED: i32 = 0;
 const METADATA_SHARED_FLAGS: u8 = 0;
@@ -353,6 +355,8 @@ impl DigData {
             .copied()
             .unwrap_or_default();
         let mut held = v774_item_use::patched(base, slot);
+        held.charge_ticks =
+            v774_item_use::crossbow_charge_ticks(slot, |id| lookups.name(REGISTRY_ENCHANTMENT, id));
         if let UseAction::Trident {
             riptide,
             last_point,
@@ -525,6 +529,7 @@ pub struct LocalPlayer {
     view_bob: ViewBob,
     /// The field of view modifier before and after the last tick.
     fov: [f32; 2],
+    fov_effects: f32,
     #[cfg(feature = "dev")]
     shot_partial: Option<f32>,
     hand_motion: HandMotion,
@@ -1103,6 +1108,7 @@ impl LocalPlayer {
             score: 0,
             view_bob: ViewBob::default(),
             fov: [1.0; 2],
+            fov_effects: 1.0,
             #[cfg(feature = "dev")]
             shot_partial: None,
             hand_motion: HandMotion::default(),
@@ -1565,17 +1571,33 @@ impl LocalPlayer {
     }
 
     /// The field of view moves half the way to its target each tick, from what the tick
-    /// started with (real client: 1, 1.075, 1.1125 into a sprint, `shots-bob-frames`).
+    /// started with, and stays between 0.1 and 1.5. The target is the mean of 1 and the
+    /// ground speed over the walking speed, a tenth more while flying, narrowed by a drawn
+    /// bow, and scaled towards 1 by the FOV Effects option (real client, `1.21.11-fov`).
     fn tick_fov(&mut self) {
-        let target = if self.sprinting() {
-            1.15
-        } else if self.flying() {
-            1.1
-        } else {
-            1.0
-        } * self.bow_fov_scale();
+        let walking = f64::from(self.player.abilities.walking_speed);
+        let mut target = 1.0;
+        if walking > 0.0 {
+            let sprint = if self.sprinting() {
+                1.0 + mako_physics_v774::SPRINT_SPEED_MODIFIER
+            } else {
+                1.0
+            };
+            let speed = self.player.attributes.movement_speed * sprint;
+            target = ((speed / walking + 1.0) / 2.0) as f32;
+        }
+        if self.flying() {
+            target *= 1.1;
+        }
+        target *= self.bow_fov_scale();
+        target = 1.0 + (target - 1.0) * self.fov_effects;
         self.fov[0] = self.fov[1];
-        self.fov[1] += (target - self.fov[1]) * 0.5;
+        self.fov[1] = (self.fov[1] + (target - self.fov[1]) * 0.5).clamp(0.1, 1.5);
+    }
+
+    /// The FOV Effects option, from 0 to 1.
+    pub fn set_fov_effects(&mut self, scale: f32) {
+        self.fov_effects = scale;
     }
 
     /// The field of view this frame as a multiple of the option.
@@ -1588,23 +1610,37 @@ impl LocalPlayer {
     /// first person: a meal or a drink shakes and tucks in, a raised shield sits still. Other
     /// uses (a bow, a spyglass) have no pose of their own yet.
     pub fn hand_use(&self) -> Option<(bool, HandUse)> {
+        // A riptide launch spins whatever both hands hold.
+        if self.player.spin_attack {
+            return Some((false, HandUse::Spin));
+        }
         if !self.item_user.is_using() {
             return None;
         }
         let held = self.active_use();
+        let drawn = self.item_user.use_ticks() as f32 + self.tick_fraction();
         let kind = match held.action {
             UseAction::Consume { .. } if held.consume_ticks > 0 => {
                 let total = held.consume_ticks as f32;
-                let used = self.item_user.use_ticks() as f32 + self.tick_fraction();
                 HandUse::Eat {
-                    remaining: total - used + 1.0,
+                    remaining: total - drawn + 1.0,
                     total,
                 }
             }
             UseAction::Hold if held.block_delay.is_some() => HandUse::Block,
-            UseAction::Bow => HandUse::Bow {
-                drawn: self.item_user.use_ticks() as f32 + self.tick_fraction(),
+            UseAction::Hold => match held.tool {
+                Some(HeldTool::Brush) => HandUse::Brush {
+                    remaining: BRUSH_USE_TICKS - drawn + 1.0,
+                },
+                Some(HeldTool::Horn) => HandUse::Horn,
+                None => return None,
             },
+            UseAction::Bow => HandUse::Bow { drawn },
+            UseAction::Crossbow { .. } => HandUse::Crossbow {
+                drawn,
+                charge: held.charge_ticks as f32,
+            },
+            UseAction::Trident { .. } => HandUse::Trident { drawn },
             _ => return None,
         };
         Some((self.using_offhand, kind))
@@ -1650,6 +1686,11 @@ impl LocalPlayer {
 
     pub fn xp_level(&self) -> i32 {
         self.xp_level
+    }
+
+    /// Whether the first-person hand is drawn: a spectator has none.
+    pub fn has_hand(&self) -> bool {
+        self.game_mode != GAME_MODE_SPECTATOR
     }
 
     pub fn game_mode(&self) -> i8 {
@@ -4224,6 +4265,41 @@ mod tests {
     }
 
     #[test]
+    fn the_field_of_view_follows_speed_bow_and_the_effects_option() {
+        let settled = |movement: f64, walking: f32, effects: f32, flying: bool| {
+            let (mut local, _) = joined();
+            local.player.abilities.flying = flying;
+            local.player.attributes.movement_speed = movement;
+            local.player.abilities.walking_speed = walking;
+            local.set_fov_effects(effects);
+            for _ in 0..30 {
+                local.tick_fov();
+            }
+            local.fov[1]
+        };
+        for (movement, walking, effects, flying, real) in [
+            (0.14, 0.1, 1.0, false, 1.2),
+            (0.04, 0.1, 1.0, false, 0.7),
+            (0.2, 0.1, 1.0, false, 1.5),
+            (1.0, 0.1, 1.0, false, 1.5),
+            (0.0, 0.1, 1.0, false, 0.5),
+            (0.1, 0.2, 1.0, false, 0.75),
+            (0.1, 0.05, 1.0, false, 1.5),
+            (0.1, 0.0, 1.0, false, 1.0),
+            (0.14, 0.1, 0.5, false, 1.1),
+            (0.14, 0.1, 0.0, false, 1.0),
+            (0.1, 0.1, 1.0, true, 1.1),
+            (0.14, 0.1, 1.0, true, 1.32),
+        ] {
+            let ours = settled(movement, walking, effects, flying);
+            assert!(
+                (ours - real).abs() < 1e-4,
+                "{movement} {walking}: {ours} not {real}"
+            );
+        }
+    }
+
+    #[test]
     fn the_field_of_view_widens_tick_by_tick_like_the_real_client() {
         let (mut local, _) = joined();
         local.player.sprinting = true;
@@ -5279,6 +5355,14 @@ mod tests {
         assert_eq!(state_at(&world), Some(STONE));
         predictions.acknowledge(&mut world, 2);
         assert_eq!(state_at(&world), Some(0));
+    }
+
+    #[test]
+    fn a_spectator_has_no_hand() {
+        let mut local = LocalPlayer::new();
+        assert!(local.has_hand());
+        local.game_mode = GAME_MODE_SPECTATOR;
+        assert!(!local.has_hand());
     }
 
     #[test]

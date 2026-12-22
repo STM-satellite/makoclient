@@ -305,6 +305,7 @@ fn drain(rx: &Receiver<NetMessage>, bot: &mut Bot) -> Result<()> {
             Ok(NetMessage::Event(event)) => bot.apply(*event),
             Ok(NetMessage::Dimension(dimension)) => bot.world.reset(dimension),
             Ok(NetMessage::Ultrawarm(flag)) => bot.ultrawarm = flag,
+            Ok(NetMessage::SkyLight(flag)) => bot.world.set_has_sky_light(flag),
             Ok(NetMessage::DimensionType(_)) => {}
             Ok(NetMessage::Registries(lookups)) => {
                 bot.world.registries = *lookups;

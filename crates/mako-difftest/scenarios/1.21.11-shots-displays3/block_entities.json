@@ -1,0 +1,56 @@
+{
+ "name": "block_entities",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 6.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -6
+   ],
+   "to": [
+    10,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:block_display 3.5 4 5 {block_state:{Name:\"minecraft:chest\",Properties:{facing:\"north\"}}}",
+    "summon minecraft:block_display 1.5 4 5 {block_state:{Name:\"minecraft:trapped_chest\",Properties:{facing:\"west\"}}}",
+    "summon minecraft:block_display -0.5 4 5 {block_state:{Name:\"minecraft:ender_chest\",Properties:{facing:\"north\"}}}",
+    "summon minecraft:block_display -2.5 4 5 {block_state:{Name:\"minecraft:red_shulker_box\"}}",
+    "summon minecraft:block_display -4.5 4 5 {block_state:{Name:\"minecraft:red_bed\",Properties:{part:\"foot\",facing:\"north\"}}}",
+    "summon minecraft:block_display 3.5 4 8 {block_state:{Name:\"minecraft:player_head\",Properties:{rotation:\"8\"}}}",
+    "summon minecraft:block_display 1.5 4 8 {block_state:{Name:\"minecraft:oak_sign\",Properties:{rotation:\"8\"}}}",
+    "summon minecraft:block_display -0.5 4 8 {block_state:{Name:\"minecraft:decorated_pot\"}}",
+    "summon minecraft:block_display -2.5 4 8 {block_state:{Name:\"minecraft:conduit\"}}",
+    "summon minecraft:block_display -4.5 4 8 {block_state:{Name:\"minecraft:white_banner\",Properties:{rotation:\"8\"}}}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

@@ -171,6 +171,7 @@ pub enum Opt {
     Vsync,
     GuiScale,
     Fullscreen,
+    FullscreenResolution,
     Gamma,
     SmoothLighting,
     // Not on the Video Settings screen until the renderer draws clouds and entity shadows.
@@ -306,6 +307,7 @@ const SOUNDS: &[Row] = &[
 /// in options.txt.
 const VIDEO: &[Row] = &[
     Row::Header("options.video.display.header", "Display"),
+    Row::Wide(o(Opt::FullscreenResolution)),
     pair(o(Opt::MaxFps), o(Opt::Vsync)),
     pair(m(Setting::InactivityFpsLimit), o(Opt::GuiScale)),
     pair(o(Opt::Fullscreen), o(Opt::Gamma)),
@@ -386,6 +388,9 @@ impl Opt {
             Self::Vsync => ("options.vsync", "VSync"),
             Self::GuiScale => ("options.guiScale", "GUI Scale"),
             Self::Fullscreen => ("options.fullscreen", "Fullscreen"),
+            Self::FullscreenResolution => {
+                ("options.fullscreen.resolution", "Fullscreen Resolution")
+            }
             Self::Gamma => ("options.gamma", "Brightness"),
             Self::SmoothLighting => ("options.ao", "Smooth Lighting"),
             Self::Clouds => ("options.renderClouds", "Clouds"),
@@ -433,6 +438,14 @@ impl Opt {
                 ))
             }
             Self::MaxFps => shared(Slider::MaxFps, options.max_fps as f32),
+            Self::FullscreenResolution => VIDEO_MODES.with(|modes| {
+                let modes = modes.borrow();
+                let at = modes
+                    .iter()
+                    .position(|mode| Some(mode) == options.fullscreen_resolution.as_ref())
+                    .map_or(0, |index| index + 1);
+                Some(at as f32 / modes.len().max(1) as f32)
+            }),
             Self::Gamma => shared(Slider::Gamma, options.gamma),
             Self::Mipmap => Some(mako_client_base::v774_settings::int_position(
                 f32::from(options.mipmap_levels),
@@ -470,6 +483,13 @@ impl Opt {
                     mako_client_base::v774_settings::int_at(t, 2, i32::from(MAX_DISTANCE)) as u8;
             }
             Self::MaxFps => shared(options, Slider::MaxFps),
+            Self::FullscreenResolution => VIDEO_MODES.with(|modes| {
+                let modes = modes.borrow();
+                let at = (t.clamp(0.0, 1.0) * modes.len() as f32).round() as usize;
+                options.fullscreen_resolution = at
+                    .checked_sub(1)
+                    .and_then(|index| modes.get(index).cloned());
+            }),
             Self::Gamma => shared(options, Slider::Gamma),
             Self::Mipmap => {
                 options.mipmap_levels = mako_client_base::v774_settings::int_at(t, 0, 4) as u8;
@@ -875,6 +895,27 @@ fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) 
             generic(out, lang, name, value);
         }
         Opt::Fullscreen => on_off(out, lang, name, options.fullscreen),
+        Opt::FullscreenResolution => {
+            // With no list of modes the real client still says "Current" (its video screen
+            // under Xvfb, run 50933868321).
+            let value = match options
+                .fullscreen_resolution
+                .as_deref()
+                .and_then(mode_parts)
+                .filter(|_| VIDEO_MODES.with(|modes| !modes.borrow().is_empty()))
+            {
+                Some([width, height, hz, bits]) => {
+                    let template = tr(lang, "options.fullscreen.entry", "%sx%s@%s (%sbit)");
+                    [width, height, hz, bits]
+                        .iter()
+                        .fold(template.to_string(), |text, part| {
+                            text.replacen("%s", part, 1)
+                        })
+                }
+                None => tr(lang, "options.fullscreen.current", "Current").to_string(),
+            };
+            generic(out, lang, name, &value);
+        }
         Opt::Gamma => {
             let value = (options.gamma * 100.0).round() as i32;
             match value {
@@ -2182,6 +2223,58 @@ thread_local! {
     static BUTTON_SPRITES: std::cell::Cell<Option<ButtonSprites>> = const { std::cell::Cell::new(None) };
 }
 
+thread_local! {
+    /// The video modes of the monitor, as `GameOptions::fullscreen_resolution` writes them.
+    static VIDEO_MODES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub fn set_video_modes(modes: Vec<String>) {
+    VIDEO_MODES.with(|cell| *cell.borrow_mut() = modes);
+}
+
+/// The names the game gives the monitor's modes `(width, height, millihertz, bits)`,
+/// smallest first and each once.
+pub fn video_mode_names(modes: impl IntoIterator<Item = (u32, u32, u32, u16)>) -> Vec<String> {
+    let mut modes: Vec<_> = modes
+        .into_iter()
+        .map(|(width, height, millihertz, bits)| (width, height, (millihertz + 500) / 1000, bits))
+        .collect();
+    modes.sort_unstable();
+    modes.dedup();
+    modes
+        .into_iter()
+        .map(|(width, height, hz, bits)| format!("{width}x{height}@{hz}:{bits}"))
+        .collect()
+}
+
+fn mode_parts(mode: &str) -> Option<[&str; 4]> {
+    let (size, rest) = mode.split_once('@')?;
+    let (width, height) = size.split_once('x')?;
+    let (hz, bits) = rest.split_once(':')?;
+    Some([width, height, hz, bits])
+}
+
+thread_local! {
+    /// The enabled buttons of the last drawn frame: what a left click sounds on.
+    static BUTTONS: std::cell::RefCell<Vec<Rect>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Forgets the buttons of the last frame; the game calls it before it draws one.
+pub fn begin_buttons() {
+    BUTTONS.with(|buttons| buttons.borrow_mut().clear());
+}
+
+/// Whether an enabled button was drawn under `point`.
+pub fn button_at(point: (f32, f32)) -> bool {
+    BUTTONS.with(|buttons| buttons.borrow().iter().any(|rect| rect.contains(point)))
+}
+
+fn note_button(rect: Rect, enabled: bool) {
+    if enabled {
+        BUTTONS.with(|buttons| buttons.borrow_mut().push(rect));
+    }
+}
+
 /// Atlas places of the widget sprites of the jar.
 #[derive(Debug, Clone, Copy)]
 pub struct ButtonSprites {
@@ -2357,6 +2450,7 @@ pub fn draw_label(ui: &mut Ui, rect: Rect, label: &str, hover: bool, enabled: bo
 }
 
 pub fn draw_button(ui: &mut Ui, rect: Rect, label: &str, enabled: bool, hover: bool, color: u32) {
+    note_button(rect, enabled);
     draw_frame(ui, rect, hover, enabled);
     draw_label(ui, rect, label, hover, enabled, color);
 }
@@ -2446,6 +2540,41 @@ mod tests {
             }
         }
         panic!("{wanted:?} is not on {:?}", screen.page);
+    }
+
+    #[test]
+    fn fullscreen_resolution_slides_from_current_through_the_monitor_modes() {
+        set_video_modes(video_mode_names([
+            (1920, 1080, 59_940, 24),
+            (1280, 720, 60_000, 24),
+            (1920, 1080, 60_000, 24),
+        ]));
+        let opt = Opt::FullscreenResolution;
+        let mut options = GameOptions::default();
+        assert_eq!(opt.slider(&options), Some(0.0));
+        opt.set_slider(&mut options, 1.0);
+        assert_eq!(
+            options.fullscreen_resolution.as_deref(),
+            Some("1920x1080@60:24")
+        );
+        assert_eq!(opt.slider(&options), Some(1.0));
+        opt.set_slider(&mut options, 0.0);
+        assert_eq!(options.fullscreen_resolution, None);
+        set_video_modes(Vec::new());
+        assert_eq!(opt.slider(&options), Some(0.0));
+    }
+
+    #[test]
+    fn only_enabled_buttons_of_the_last_frame_click() {
+        let rect = Rect::new(10.0, 10.0, 100.0, 20.0);
+        begin_buttons();
+        note_button(rect, false);
+        assert!(!button_at((20.0, 20.0)));
+        note_button(rect, true);
+        assert!(button_at((20.0, 20.0)));
+        assert!(!button_at((200.0, 20.0)));
+        begin_buttons();
+        assert!(!button_at((20.0, 20.0)));
     }
 
     #[test]
@@ -2669,7 +2798,8 @@ mod tests {
     fn sliders_follow_the_mouse() {
         let mut options = GameOptions::default();
         let mut screen = screen(Page::Video);
-        screen.scroll = 0.0;
+        // The row is below the first screenful.
+        screen.scroll = 60.0;
         let rect = rect_of(&screen, o(Opt::RenderDistance));
         let y = rect.y + 5.0;
         screen.press(
@@ -2753,6 +2883,7 @@ mod tests {
         // Each of these is read by the game (`v774_game.rs`, `v774_player.rs` or the renderer
         // set-up). A setting that is only saved must stay off the list.
         let working = [
+            Item::Opt(Opt::FullscreenResolution),
             Item::Opt(Opt::MaxFps),
             Item::Opt(Opt::Vsync),
             Item::Opt(Opt::GuiScale),

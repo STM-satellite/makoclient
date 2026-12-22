@@ -24,7 +24,31 @@ pub enum HandUse {
     Bow {
         drawn: f32,
     },
+    /// A crossbow being loaded; `charge` is the ticks a full load takes.
+    Crossbow {
+        drawn: f32,
+        charge: f32,
+    },
+    /// A loaded crossbow at rest in the main hand, held ready to aim.
+    Loaded,
+    /// A trident aimed for a throw.
+    Trident {
+        drawn: f32,
+    },
+    /// A brush at work; `remaining` counts down the ticks of the use.
+    Brush {
+        remaining: f32,
+    },
+    /// A goat horn at the mouth: the hand stays, only the model changes.
+    Horn,
+    /// The spin of a riptide launch.
+    Spin,
 }
+
+/// Ticks a trident takes to reach its aimed pose.
+const TRIDENT_AIM_TICKS: f32 = 10.0;
+/// Ticks of one stroke of a brush.
+pub const BRUSH_STROKE_TICKS: f32 = 10.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct HandStyle {
@@ -231,25 +255,73 @@ pub fn bow_pull(drawn: f32) -> f32 {
     ((f * f + f * 2.0) / 3.0).min(1.0)
 }
 
-/// The 1.21 bow in use, as a move of the hand on from its resting place, `side` being 1 for the
-/// right hand and -1 for the left. The numbers are the real client's own item matrix, read frame
-/// by frame while it drew (`1.21.11-hand-pose`); `drawn` counts the ticks of use plus the part of
-/// the tick. The rise at the start is the hand coming up from the bottom, not part of this.
-fn bow_modern(drawn: f32, side: f32) -> Mat4 {
-    let drawn = drawn - 1.0;
-    let pull = bow_pull(drawn);
+/// A weapon being charged, as a move of the hand on from its resting place, `side` being 1 for
+/// the right hand and -1 for the left: an offset, three turns, a tremble once a tenth charged and
+/// a stretch along the aim that also pulls it back by `back`. The numbers are the real client's
+/// own item matrices, read frame by frame (`1.21.11-hand-pose`, `1.21.11-hand-use`); `ticks`
+/// counts the ticks of use plus the part of the tick, less one.
+fn charged(side: f32, ticks: f32, pull: f32, offset: Vec3, turns: Vec3, back: f32) -> Mat4 {
     let tremble = if pull > 0.1 {
-        sin((drawn - 0.1) * 1.3) * (pull - 0.1) * 0.004
+        sin((ticks - 0.1) * 1.3) * (pull - 0.1) * 0.004
     } else {
         0.0
     };
-    shift(side * -0.278_57, 0.183_44, 0.157_32)
-        * rot_x(-13.935)
-        * rot_y(side * 35.3)
-        * rot_z(side * -9.785)
-        * shift(0.0, tremble, pull * 0.04)
+    shift(side * offset.x, offset.y, offset.z)
+        * rot_x(turns.x)
+        * rot_y(side * turns.y)
+        * rot_z(side * turns.z)
+        * shift(0.0, tremble, pull * back)
         * Mat4::from_scale(Vec3::new(1.0, 1.0, 1.0 + pull * 0.2))
         * rot_y(side * -45.0)
+}
+
+fn bow_modern(drawn: f32, side: f32) -> Mat4 {
+    let ticks = drawn - 1.0;
+    charged(
+        side,
+        ticks,
+        bow_pull(ticks),
+        Vec3::new(-0.278_57, 0.183_44, 0.157_32),
+        Vec3::new(-13.935, 35.3, -9.785),
+        0.04,
+    )
+}
+
+fn crossbow_modern(drawn: f32, charge: f32, side: f32) -> Mat4 {
+    let ticks = drawn - 1.0;
+    charged(
+        side,
+        ticks,
+        (ticks / charge.max(1.0)).clamp(0.0, 1.0),
+        Vec3::new(-0.478_57, -0.094_39, 0.057_31),
+        Vec3::new(-11.935, 65.3, -9.785),
+        0.04,
+    )
+}
+
+fn trident_modern(drawn: f32, side: f32) -> Mat4 {
+    let ticks = drawn - 1.0;
+    charged(
+        side,
+        ticks,
+        (ticks / TRIDENT_AIM_TICKS).clamp(0.0, 1.0),
+        Vec3::new(-0.5, 0.7, 0.1),
+        Vec3::new(-55.0, 35.3, -9.785),
+        0.2,
+    )
+}
+
+/// The brush's strokes: a swing about its own axis once every ten ticks. The left hand holds
+/// it at a place that moves with the stroke.
+fn brush_modern(remaining: f32, side: f32) -> Mat4 {
+    let stroke = remaining.rem_euclid(BRUSH_STROKE_TICKS) / BRUSH_STROKE_TICKS;
+    let angle = -105.0 + 75.0 * cos(stroke * 2.0 * PI);
+    let turn = rot_x(10.0) * rot_z(side * -90.0) * rot_x(angle);
+    if side > 0.0 {
+        shift(-0.25, 0.22, 0.35) * turn
+    } else {
+        shift(0.1, 0.534_56, 0.297_9) * turn * shift(0.0, 0.22, 0.35)
+    }
 }
 
 fn bow_pose(drawn: f32, old: bool) -> Mat4 {
@@ -321,13 +393,26 @@ impl HandPose {
     pub fn item_modern(&self) -> Mat4 {
         let (curve, arc, wave) = swing_terms(self.swing);
         let s = self.side();
-        let arm = shift(s * 0.56, -0.52, -0.72) * shift(0.0, self.lowered * -0.6, 0.0);
+        let rest = shift(s * 0.56, -0.52, -0.72);
+        let arm = rest * shift(0.0, self.lowered * -0.6, 0.0);
         match self.using {
             HandUse::Eat { remaining, total } => {
                 self.bob() * eat_shake_side(remaining, total, s) * arm
             }
             HandUse::Block => self.bob() * arm,
             HandUse::Bow { drawn } => self.bob() * arm * bow_modern(drawn, s),
+            HandUse::Crossbow { drawn, charge } => {
+                self.bob() * arm * crossbow_modern(drawn, charge, s)
+            }
+            HandUse::Trident { drawn } => self.bob() * arm * trident_modern(drawn, s),
+            // The brush does not dip as a use starts.
+            HandUse::Brush { remaining } => self.bob() * rest * brush_modern(remaining, s),
+            HandUse::Loaded if self.swing <= 0.0 => {
+                self.bob() * arm * shift(s * -0.641_86, 0.0, 0.0) * rot_y(s * 10.0)
+            }
+            HandUse::Spin => {
+                self.bob() * arm * shift(s * -0.4, 0.8, 0.3) * rot_y(s * 65.0) * rot_z(s * -85.0)
+            }
             _ => {
                 self.bob()
                     * shift(s * -arc * 0.4, wave * 0.2, -sin(self.swing * PI) * 0.2)
@@ -423,6 +508,7 @@ impl HandPose {
             HandUse::Bow { drawn } => {
                 self.used_base(style.use_swing, swing_offset) * bow_pose(drawn, style.old_bow)
             }
+            _ => swing_offset * item_base(self.lowered, self.swing),
         };
         self.bob() * held
     }

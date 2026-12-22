@@ -6,9 +6,10 @@ use std::collections::HashMap;
 
 use glam::{Mat3, Mat4};
 use mako_assets::{HELD_ATLAS, HeldSprite, ItemDisplay};
-use mako_render::first_person::{Bobbing, HandPose, HandUse};
+use mako_render::first_person::{BRUSH_STROKE_TICKS, Bobbing, HandPose, HandUse};
 use mako_render::player_model::{ArmPose, PartKind};
 use mako_render::v774::hand::{arm_part_quads, display_matrix, held_quads};
+use mako_render::v774::held_trident_quads;
 use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world::SkinModel;
 
@@ -47,9 +48,15 @@ impl Swing {
 
 /// The shield as a raised one is another model.
 const BOW: &str = "minecraft:bow";
+const TRIDENT: &str = "minecraft:trident";
+const SHIELD: &str = "minecraft:shield";
+const SHIELD_RAISED: &str = "minecraft:shield_blocking";
+/// The models of a loaded crossbow, which the client names instead of the item.
+const LOADED: [&str; 2] = ["minecraft:crossbow_arrow", "minecraft:crossbow_firework"];
+
 /// The stage models of a drawn bow: the item definition switches at 0.65 and 0.9 of a second of
 /// use (13 and 18 ticks).
-pub fn bow_stage(drawn: f32) -> &'static str {
+fn bow_stage(drawn: f32) -> &'static str {
     if drawn >= 18.0 {
         "minecraft:bow_pulling_2"
     } else if drawn >= 13.0 {
@@ -58,8 +65,41 @@ pub fn bow_stage(drawn: f32) -> &'static str {
         "minecraft:bow_pulling_0"
     }
 }
-const SHIELD: &str = "minecraft:shield";
-const SHIELD_RAISED: &str = "minecraft:shield_blocking";
+
+/// The model an item in use is drawn with when its item definition picks another one, in the
+/// hand and in the slot alike; `None` keeps the item's own. The thresholds are the definitions'
+/// own (`items/crossbow.json`, `items/brush.json`).
+pub fn use_model(item: &str, using: HandUse) -> Option<&'static str> {
+    Some(match (item, using) {
+        (BOW, HandUse::Bow { drawn }) => bow_stage(drawn),
+        ("minecraft:crossbow", HandUse::Crossbow { drawn, charge }) => {
+            let pull = drawn / charge.max(1.0);
+            if pull >= 1.0 {
+                "minecraft:crossbow_pulling_2"
+            } else if pull >= 0.58 {
+                "minecraft:crossbow_pulling_1"
+            } else {
+                "minecraft:crossbow_pulling_0"
+            }
+        }
+        ("minecraft:brush", HandUse::Brush { remaining }) => {
+            let stroke = remaining.rem_euclid(BRUSH_STROKE_TICKS) / BRUSH_STROKE_TICKS;
+            if stroke >= 0.75 {
+                "minecraft:brush_brushing_2"
+            } else if stroke >= 0.5 {
+                "minecraft:brush_brushing_1"
+            } else if stroke >= 0.25 {
+                "minecraft:brush_brushing_0"
+            } else {
+                return None;
+            }
+        }
+        ("minecraft:goat_horn", HandUse::Horn) => "minecraft:tooting_goat_horn",
+        (TRIDENT, HandUse::Trident { .. }) => "minecraft:trident_throwing",
+        (SHIELD, HandUse::Block) => SHIELD_RAISED,
+        _ => return None,
+    })
+}
 
 /// One hand's item and how far its hand is lowered.
 #[derive(Debug, Clone, Copy, Default)]
@@ -69,6 +109,40 @@ pub struct HandItem<'a> {
     pub lowered: f32,
 }
 
+/// Whether the own skin is not drawn: the Invisibility effect or spectator mode. Armour and held
+/// items stay.
+pub fn own_skin_hidden(invisibility_effect: bool, spectator: bool) -> bool {
+    invisibility_effect || spectator
+}
+
+/// The one hand that is drawn (`true`: the off hand), when the other is out of sight: a bow or
+/// a crossbow in use hides it, and so does a loaded crossbow in the main hand.
+fn only_hand(scene: &HandScene<'_>) -> Option<bool> {
+    match scene.using {
+        Some((off_hand, HandUse::Bow { .. } | HandUse::Crossbow { .. })) => Some(off_hand),
+        _ => scene
+            .main
+            .name
+            .is_some_and(|name| LOADED.contains(&name))
+            .then_some(false),
+    }
+}
+
+/// The pose one hand's item is used in.
+fn side_using(scene: &HandScene<'_>, off_hand: bool) -> Option<HandUse> {
+    let side = if off_hand { scene.off } else { scene.main };
+    let loaded = side.name.is_some_and(|name| LOADED.contains(&name));
+    // The spin of a riptide launch turns both hands.
+    let using = scene
+        .using
+        .filter(|(in_off_hand, using)| *in_off_hand == off_hand || *using == HandUse::Spin)
+        .map(|(_, using)| using)
+        // A crossbow that has finished charging rests, though the button is still held.
+        .filter(|using| !(loaded && matches!(using, HandUse::Crossbow { .. })));
+    // A loaded crossbow in the main hand is held ready to aim.
+    using.or_else(|| (!off_hand && loaded).then_some(HandUse::Loaded))
+}
+
 /// What the hand needs to know each frame.
 pub struct HandScene<'a> {
     pub main: HandItem<'a>,
@@ -76,6 +150,8 @@ pub struct HandScene<'a> {
     /// The main hand is the left one.
     pub left_handed: bool,
     pub skin: (u16, SkinModel),
+    /// The bare arms are not drawn.
+    pub invisible: bool,
     pub brightness: f32,
     pub yaw: f32,
     pub pitch: f32,
@@ -168,15 +244,20 @@ impl Hand {
         if !two_handed {
             let upload = self.fill_side(scene, true, off_slot, &mut bake, mesh);
             self.quads.clear();
-            bare_arm(&pose, model, light, &mut self.quads);
-            mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
+            if !scene.invisible {
+                bare_arm(&pose, model, light, &mut self.quads);
+                mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
+            }
             return (pose.map_one_handed(), upload);
         }
         let arms = pose.map_arms();
         for (matrix, part) in [
             (arms.right, PartKind::RightArm),
             (arms.left, PartKind::LeftArm),
-        ] {
+        ]
+        .into_iter()
+        .filter(|_| !scene.invisible)
+        {
             arm_part_quads(
                 matrix,
                 model,
@@ -203,8 +284,12 @@ impl Hand {
     ) -> [Option<HandUpload>; 2] {
         mesh.clear();
         let mut uploads = [None, None];
+        let only = only_hand(scene);
         // The off hand first: it is drawn behind the main hand.
         for hand in [1usize, 0] {
+            if only.is_some_and(|off_hand| off_hand != (hand == 1)) {
+                continue;
+            }
             uploads[hand] = self.fill_side(scene, hand == 1, held_slots[hand], &mut bake, mesh);
         }
         uploads
@@ -220,10 +305,8 @@ impl Hand {
     ) -> Option<HandUpload> {
         let hand = usize::from(off_hand);
         let side = if off_hand { scene.off } else { scene.main };
-        let using = scene
-            .using
-            .filter(|(in_off_hand, _)| *in_off_hand == off_hand)
-            .map(|(_, using)| using);
+        let using = side_using(scene, off_hand);
+        let item = side.name.filter(|name| !name.is_empty());
         let left = off_hand != scene.left_handed;
         let pose = HandPose {
             left,
@@ -237,16 +320,15 @@ impl Hand {
         };
         let light = pose.light(scene.yaw);
         self.quads.clear();
-        let item = side.name.filter(|name| !name.is_empty());
-        // A raised shield is a different model from a carried one.
-        let item = match item {
-            Some(SHIELD) if using == Some(HandUse::Block) => Some(SHIELD_RAISED),
-            Some(BOW) => match using {
-                Some(HandUse::Bow { drawn }) => Some(bow_stage(drawn)),
-                _ => Some(BOW),
-            },
-            other => other,
-        };
+        let item = item.map(|name| {
+            using
+                .and_then(|using| use_model(name, using))
+                .unwrap_or(if name == TRIDENT {
+                    "minecraft:trident_in_hand"
+                } else {
+                    name
+                })
+        });
         if let Some(name) = item
             && !self.baked.contains_key(name)
         {
@@ -257,7 +339,7 @@ impl Hand {
             .and_then(Option::as_ref);
         let Some(sprite) = sprite else {
             // A bare main hand shows the arm; a bare off hand shows nothing.
-            if !off_hand {
+            if !off_hand && !scene.invisible {
                 let (slot, model) = scene.skin;
                 bare_arm(&pose, model, light, &mut self.quads);
                 mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
@@ -270,13 +352,17 @@ impl Hand {
             sprite.model.first_person
         };
         let matrix: Mat4 = pose.item_modern() * display_matrix(&display);
-        held_quads(
-            matrix,
-            &sprite.model,
-            HELD_ATLAS as f32,
-            light,
-            &mut self.quads,
-        );
+        if sprite.special.as_ref().is_some_and(|s| s.kind == "trident") {
+            held_trident_quads(matrix, light, HELD_ATLAS as f32, &mut self.quads);
+        } else {
+            held_quads(
+                matrix,
+                &sprite.model,
+                HELD_ATLAS as f32,
+                light,
+                &mut self.quads,
+            );
+        }
         mesh.push(
             &self.quads,
             false,
@@ -344,6 +430,7 @@ mod tests {
             off: HandItem::default(),
             left_handed: false,
             skin: (3, SkinModel::Classic),
+            invisible: false,
             brightness: 1.0,
             yaw: 0.0,
             pitch: 0.0,
@@ -390,6 +477,19 @@ mod tests {
         );
         assert!(upload.iter().all(Option::is_none));
         assert_eq!(mesh.quad_count(), 12);
+    }
+
+    #[test]
+    fn an_invisible_player_shows_no_bare_arm() {
+        assert!(!own_skin_hidden(false, false));
+        assert!(own_skin_hidden(true, false) && own_skin_hidden(false, true));
+        let mut mesh = EntityMeshV774::default();
+        let hidden = HandScene {
+            invisible: true,
+            ..scene(None)
+        };
+        Hand::default().fill(&hidden, [1, 2], |_| None, &mut mesh);
+        assert_eq!(mesh.quad_count(), 0);
     }
 
     #[test]
@@ -452,6 +552,70 @@ mod tests {
             );
         }
         assert_eq!(bakes, 2);
+    }
+
+    #[test]
+    fn a_drawn_bow_and_a_loaded_crossbow_leave_the_other_hand_out() {
+        let mut hands = scene(Some("minecraft:bow"));
+        hands.off.name = Some("minecraft:torch");
+        assert_eq!(only_hand(&hands), None);
+        hands.using = Some((false, HandUse::Bow { drawn: 4.0 }));
+        assert_eq!(only_hand(&hands), Some(false));
+        hands.using = Some((
+            true,
+            HandUse::Crossbow {
+                drawn: 4.0,
+                charge: 25.0,
+            },
+        ));
+        assert_eq!(only_hand(&hands), Some(true));
+        hands.using = Some((false, HandUse::Block));
+        assert_eq!(only_hand(&hands), None);
+        hands.main.name = Some("minecraft:crossbow_arrow");
+        assert_eq!(only_hand(&hands), Some(false));
+    }
+
+    #[test]
+    fn an_item_in_use_shows_the_model_its_definition_picks() {
+        let crossbow = |drawn| HandUse::Crossbow {
+            drawn,
+            charge: 25.0,
+        };
+        for (drawn, model) in [(14.0, "0"), (14.5, "1"), (25.0, "2")] {
+            assert_eq!(
+                use_model("minecraft:crossbow", crossbow(drawn)),
+                Some(format!("minecraft:crossbow_pulling_{model}").as_str())
+            );
+        }
+        let brush = |remaining| use_model("minecraft:brush", HandUse::Brush { remaining });
+        assert_eq!(brush(200.0), None);
+        assert_eq!(brush(198.0), Some("minecraft:brush_brushing_2"));
+        assert_eq!(
+            use_model("minecraft:goat_horn", HandUse::Horn),
+            Some("minecraft:tooting_goat_horn")
+        );
+        assert_eq!(use_model("minecraft:apple", HandUse::Horn), None);
+    }
+
+    #[test]
+    fn a_crossbow_charged_while_the_button_is_held_rests_in_the_off_hand() {
+        let mut scene = scene(None);
+        scene.off = HandItem {
+            name: Some("minecraft:crossbow_arrow"),
+            lowered: 0.0,
+        };
+        scene.using = Some((
+            true,
+            HandUse::Crossbow {
+                drawn: 30.0,
+                charge: 25.0,
+            },
+        ));
+        assert_eq!(side_using(&scene, true), None);
+        assert_eq!(only_hand(&scene), Some(true));
+        scene.main = scene.off;
+        scene.using = scene.using.map(|(_, using)| (false, using));
+        assert_eq!(side_using(&scene, false), Some(HandUse::Loaded));
     }
 
     #[test]

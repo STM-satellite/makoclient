@@ -1789,6 +1789,48 @@ mod tests {
         assert_eq!(motions.sample(7).unwrap().age, 10.0 + motions.partial());
     }
 
+    /// A real client's first nineteen ticks of a level glide out of a fall
+    /// (`1.21.11-model-pose/own_glide.json`, run 50957107551): the step of the tick before
+    /// (down, forward), the partial tick of the frame and the drawn wing's `z` rotation. A fit
+    /// over 186 ticks leaves 0.00004 radians at ease 0.3 and power 1.5; power 1.49 or 1.51
+    /// leaves thirty times as much.
+    #[test]
+    fn the_wings_follow_the_real_client_tick_by_tick() {
+        const TICKS: [(f64, f64, f32, f32); 19] = [
+            (-1.1951, 0.0, 0.14, -0.2614),
+            (-1.1198, 0.1131, 0.48, -0.263),
+            (-1.0053, 0.2135, 0.28, -0.2679),
+            (-0.9043, 0.3028, 0.58, -0.2914),
+            (-0.8152, 0.3821, 0.38, -0.3182),
+            (-0.7367, 0.4527, 0.08, -0.3491),
+            (-0.6674, 0.5156, 0.5, -0.4404),
+            (-0.6063, 0.5717, 0.14, -0.489),
+            (-0.5524, 0.6217, 0.38, -0.5959),
+            (-0.5048, 0.6665, 0.8, -0.725),
+            (-0.4629, 0.7066, 0.5, -0.7877),
+            (-0.4259, 0.7426, 0.14, -0.844),
+            (-0.3933, 0.7749, 0.26, -0.936),
+            (-0.3645, 0.804, 0.18, -1.0053),
+            (-0.3392, 0.8302, 0.44, -1.089),
+            (-0.3168, 0.8539, 0.1, -1.1287),
+            (-0.297, 0.8754, 0.18, -1.1854),
+            (-0.2796, 0.8948, 0.2, -1.2317),
+            (-0.2643, 0.9126, 0.02, -1.2645),
+        ];
+        let rest = std::f32::consts::PI / 12.0;
+        let drawn = |spread: f32| -(rest + spread * (std::f32::consts::FRAC_PI_2 - rest));
+        let mut spread = 0.0;
+        for (tick, (down, forward, partial, real)) in TICKS.into_iter().enumerate() {
+            let next = spread + (wing_spread([0.0, down, forward]) - spread) * WING_EASE;
+            let ours = drawn(spread + (next - spread) * partial);
+            spread = next;
+            assert!(
+                (ours - real).abs() < 1.0e-3,
+                "tick {tick}: {ours} against {real}"
+            );
+        }
+    }
+
     #[test]
     fn swim_lean_moves_nine_hundredths_a_tick_by_the_pose_alone() {
         use mako_protocol::v774::metadata::{EntityDataEntry, clientbound::SetEntityData};

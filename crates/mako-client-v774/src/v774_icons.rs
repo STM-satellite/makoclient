@@ -9,6 +9,10 @@ use std::collections::HashMap;
 
 use mako_assets::{Image, decode_png};
 use mako_render::ui::{ICON_SIZE, ICON_SLOTS};
+use mako_render::v774::block_entities::{
+    DOWN, DRAGON_TEXTURE, EAST, NORTH, SOUTH, ShapeQuad, UP, skull_of, worn_dragon_quads,
+    worn_skull_quads,
+};
 use serde_json::Value;
 
 const SIZE: usize = ICON_SIZE as usize;
@@ -734,6 +738,75 @@ fn bed_elements(texture: &str) -> Vec<Value> {
     elements
 }
 
+const DRAGON_REST_JAW: f32 = 0.2;
+const DRAGON_ITEM_DROP: f32 = 2.0;
+
+/// A skull item: the head as it is worn (front at plus z), which fills the real client's icon to
+/// the pixel. The piglin's ears and snout and the dragon's snout and jaw come with the model.
+fn head_elements(kind: &str) -> Option<Vec<Value>> {
+    let skull = skull_of(&format!("{kind}_head"))?;
+    let (width, height) = match kind {
+        "dragon" => (DRAGON_TEXTURE, DRAGON_TEXTURE),
+        "skeleton" | "wither_skeleton" | "creeper" => (64.0, 32.0),
+        _ => (64.0, 64.0),
+    };
+    let quads = if kind == "dragon" {
+        // At rest the jaw hangs open, and the item sits a pixel below the worn head's frame
+        // (both measured on the real icon).
+        let mut quads = worn_dragon_quads(DRAGON_REST_JAW);
+        for quad in &mut quads {
+            quad.corners = quad.corners.map(|[x, y, z]| [x, y - DRAGON_ITEM_DROP, z]);
+        }
+        quads
+    } else {
+        worn_skull_quads(skull, kind == "player")
+    };
+    Some(
+        quads
+            .iter()
+            .filter_map(|quad| quad_element(quad, skull.tile, (width, height)))
+            .collect(),
+    )
+}
+
+/// A quad of an entity model as a one face element: its corners by texture coordinate.
+fn quad_element(quad: &ShapeQuad, texture: &str, size: (f32, f32)) -> Option<Value> {
+    let us = quad.uvs.map(|uv| uv[0]);
+    let vs = quad.uvs.map(|uv| uv[1]);
+    let low = |all: [f32; 4]| all.into_iter().fold(f32::MAX, f32::min);
+    let high = |all: [f32; 4]| all.into_iter().fold(f32::MIN, f32::max);
+    let (u0, u1, v0, v1) = (low(us), high(us), low(vs), high(vs));
+    let corner = |u: f32, v: f32| {
+        quad.uvs
+            .iter()
+            .position(|uv| (uv[0] - u).abs() < 0.01 && (uv[1] - v).abs() < 0.01)
+            .map(|at| quad.corners[at])
+    };
+    let (origin, right, below) = (corner(u0, v0)?, corner(u1, v0)?, corner(u0, v1)?);
+    let name = match quad.direction {
+        UP => "up",
+        DOWN => "down",
+        NORTH => "north",
+        SOUTH => "south",
+        EAST => "east",
+        _ => "west",
+    };
+    let step = |to: [f32; 3]| [to[0] - origin[0], to[1] - origin[1], to[2] - origin[2]];
+    let (across, down) = (step(right), step(below));
+    let mut face = serde_json::json!({
+        "texture": texture,
+        "uv": [u0 * 16.0 / size.0, v0 * 16.0 / size.1, u1 * 16.0 / size.0, v1 * 16.0 / size.1],
+        "frame": [
+            origin[0], origin[1], origin[2],
+            across[0], across[1], across[2],
+            down[0], down[1], down[2],
+        ],
+    });
+    let mut faces = serde_json::Map::new();
+    faces.insert(name.to_string(), face.take());
+    Some(serde_json::json!({"from": [0.0, 0.0, 0.0], "to": [16.0, 16.0, 16.0], "faces": faces}))
+}
+
 /// Turns an element half a turn about the upright line through x 8, z 0.
 fn turn_about_y(element: &mut Value) {
     let triple = |value: &Value, at: usize| -> [f32; 3] {
@@ -791,53 +864,12 @@ fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
         }
         "bed" => Some(bed_elements(&named("entity/bed")?)),
         "head" | "player_head" => {
-            // A mob head: the model's 8 x 8 x 8 head box centred on the block (the skull renderer
-            // scales the entity model by (-1, -1, 1), which turns it upright). Piglin and dragon
-            // heads have more parts and are not drawn.
             let kind = if kind == "player_head" {
                 "player"
             } else {
                 strip_namespace(node.get("kind")?.as_str()?)
             };
-            let (texture, height, hat) = match kind {
-                "skeleton" => ("entity/skeleton/skeleton", 32.0, false),
-                "wither_skeleton" => ("entity/skeleton/wither_skeleton", 32.0, false),
-                "zombie" => ("entity/zombie/zombie", 64.0, false),
-                "creeper" => ("entity/creeper/creeper", 32.0, false),
-                "player" => ("entity/player/wide/steve", 64.0, true),
-                _ => return None,
-            };
-            let mut boxes = vec![net_box_in(
-                [3.4, 1.5, 4.0],
-                [11.4, 9.5, 12.0],
-                [0.0, 0.0],
-                texture,
-                height,
-                false,
-            )];
-            if hat {
-                boxes.push(net_box_in(
-                    [3.15, 1.25, 3.75],
-                    [11.65, 9.75, 12.25],
-                    [32.0, 0.0],
-                    texture,
-                    height,
-                    false,
-                ));
-            }
-            // The face looks towards the viewer's side of the block (+z): turn the boxes half a
-            // turn about y.
-            for element in &mut boxes {
-                if let Some(faces) = element.get_mut("faces").and_then(Value::as_object_mut) {
-                    for (a, b) in [("north", "south"), ("east", "west"), ("up", "down")] {
-                        if let (Some(fa), Some(fb)) = (faces.remove(a), faces.remove(b)) {
-                            faces.insert(a.to_string(), fb);
-                            faces.insert(b.to_string(), fa);
-                        }
-                    }
-                }
-            }
-            Some(boxes)
+            head_elements(kind)
         }
         "shield" => {
             // The shield model's plate (12 x 22 x 1) and handle (2 x 6 x 6) as the item renderer
@@ -1002,7 +1034,7 @@ pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Op
 /// 6.5 x 12 gui pixels with the top bar rising to the right and a one pixel nub at the bottom,
 /// the cloth shaded to 0.73 of the flag's colours).
 pub fn banner_icon(flag: &Image) -> Image {
-    const CLOTH: (usize, usize, usize, usize) = (20, 10, 26, 46);
+    const CLOTH: (usize, usize, usize, usize) = (20, 8, 26, 46);
     const BAR: [u8; 3] = [84, 66, 40];
     const SHADE: f32 = 0.73;
     let mut canvas = Canvas::new();
@@ -1024,12 +1056,12 @@ pub fn banner_icon(flag: &Image) -> Image {
         }
     }
     for x in 18..46usize {
-        let top = 12 - (x - 18) * 8 / 28;
+        let top = 10 - (x - 18) * 8 / 28;
         for y in top..top + 4 {
             canvas.over(x, y, [BAR[0], BAR[1], BAR[2], 255]);
         }
     }
-    for y in 56..62 {
+    for y in 54..60 {
         for x in 30..34 {
             canvas.over(x, y, [BAR[0], BAR[1], BAR[2], 255]);
         }
@@ -1308,15 +1340,19 @@ mod tests {
     fn shields_and_heads_have_boxes_and_unknown_heads_none() {
         let shield = special_elements("shield", &serde_json::json!({})).unwrap();
         assert_eq!(shield.len(), 2);
+        // One element a face: the six of the head, and six more for the player's hat.
         for kind in ["skeleton", "wither_skeleton", "zombie", "creeper"] {
             let node = serde_json::json!({"type": "minecraft:head", "kind": kind});
-            assert_eq!(special_elements("head", &node).unwrap().len(), 1, "{kind}");
+            assert_eq!(special_elements("head", &node).unwrap().len(), 6, "{kind}");
         }
-        // The player head also has its hat layer.
         let player = serde_json::json!({"type": "minecraft:player_head"});
-        assert_eq!(special_elements("player_head", &player).unwrap().len(), 2);
-        let piglin = serde_json::json!({"type": "minecraft:head", "kind": "piglin"});
-        assert!(special_elements("head", &piglin).is_none());
+        assert_eq!(special_elements("player_head", &player).unwrap().len(), 12);
+        for kind in ["piglin", "dragon"] {
+            let node = serde_json::json!({"type": "minecraft:head", "kind": kind});
+            assert!(special_elements("head", &node).unwrap().len() > 6, "{kind}");
+        }
+        let unknown = serde_json::json!({"type": "minecraft:head", "kind": "pumpkin"});
+        assert!(special_elements("head", &unknown).is_none());
     }
 
     #[test]

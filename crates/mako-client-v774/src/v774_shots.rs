@@ -45,6 +45,8 @@ use mako_protocol::v774::slot::{
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames};
 use serde_json::Value;
 
+use crate::v774_edit::Mods;
+
 /// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
 pub const WINDOW: (u32, u32) = (854, 480);
 /// Vanilla GUI scale 2 and FOV 70 on both sides.
@@ -282,7 +284,7 @@ pub struct Frame {
     /// Clicks on an open container window, in GUI pixels of the whole screen.
     pub container_clicks: Vec<(f32, f32, bool)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
-    pub keys: Vec<(winit::keyboard::KeyCode, Option<String>)>,
+    pub keys: Vec<(winit::keyboard::KeyCode, Option<String>, Mods)>,
     /// Wheel notches for the open server screen (the oracle's `ui.scroll`, positive is up).
     pub scrolls: Vec<i32>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
@@ -291,6 +293,8 @@ pub struct Frame {
     /// Open the pause menu or one of its options pages (the oracle's `ui.open` of `pause`,
     /// `options`, `chat_options`, `language`, `controls` or `keybinds`).
     pub menu: Option<String>,
+    /// `ui.worlds`: the saved worlds the `worlds` screen lists.
+    pub worlds: Vec<WorldFixture>,
     /// `ui.scroll`: wheel notches on the open pause menu screen, up positive.
     pub wheel: Option<i32>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
@@ -329,6 +333,29 @@ pub struct Frame {
     pub strafe: [bool; 3],
     /// F5 presses at the start of this step.
     pub f5: u32,
+}
+
+/// A saved world of a `worlds` scenario.
+pub struct WorldFixture {
+    pub folder: String,
+    pub name: String,
+    pub played: i64,
+    pub creative: bool,
+}
+
+fn world_fixtures(value: &Value) -> Vec<WorldFixture> {
+    let text = |world: &Value, key: &str| world[key].as_str().unwrap_or_default().to_string();
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|world| WorldFixture {
+            folder: text(world, "folder"),
+            name: text(world, "name"),
+            played: world["played"].as_i64().unwrap_or(0),
+            creative: world["mode"].as_i64() == Some(1),
+        })
+        .collect()
 }
 
 struct Step {
@@ -370,6 +397,7 @@ struct Timed {
     tick: u32,
     screen: Option<Screen>,
     menu: Option<String>,
+    worlds: Vec<WorldFixture>,
     wheel: Option<i32>,
     click: Option<(f32, f32)>,
     /// `ui.mouse` `drag` (to a spot) or `release` (`None`).
@@ -383,7 +411,7 @@ struct Timed {
     /// real pointer there so the frame shows the hover and tooltip).
     hover: Option<(f32, f32)>,
     /// `ui.key` (a GLFW key code) or `ui.text`.
-    key: Option<(winit::keyboard::KeyCode, Option<String>)>,
+    key: Option<(winit::keyboard::KeyCode, Option<String>, Mods)>,
     /// `ui.scroll`: wheel notches for the open server screen.
     scroll: Option<i32>,
     commands: Vec<String>,
@@ -566,6 +594,11 @@ pub struct Shots {
     /// spawned, its entity id.
     mount: Option<(String, [f64; 3], bool)>,
     mount_id: Option<i32>,
+    /// Summon commands for the scenario's `entities`, which the oracle puts into its own
+    /// world.
+    listed_entities: Vec<String>,
+    /// The level the last `xp set ... levels` gave, for the points that follow it.
+    experience_level: i32,
     jump_scale: Option<f32>,
     bob: Option<[f32; 4]>,
     jump_cooldown: i64,
@@ -943,6 +976,7 @@ impl Shots {
                                 | "credits"
                                 | "packs"
                                 | "packs_prog"
+                                | "worlds"
                                 | "advancements"
                         )
                 })
@@ -950,6 +984,7 @@ impl Shots {
                 .or_else(|| {
                     (event["harness_quill"].as_bool() == Some(true)).then(|| "quill".to_string())
                 });
+            let worlds = world_fixtures(&event["ui"]["worlds"]);
             let wheel = event["ui"]["scroll"].as_i64().map(|v| v as i32);
             let click = (event["ui"]["mouse"].as_str() == Some("press"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
@@ -968,13 +1003,17 @@ impl Shots {
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
                 .map(|(x, y)| (x as f32, y as f32));
+            let mods = Mods {
+                ctrl: event["ui"]["ctrl"].as_bool() == Some(true),
+                shift: event["ui"]["shift"].as_bool() == Some(true),
+            };
             let key = if let Some(text) = event["ui"]["text"].as_str() {
-                Some((winit::keyboard::KeyCode::KeyA, Some(text.to_string())))
+                Some((winit::keyboard::KeyCode::KeyA, Some(text.to_string()), mods))
             } else {
                 event["ui"]["key"]
                     .as_i64()
                     .and_then(glfw_key)
-                    .map(|k| (k, None))
+                    .map(|k| (k, None, mods))
             };
             let scroll = event["ui"]["scroll"].as_f64().map(|v| v.round() as i32);
             let mut screens = Vec::new();
@@ -1078,6 +1117,7 @@ impl Shots {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
                     screen,
                     menu,
+                    worlds,
                     wheel,
                     centered: event["ui"]["centered"].as_bool() == Some(true),
                     click,
@@ -1361,6 +1401,8 @@ impl Shots {
             summoned_at: HashMap::new(),
             weather: WeatherRamp::default(),
             time_pin: None,
+            listed_entities: listed_entities(&json),
+            experience_level: 0,
             mount: json["mount"]["name"].as_str().map(|name| {
                 let at = |key: &str| json["mount"][key].as_f64().unwrap_or(0.0);
                 (
@@ -1552,6 +1594,7 @@ impl Shots {
             let screen = self.events[self.next_event - 1].screen.take();
             if let Some(menu) = self.events[self.next_event - 1].menu.take() {
                 frame.menu = Some(menu);
+                frame.worlds = std::mem::take(&mut self.events[self.next_event - 1].worlds);
             }
             frame.wheel = self.events[self.next_event - 1].wheel;
             let centered = self.events[self.next_event - 1].centered;
@@ -1736,6 +1779,7 @@ impl WeatherRamp {
 fn glfw_key(code: i64) -> Option<winit::keyboard::KeyCode> {
     use winit::keyboard::KeyCode;
     Some(match code {
+        65 => KeyCode::KeyA,
         256 => KeyCode::Escape,
         257 => KeyCode::Enter,
         259 => KeyCode::Backspace,
@@ -1806,6 +1850,8 @@ fn component(json: &Value) -> Nbt {
                             Nbt::List(parts.iter().map(|p| wrap(component(p))).collect())
                         }
                         (_, Value::String(s)) => Nbt::String(s.clone()),
+                        // Item components are data, not text: numbers and lists stay so.
+                        ("components", other) => json_nbt(other),
                         (_, other) => component(other),
                     };
                     (key.clone(), nbt)
@@ -1939,6 +1985,36 @@ fn bar_uuid(id: &str) -> u128 {
     hash
 }
 
+/// The `entities` of an oracle scenario, other than other players, as summon commands.
+fn listed_entities(json: &serde_json::Value) -> Vec<String> {
+    let entities = json["entities"].as_array();
+    entities
+        .into_iter()
+        .flatten()
+        .filter(|e| matches!(e["type"].as_str(), Some("mob" | "object")))
+        .filter_map(|e| {
+            // With a decimal point, so that summon does not move it to a block's middle.
+            let at = |key: &str| e[key].as_f64().map(|v| format!("{v:?}"));
+            Some(format!(
+                "summon {} {} {} {} {{NoAI:1b}}",
+                e["name"].as_str()?,
+                at("x")?,
+                at("y")?,
+                at("z")?
+            ))
+        })
+        .collect()
+}
+
+/// Experience points from `level` to the next one (Minecraft Wiki, Experience).
+fn points_for_level(level: i32) -> i32 {
+    match level {
+        ..=15 => 2 * level + 7,
+        16..=30 => 5 * level - 38,
+        _ => 9 * level - 158,
+    }
+}
+
 /// The defence points of the armour items the scenarios use.
 fn armour_points(item: &str) -> f64 {
     let name = item.strip_prefix("minecraft:").unwrap_or(item);
@@ -2047,6 +2123,12 @@ impl Shots {
             value: if self.creative { 1.0 } else { 0.0 },
         }));
         self.seat_on_mount(entity_id, (items, blocks), out);
+        for line in self.listed_entities.clone() {
+            match self.command(&line, entity_id, (items, blocks)) {
+                Ok(events) => out.extend(events),
+                Err(error) => log::warn!("shot entity {line}: {error:#}"),
+            }
+        }
         // Digging needs the survival abilities too: the hosted creative player breaks at once.
         if !self.creative && self.steps.iter().any(|step| step.attack) {
             out.push(PlayEvent::Abilities(play_cb::PlayerAbilities {
@@ -2885,13 +2967,19 @@ impl Shots {
                 }
                 out.extend(self.effect_event(entity_id, word(3), amplifier, seconds * 20, flags));
             }
-            // `xp set @p <n> levels`: the whole levels, no bar progress.
+            // `xp set @p <n> levels` empties the bar, `... points` fills it.
             ("xp", "set") => {
-                let level: i32 = word(3).parse().unwrap_or(0);
+                let number: i32 = word(3).parse().unwrap_or(0);
+                let progress = if word(4) == "points" {
+                    number as f32 / points_for_level(self.experience_level) as f32
+                } else {
+                    self.experience_level = number;
+                    0.0
+                };
                 out.push(PlayEvent::Experience(play_cb::SetExperience {
-                    progress: 0.0,
-                    level,
-                    total: level,
+                    progress,
+                    level: self.experience_level,
+                    total: self.experience_level,
                 }));
             }
             ("effect", "clear") => {
@@ -3232,6 +3320,19 @@ impl Shots {
                     "spectator" => 3,
                     other => bail!("game mode {other} is not supported"),
                 };
+                // The game event is what changes the player; the info update is the tab list.
+                out.push(PlayEvent::GameEvent(play_cb::GameEvent {
+                    reason: 3,
+                    value: mode as f32,
+                }));
+                // A real server sets the spectator flying, which widens the view.
+                if mode == 3 {
+                    out.push(PlayEvent::Abilities(play_cb::PlayerAbilities {
+                        flags: 0x07,
+                        flying_speed: 0.05,
+                        walking_speed: 0.1,
+                    }));
+                }
                 out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
                     actions: entity_cb::ACTION_UPDATE_GAME_MODE,
                     entries: vec![entity_cb::PlayerInfoEntry {
@@ -5369,4 +5470,22 @@ fn harness_statistic_entries(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listed_entities_become_summons_and_levels_have_their_points() {
+        let json = serde_json::json!({"entities": [
+            {"type": "mob", "name": "minecraft:cow", "x": 0.5, "y": 4, "z": -2.0},
+            {"type": "player", "x": 0.0, "y": 4.0, "z": 0.0}
+        ]});
+        assert_eq!(
+            listed_entities(&json),
+            ["summon minecraft:cow 0.5 4.0 -2.0 {NoAI:1b}"]
+        );
+        assert_eq!([0, 16, 30, 31].map(points_for_level), [7, 42, 112, 121]);
+    }
 }

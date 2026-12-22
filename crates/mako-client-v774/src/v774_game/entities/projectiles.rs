@@ -58,7 +58,7 @@ const TRIDENT_CELL: u16 = 3;
 /// The cell of the glint texture, right after the projectile textures (`entities::glint_slot`).
 pub const GLINT_CELL: u16 = PROJECTILE_TEXTURES.len() as u16;
 /// Arrow metadata index 11: the potion colour, -1 for a plain arrow.
-const ARROW_COLOR_INDEX: u8 = 11;
+pub(crate) const ARROW_COLOR_INDEX: u8 = 11;
 
 /// The item a thrown-item projectile shows when its metadata has no stack
 /// (Minecraft Wiki, "Java Edition protocol/Entity metadata": Thrown Item

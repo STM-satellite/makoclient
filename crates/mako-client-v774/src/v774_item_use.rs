@@ -68,6 +68,16 @@ pub struct HeldUse {
     pub consume_ticks: u32,
     /// The consumable is drunk, not eaten.
     pub drink: bool,
+    /// The items whose use has its own first-person look.
+    pub tool: Option<HeldTool>,
+    /// Ticks a crossbow takes to load.
+    pub charge_ticks: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldTool {
+    Brush,
+    Horn,
 }
 
 /// `minecraft:consumable` without a `consume_seconds` takes 1.6 seconds.
@@ -152,6 +162,12 @@ pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
         block_delay,
         consume_ticks,
         drink,
+        tool: match short {
+            "brush" => Some(HeldTool::Brush),
+            "goat_horn" => Some(HeldTool::Horn),
+            _ => None,
+        },
+        charge_ticks: CROSSBOW_CHARGE_TICKS,
     }
 }
 
@@ -208,6 +224,49 @@ pub fn riptide_level<'a>(slot: &Slot, enchantment_name: impl Fn(i32) -> Option<&
         }
     }
     0
+}
+
+/// Ticks a crossbow takes to load: 25, five less for every level of Quick Charge
+/// (minecraft.wiki/w/Quick_Charge).
+pub fn crossbow_charge_ticks<'a>(
+    slot: &Slot,
+    enchantment_name: impl Fn(i32) -> Option<&'a str>,
+) -> u32 {
+    let level = slot
+        .added
+        .iter()
+        .filter_map(|component| match component {
+            DataComponent::Enchantments(list) => Some(list),
+            _ => None,
+        })
+        .flatten()
+        .find(|(id, _)| enchantment_name(*id) == Some("minecraft:quick_charge"))
+        .map_or(0, |(_, level)| (*level).clamp(0, 5) as u32);
+    CROSSBOW_CHARGE_TICKS - 5 * level.min(5)
+}
+
+const CROSSBOW_CHARGE_TICKS: u32 = 25;
+
+/// The model a loaded crossbow is drawn with, `None` for any other stack.
+pub fn loaded_crossbow_model<'a>(
+    name: &str,
+    slot: &Slot,
+    item_name: impl Fn(i32) -> Option<&'a str>,
+) -> Option<&'static str> {
+    if name != "minecraft:crossbow" {
+        return None;
+    }
+    let first = slot.added.iter().find_map(|component| match component {
+        DataComponent::ChargedProjectiles(list) => list.first(),
+        _ => None,
+    })?;
+    Some(
+        if item_name(first.item_id) == Some("minecraft:firework_rocket") {
+            "minecraft:crossbow_firework"
+        } else {
+            "minecraft:crossbow_arrow"
+        },
+    )
 }
 
 /// Whether the stack is down to its last durability point (damage of at least max damage - 1),

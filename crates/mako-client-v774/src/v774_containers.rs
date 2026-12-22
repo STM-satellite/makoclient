@@ -22,22 +22,26 @@ use mako_protocol::v774::play::serverbound::{
 use mako_protocol::v774::slot::clientbound::MerchantOffers;
 use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot};
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
+use mako_world_v774::inventory::max_stack_size;
 use mako_world_v774::lectern_ui;
-use mako_world_v774::menu_click::Layout;
+use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_THROW};
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click, hashed_slot};
 use mako_world_v774::merchant_ui::{BUTTON_HEIGHT, BUTTON_Y, TradeList, VISIBLE};
 use mako_world_v774::{InventoryState, ItemRegistry, MenuKind, RegistryLookups, ReportNames};
 use winit::keyboard::KeyCode;
 
+use crate::v774_creative::SlotKey;
+use crate::v774_edit::{Field, Mods};
 use crate::v774_game::hashed;
 use crate::v774_hud::{IconResolver, SlotIcon, effect_icon, effect_src, item_icon, slot_icon};
+use crate::v774_menu_keys::BoundInput;
 
 const SHEET_TOP: u32 = 256;
 const SPRITE_BOTTOM: u32 = 1792;
 const ATLAS_WIDTH: u32 = 1024;
 
 const CELL: f32 = 16.0;
-const TEXT_SIZE: f32 = 10.0;
+pub const TEXT_SIZE: f32 = 10.0;
 const TEXT: u32 = 0x404040;
 const WHITE: u32 = 0xffffff;
 const COUNT_RIGHT: f32 = 17.0;
@@ -49,6 +53,8 @@ const OUTSIDE: i16 = -999;
 const OFFHAND_BUTTON: i8 = 40;
 const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(250);
 const MAX_NAME_CHARS: usize = 50;
+const NAME_WIDTH: f32 = 103.0;
+const ANVIL_FIELD: u32 = 0xa09172;
 const MAX_ANVIL_COST: i32 = 40;
 const INVENTORY_LABEL_FROM_BOTTOM: f32 = 94.0;
 const STONECUTTER_COLUMNS: usize = 4;
@@ -151,6 +157,8 @@ pub enum Background {
     SmithingStand,
     /// The portal behind the loading screen; its first frame.
     NetherPortal,
+    /// What darkens the panorama behind the loading screen.
+    MenuBackground,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
@@ -412,11 +420,13 @@ pub enum Sprite {
     StatItemPickedUp,
     StatItemDropped,
     ContainerSlot,
+    WorldJoin,
+    WorldJoinHighlighted,
     EffectBox,
     EffectBoxAmbient,
 }
 
-const SPRITES: [(&str, u32, u32); 193] = [
+const SPRITES: [(&str, u32, u32); 195] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -644,6 +654,8 @@ const SPRITES: [(&str, u32, u32); 193] = [
     ("statistics/item_picked_up", 18, 18),
     ("statistics/item_dropped", 18, 18),
     ("container/slot", 18, 18),
+    ("world_list/join", 32, 32),
+    ("world_list/join_highlighted", 32, 32),
     ("container/inventory/effect_background", 32, 32),
     ("container/inventory/effect_background_ambient", 32, 32),
 ];
@@ -1152,6 +1164,13 @@ fn slot_at(kind: MenuKind, frame: &Frame, point: (f32, f32)) -> Option<usize> {
     })
 }
 
+/// Whether a menu click throws a stack out, which the client announces with a
+/// swing before the click.
+pub fn swings(click: &ContainerClick) -> bool {
+    click.mode == MODE_THROW && click.slot >= 0
+        || click.mode == MODE_PICKUP && click.slot == OUTSIDE && matches!(click.button, 0 | 1)
+}
+
 /// A packet a container screen wants sent; `Close` also leaves the screen.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ContainerPacket {
@@ -1232,9 +1251,10 @@ pub struct ContainerScreen {
     payment_icons: [SlotIcon; BEACON_PAYMENT.len()],
     mouse: (f32, f32),
     size: (f32, f32),
-    started: Instant,
-    name: String,
+    name: Field,
     default_name: String,
+    /// The extra mouse button that went down with a stack on the cursor.
+    extra_held: Option<i8>,
     name_focused: bool,
     anvil_input: Option<Slot>,
     anvil_cost: NumberText,
@@ -1371,9 +1391,9 @@ impl ContainerScreen {
             payment_icons: [SlotIcon::EMPTY; BEACON_PAYMENT.len()],
             mouse: (0.0, 0.0),
             size: (0.0, 0.0),
-            started: Instant::now(),
-            name: String::new(),
+            name: Field::new(MAX_NAME_CHARS),
             default_name: String::new(),
+            extra_held: None,
             name_focused: false,
             anvil_input: None,
             anvil_cost: NumberText::default(),
@@ -1496,38 +1516,99 @@ impl ContainerScreen {
         self.click_packets(inventory, items, ops)
     }
 
-    /// A number key (`hotbar` 0 to 8), the off hand key or the drop key over
-    /// `hover` (a menu index, or -1 for no slot).
+    /// A press of a mouse button past left and right over `hover`: pick block
+    /// or a bound hotbar or off hand slot, with an empty cursor. With a stack
+    /// on the cursor the click is sent when the button goes up.
+    pub fn extra_press(
+        &mut self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        hover: i16,
+        input: BoundInput,
+        button: i8,
+        creative: bool,
+    ) -> Option<ContainerClick> {
+        // A press of another button ends a double click in the making.
+        self.last_press = None;
+        self.extra_held = (!inventory.cursor.is_empty()).then_some(button);
+        // Outside creative the server ignores a mouse pick, and the real client
+        // sends none.
+        if self.extra_held.is_some() || input.pick && !creative {
+            return None;
+        }
+        let input = BoundInput {
+            swap: input.swap.filter(|_| !input.pick),
+            drop: false,
+            ..input
+        };
+        self.menu_key(inventory, items, hover, input, button, false, creative)
+    }
+
+    pub fn extra_release(
+        &mut self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        hover: i16,
+        input: BoundInput,
+        button: i8,
+    ) -> Option<ContainerClick> {
+        if self.extra_held.take() != Some(button) || hover == NO_SLOT {
+            return None;
+        }
+        let op = ClickOp {
+            slot: hover,
+            button,
+            mode: if input.pick { MODE_CLONE } else { MODE_PICKUP },
+            drag: None,
+        };
+        self.click_packets(inventory, items, vec![op]).pop()
+    }
+
+    /// A hotbar, off hand, pick block or drop input over `hover` (a menu
+    /// index, or -1 for no slot). `button` is the mouse button, 0 for a key.
+    #[allow(clippy::too_many_arguments)]
     pub fn menu_key(
         &mut self,
         inventory: &mut InventoryState,
         items: &ItemRegistry,
         hover: i16,
-        code: KeyCode,
+        input: BoundInput,
+        button: i8,
         ctrl: bool,
+        creative: bool,
     ) -> Option<ContainerClick> {
         let layout = Layout::of(inventory);
-        let swap = match code {
-            KeyCode::Digit1 => Some(0),
-            KeyCode::Digit2 => Some(1),
-            KeyCode::Digit3 => Some(2),
-            KeyCode::Digit4 => Some(3),
-            KeyCode::Digit5 => Some(4),
-            KeyCode::Digit6 => Some(5),
-            KeyCode::Digit7 => Some(6),
-            KeyCode::Digit8 => Some(7),
-            KeyCode::Digit9 => Some(8),
-            KeyCode::KeyF => Some(OFFHAND_BUTTON),
-            _ => None,
+        let swap = input.swap.and_then(|key| {
+            let to = match key {
+                SlotKey::Hotbar(column) => column as i8,
+                SlotKey::Offhand => OFFHAND_BUTTON,
+            };
+            self.pointer.key_swap(inventory, hover, to)
+        });
+        let filled = usize::try_from(hover)
+            .ok()
+            .and_then(|menu| layout?.slot(inventory, menu))
+            .filter(|slot| !slot.is_empty())
+            .cloned();
+        let op = match swap {
+            Some(op) => op,
+            None if input.pick && filled.is_some() => ClickOp {
+                slot: hover,
+                button,
+                mode: MODE_CLONE,
+                drag: None,
+            },
+            None if input.drop => self.pointer.key_drop(inventory, layout?, hover, ctrl)?,
+            None => return None,
         };
-        let op = if let Some(button) = swap {
-            self.pointer.key_swap(inventory, hover, button)?
-        } else if code == KeyCode::KeyQ {
-            self.pointer.key_drop(inventory, layout?, hover, ctrl)?
-        } else {
-            return None;
-        };
-        self.click_packets(inventory, items, vec![op]).pop()
+        let cloned = op.mode == MODE_CLONE && creative && inventory.cursor.is_empty();
+        let mut packet = self.click_packets(inventory, items, vec![op]).pop()?;
+        if let Some(mut stack) = filled.filter(|_| cloned) {
+            stack.count = max_stack_size(items, stack.item_id);
+            inventory.cursor = stack;
+            packet.cursor = hashed_slot(&inventory.cursor, &self.lookups);
+        }
+        Some(packet)
     }
 
     /// Takes over the screen the server just opened. Returns false for menus
@@ -1639,8 +1720,9 @@ impl ContainerScreen {
                     return None;
                 }
                 self.default_name = item_label(first.item_id, lookups, items, language);
-                self.name =
+                let name =
                     custom_name(&first, language).unwrap_or_else(|| self.default_name.clone());
+                self.name.set(&name);
                 self.name_focused = true;
                 Some(self.rename())
             }
@@ -1686,10 +1768,10 @@ impl ContainerScreen {
                 .iter()
                 .any(|c| matches!(c, DataComponent::CustomName(_)))
         });
-        let name = if !renamed && self.name == self.default_name {
+        let name = if !renamed && self.name.text() == self.default_name {
             String::new()
         } else {
-            self.name.clone()
+            self.name.text().to_owned()
         };
         ContainerPacket::Rename(NameItem { name })
     }
@@ -2232,12 +2314,9 @@ impl ContainerScreen {
                 };
                 sprite(ui, field, 59.0, 20.0);
                 if editable {
-                    label(ui, left + 62.0, top + 24.0, &self.name, 0xe0e0e0, true);
-                    let blink = (self.started.elapsed().as_millis() / 300).is_multiple_of(2);
-                    if self.name_focused && blink {
-                        let x = ui.text_width(&self.name, TEXT_SIZE, Weight::Regular);
-                        label(ui, left + 62.0 + x, top + 24.0, "_", 0xe0e0e0, true);
-                    }
+                    let at = (left + 62.0, top + 24.0, NAME_WIDTH, 11.0);
+                    self.name
+                        .draw(ui, at, 0xffffff, ANVIL_FIELD, self.name_focused);
                 }
                 if (has(0) || has(1)) && !has(2) {
                     sprite(ui, Sprite::AnvilError, 99.0, 45.0);
@@ -2914,7 +2993,7 @@ impl ContainerScreen {
     }
 
     /// The slot under the pointer, `OUTSIDE` beside the panel, `NO_SLOT` on bare panel.
-    fn pointer_slot(&self) -> i16 {
+    pub fn pointer_slot(&self) -> i16 {
         let Some((kind, frame)) = self.frame() else {
             return NO_SLOT;
         };
@@ -2995,40 +3074,29 @@ impl ContainerScreen {
 
     /// A key press while the screen is open. Returns `None` when the key is
     /// not the screen's (the inventory key then closes it).
+    #[allow(clippy::too_many_arguments)]
     pub fn key(
         &mut self,
         inventory: &mut InventoryState,
         items: &ItemRegistry,
         code: KeyCode,
         text: Option<&str>,
-        ctrl: bool,
+        input: BoundInput,
+        mods: Mods,
+        creative: bool,
     ) -> Option<Vec<ContainerPacket>> {
         if self.typing() {
-            let before = self.name.len();
-            match code {
-                KeyCode::Backspace => {
-                    self.name.pop();
-                }
-                KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Tab => {
-                    self.name_focused = false;
-                    return Some(Vec::new());
-                }
-                _ => {
-                    for ch in text.unwrap_or("").chars().filter(|c| !c.is_control()) {
-                        if self.name.chars().count() >= MAX_NAME_CHARS {
-                            break;
-                        }
-                        self.name.push(ch);
-                    }
-                }
+            if matches!(code, KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Tab) {
+                self.name_focused = false;
+                return Some(Vec::new());
             }
-            if self.name.len() == before && code != KeyCode::Backspace {
+            if !self.name.key(code, text, mods) {
                 return Some(Vec::new());
             }
             return Some(vec![self.rename()]);
         }
         let slot = self.hovered()?;
-        self.menu_key(inventory, items, slot, code, ctrl)
+        self.menu_key(inventory, items, slot, input, 0, mods.ctrl, creative)
             .map(|click| vec![ContainerPacket::Click(click)])
     }
 }
@@ -3618,18 +3686,25 @@ fn draw_enchant_book(ui: &mut Ui, textures: &ContainerTextures, left: f32, top: 
 
 /// Text placed like the vanilla font: `y` is the top of a 7 pixel cap.
 pub fn label(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32, shadow: bool) {
-    let top = y + 3.5 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
     if shadow {
-        let dark = (color & 0xfcfcfc) >> 2;
-        ui.text(
-            x + 1.0,
-            top + 1.0,
-            text,
-            TEXT_SIZE,
-            Weight::Regular,
-            rgb(dark),
-        );
+        shadowed(ui, x, y, text, color, (color & 0xfcfcfc) >> 2);
+    } else {
+        let top = y + 3.5 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
+        ui.text(x, top, text, TEXT_SIZE, Weight::Regular, rgb(color));
     }
+}
+
+/// `label` with a shadow of a given colour.
+pub fn shadowed(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32, shadow: u32) {
+    let top = y + 3.5 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
+    ui.text(
+        x + 1.0,
+        top + 1.0,
+        text,
+        TEXT_SIZE,
+        Weight::Regular,
+        rgb(shadow),
+    );
     ui.text(x, top, text, TEXT_SIZE, Weight::Regular, rgb(color));
 }
 
@@ -3642,6 +3717,8 @@ mod tests {
     use mako_protocol::v774::slot::clientbound::ContainerSetData;
 
     use super::*;
+    use crate::keybinds::KeyBinds;
+    use crate::v774_settings::ModernOptions;
 
     const SIZE: (f32, f32) = (427.0, 240.0);
     const SURVIVAL: PlayerView = PlayerView {
@@ -3717,6 +3794,10 @@ mod tests {
         (0..=24)
             .filter_map(MenuKind::from_id)
             .filter(|&kind| frame_of(kind).is_some() && kind != MenuKind::Lectern)
+    }
+
+    fn default_input(code: KeyCode) -> BoundInput {
+        BoundInput::key(code, &KeyBinds::default(), &ModernOptions::default())
     }
 
     #[test]
@@ -4150,29 +4231,53 @@ mod tests {
                 name: String::new()
             }))
         );
-        assert_eq!(screen.name, "Stick");
+        assert_eq!(screen.name.text(), "Stick");
         assert!(screen.typing());
         assert!(
             screen
                 .sync(&inventory, &lookups, &items, &language)
                 .is_none()
         );
-        let typed = screen.key(&mut inventory, &items, KeyCode::KeyX, Some("x"), false);
+        let typed = screen.key(
+            &mut inventory,
+            &items,
+            KeyCode::KeyX,
+            Some("x"),
+            default_input(KeyCode::KeyX),
+            Mods::default(),
+            false,
+        );
         assert_eq!(
             typed,
             Some(vec![ContainerPacket::Rename(NameItem {
                 name: "Stickx".into()
             })])
         );
-        let erased = screen.key(&mut inventory, &items, KeyCode::Backspace, None, false);
+        let erased = screen.key(
+            &mut inventory,
+            &items,
+            KeyCode::Backspace,
+            None,
+            default_input(KeyCode::Backspace),
+            Mods::default(),
+            false,
+        );
         assert_eq!(
             erased,
             Some(vec![ContainerPacket::Rename(NameItem {
                 name: String::new()
             })])
         );
-        screen.name = "a".repeat(MAX_NAME_CHARS);
-        let full = screen.key(&mut inventory, &items, KeyCode::KeyY, Some("y"), false);
+        screen.name.set(&"a".repeat(MAX_NAME_CHARS));
+        let full = screen.key(
+            &mut inventory,
+            &items,
+            KeyCode::KeyY,
+            Some("y"),
+            default_input(KeyCode::KeyY),
+            Mods::default(),
+            false,
+        );
         assert_eq!(full, Some(Vec::new()));
     }
 
@@ -4188,6 +4293,8 @@ mod tests {
                 &ItemRegistry::empty(),
                 KeyCode::Digit3,
                 None,
+                default_input(KeyCode::Digit3),
+                Mods::default(),
                 false,
             )
             .unwrap();
@@ -4205,7 +4312,12 @@ mod tests {
                 &ItemRegistry::empty(),
                 KeyCode::KeyQ,
                 None,
-                true,
+                default_input(KeyCode::KeyQ),
+                Mods {
+                    ctrl: true,
+                    shift: false,
+                },
+                false,
             )
             .unwrap();
         let [ContainerPacket::Click(click)] = &packets[..] else {
@@ -4219,7 +4331,9 @@ mod tests {
                     &ItemRegistry::empty(),
                     KeyCode::KeyE,
                     None,
-                    false
+                    default_input(KeyCode::KeyE),
+                    Mods::default(),
+                    false,
                 )
                 .is_none()
         );

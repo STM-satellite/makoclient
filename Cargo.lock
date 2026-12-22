@@ -4685,6 +4685,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "glam",
+ "jiff",
  "log",
  "mako-assets",
  "mako-audio",
