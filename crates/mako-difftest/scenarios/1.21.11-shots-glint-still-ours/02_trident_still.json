@@ -1,0 +1,73 @@
+{
+ "name": "trident_still",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    5
+   ],
+   "to": [
+    12,
+    12,
+    5
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "summon minecraft:trident -1.563720703125 5.54052734375 4.949951171875 {NoGravity:1b,inGround:1b,Motion:[0.0,0.0,0.0],Rotation:[-25.3125f,-1.40625f],item:{id:\"minecraft:trident\",count:1,components:{\"minecraft:enchantments\":{\"minecraft:impaling\":1}}}}",
+    "summon minecraft:trident 2.49853515625 5.510986328125 4.949951171875 {NoGravity:1b,inGround:1b,Motion:[0.0,0.0,0.0],Rotation:[23.90625f,-1.40625f],item:{id:\"minecraft:trident\",count:1}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "d"
+  }
+ ],
+ "glint_speed": 0.0,
+ "options": {
+  "glintSpeed": 0.0
+ }
+}

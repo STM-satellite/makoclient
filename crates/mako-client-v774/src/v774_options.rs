@@ -837,7 +837,6 @@ fn number_with(
     generic(out, lang, name, composed);
 }
 
-/// Writes the widget text of an option into `texts.out`.
 /// The device after `current` in the list, the system default (empty) before the first and
 /// after the last; a saved device that is gone goes back to the default.
 fn next_device(current: &str, devices: &[String]) -> String {
@@ -852,6 +851,7 @@ fn next_device(current: &str, devices: &[String]) -> String {
     next.cloned().unwrap_or_default()
 }
 
+/// Writes the widget text of an option into `texts.out`.
 fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) {
     let Texts { out, a, b } = texts;
     out.clear();

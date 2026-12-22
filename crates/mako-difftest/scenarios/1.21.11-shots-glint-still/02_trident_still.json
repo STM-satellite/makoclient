@@ -1,0 +1,128 @@
+{
+ "name": "trident_still",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 25.0,
+  "pitch": 0.0
+ },
+ "projectiles": true,
+ "wire": true,
+ "food": 20,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:trident",
+   "ench": [
+    {
+     "id": "minecraft:impaling",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:trident"
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    5
+   ],
+   "to": [
+    12,
+    12,
+    5
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 25,
+   "keys": "",
+   "yaw": 25.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "U",
+   "yaw": 25.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 25.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": -25.0,
+   "pitch": 0.0,
+   "slot": 1
+  },
+  {
+   "ticks": 15,
+   "keys": "U",
+   "yaw": -25.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "b"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "c"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "d"
+  }
+ ],
+ "glint_speed": 0.0,
+ "options": {
+  "glintSpeed": 0.0
+ }
+}

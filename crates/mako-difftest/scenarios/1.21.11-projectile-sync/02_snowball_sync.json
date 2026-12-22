@@ -1,0 +1,63 @@
+{
+ "name": "snowball_sync",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "projectiles": true,
+ "wire": true,
+ "food": 20,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:snowball -3 8 8 {NoGravity:1b,Motion:[0.3,0.0,0.0]}"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "tp @e[type=minecraft:snowball,limit=1] -5 7 10"
+   ]
+  },
+  {
+   "tick": 23,
+   "commands": [
+    "tp @e[type=minecraft:snowball,limit=1] 2 9 6"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "tp @e[type=minecraft:snowball,limit=1] -1 6 12"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": ""
+  }
+ ]
+}
