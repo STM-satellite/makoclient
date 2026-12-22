@@ -1,0 +1,332 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "presses": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "overlay_a",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 3000,
+    "kind": "pack",
+    "id": 1,
+    "forced": true
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "steps": [
+   {
+    "tick": 62,
+    "do": "shot",
+    "name": "overlay_a_62"
+   },
+   {
+    "tick": 66,
+    "do": "shot",
+    "name": "overlay_a_66"
+   },
+   {
+    "tick": 70,
+    "do": "shot",
+    "name": "overlay_a_70"
+   },
+   {
+    "tick": 74,
+    "do": "shot",
+    "name": "overlay_a_74"
+   },
+   {
+    "tick": 78,
+    "do": "shot",
+    "name": "overlay_a_78"
+   },
+   {
+    "tick": 82,
+    "do": "shot",
+    "name": "overlay_a_82"
+   },
+   {
+    "tick": 86,
+    "do": "shot",
+    "name": "overlay_a_86"
+   },
+   {
+    "tick": 90,
+    "do": "shot",
+    "name": "overlay_a_90"
+   },
+   {
+    "tick": 94,
+    "do": "shot",
+    "name": "overlay_a_94"
+   },
+   {
+    "tick": 98,
+    "do": "shot",
+    "name": "overlay_a_98"
+   },
+   {
+    "tick": 102,
+    "do": "shot",
+    "name": "overlay_a_102"
+   },
+   {
+    "tick": 106,
+    "do": "shot",
+    "name": "overlay_a_106"
+   },
+   {
+    "tick": 110,
+    "do": "shot",
+    "name": "overlay_a_110"
+   },
+   {
+    "tick": 114,
+    "do": "shot",
+    "name": "overlay_a_114"
+   },
+   {
+    "tick": 118,
+    "do": "shot",
+    "name": "overlay_a_118"
+   },
+   {
+    "tick": 122,
+    "do": "shot",
+    "name": "overlay_a_122"
+   },
+   {
+    "tick": 126,
+    "do": "shot",
+    "name": "overlay_a_126"
+   },
+   {
+    "tick": 130,
+    "do": "shot",
+    "name": "overlay_a_130"
+   },
+   {
+    "tick": 134,
+    "do": "shot",
+    "name": "overlay_a_134"
+   },
+   {
+    "tick": 138,
+    "do": "shot",
+    "name": "overlay_a_138"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 300,
+  "all_frames": true,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "overlay_b",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 3000,
+    "kind": "pack",
+    "id": 1,
+    "forced": true
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "steps": [
+   {
+    "tick": 64,
+    "do": "shot",
+    "name": "overlay_b_64"
+   },
+   {
+    "tick": 68,
+    "do": "shot",
+    "name": "overlay_b_68"
+   },
+   {
+    "tick": 72,
+    "do": "shot",
+    "name": "overlay_b_72"
+   },
+   {
+    "tick": 76,
+    "do": "shot",
+    "name": "overlay_b_76"
+   },
+   {
+    "tick": 80,
+    "do": "shot",
+    "name": "overlay_b_80"
+   },
+   {
+    "tick": 84,
+    "do": "shot",
+    "name": "overlay_b_84"
+   },
+   {
+    "tick": 88,
+    "do": "shot",
+    "name": "overlay_b_88"
+   },
+   {
+    "tick": 92,
+    "do": "shot",
+    "name": "overlay_b_92"
+   },
+   {
+    "tick": 96,
+    "do": "shot",
+    "name": "overlay_b_96"
+   },
+   {
+    "tick": 100,
+    "do": "shot",
+    "name": "overlay_b_100"
+   },
+   {
+    "tick": 104,
+    "do": "shot",
+    "name": "overlay_b_104"
+   },
+   {
+    "tick": 108,
+    "do": "shot",
+    "name": "overlay_b_108"
+   },
+   {
+    "tick": 112,
+    "do": "shot",
+    "name": "overlay_b_112"
+   },
+   {
+    "tick": 116,
+    "do": "shot",
+    "name": "overlay_b_116"
+   },
+   {
+    "tick": 120,
+    "do": "shot",
+    "name": "overlay_b_120"
+   },
+   {
+    "tick": 124,
+    "do": "shot",
+    "name": "overlay_b_124"
+   },
+   {
+    "tick": 128,
+    "do": "shot",
+    "name": "overlay_b_128"
+   },
+   {
+    "tick": 132,
+    "do": "shot",
+    "name": "overlay_b_132"
+   },
+   {
+    "tick": 136,
+    "do": "shot",
+    "name": "overlay_b_136"
+   },
+   {
+    "tick": 140,
+    "do": "shot",
+    "name": "overlay_b_140"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 300,
+  "all_frames": true,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]

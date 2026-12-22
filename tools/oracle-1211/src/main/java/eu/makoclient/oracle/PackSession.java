@@ -162,6 +162,34 @@ final class PackSession {
 		}
 	}
 
+	private static String lastOverlay = "";
+
+	/** Records when the resource reload overlay comes and goes, in level ticks and milliseconds. */
+	private static void observeOverlay(Minecraft mc, String screen) throws IOException {
+		if (mc.level == null) {
+			return;
+		}
+		Object overlay = mc.getOverlay();
+		String now = scenarios.get(index).get("name") + " " + (overlay == null ? "none" : overlay.getClass().getSimpleName());
+		if (now.equals(lastOverlay)) {
+			return;
+		}
+		lastOverlay = now;
+		Map<String, Object> entry = new LinkedHashMap<>();
+		entry.put("scenario", scenarios.get(index).get("name"));
+		entry.put("label", "overlay");
+		entry.put("overlay", overlay == null ? "none" : overlay.getClass().getSimpleName());
+		entry.put("screen", screen);
+		entry.put("levelTicks", levelTicks);
+		entry.put("millis", System.currentTimeMillis());
+		RESULTS.add(entry);
+		log("probe " + entry);
+		File out = new File(System.getProperty("mako.oracle.out", "."), "packsession.json");
+		try (Writer writer = Files.newBufferedWriter(out.toPath(), StandardCharsets.UTF_8)) {
+			new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(RESULTS, writer);
+		}
+	}
+
 	/**
 	 * Play-state scenario: the server joins the client to a world and scripts packets; the consent
 	 * screen is answered from the scenario's "presses" (one entry per screen that appears, -1 to leave
@@ -177,6 +205,7 @@ final class PackSession {
 		if (levelTicks > 0 && levelTicks % 200 == 0) {
 			log("play tick " + levelTicks + " on screen " + name);
 		}
+		observeOverlay(mc, name);
 		if (name.contains("PackConfirmScreen")) {
 			if (screen != lastPrompt) {
 				lastPrompt = screen;
