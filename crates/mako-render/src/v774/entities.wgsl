@@ -53,15 +53,18 @@ fn vs_main(v: VertexIn) -> VertexOut {
 @fragment
 fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSample(sheet, sheet_sampler, v.uv);
-    let alpha = abs(v.color.a);
-    if (texel.a * alpha < 0.1) {
+    // An alpha of 2 marks a solid layer (a cape): its clear texels are drawn too.
+    let solid = abs(v.color.a) > 1.5;
+    let alpha = select(abs(v.color.a), 1.0, solid);
+    let coverage = select(texel.a, 1.0, solid);
+    if (coverage * alpha < 0.1) {
         discard;
     }
     // A negative alpha marks a hurt entity: mix toward the hit colour before the shading.
     let flash = select(0.0, clamp(fog.hit.w * HURT_MIX, 0.0, 1.0), v.color.a < 0.0);
     let shaded = mix(texel.rgb, fog.hit.rgb, flash) * v.color.rgb;
     let f = fog_factor(length(v.rel));
-    return vec4<f32>(mix(shaded, fog.color_end.rgb, f), texel.a * alpha);
+    return vec4<f32>(mix(shaded, fog.color_end.rgb, f), coverage * alpha);
 }
 
 // The enchantment glint: v.uv holds glint tiles (turned and scrolled on the CPU), v.color.xy the

@@ -54,6 +54,9 @@ fn vertex_color(normal: Vec3, brightness: f32, hurt: bool, tint: [f32; 3], alpha
     [shade * tint[0], shade * tint[1], shade * tint[2], alpha]
 }
 
+/// The vertex alpha of a solid layer: its texture's alpha is ignored.
+pub const SOLID_ALPHA: f32 = 2.0;
+
 /// How far a hurt entity's texture is mixed toward the hit colour (measured on the real client:
 /// red channel up, green and blue down by about 0.3 of the way to pure red).
 pub const HURT_MIX: f32 = 0.3;

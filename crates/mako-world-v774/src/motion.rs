@@ -83,6 +83,12 @@ fn lerp_angle(from: f32, to: f32, t: f32) -> f32 {
     from + wrap_degrees(to - from) * t
 }
 
+/// The share of the way the cape's point closes a tick (fitted on real frames of mannequins moved
+/// at 0.1, 0.2 and 0.4 blocks a tick, `1.21.11-shots-cape`).
+const CAPE_FOLLOW: f64 = 0.16;
+/// Past this the cape's point jumps to the entity.
+const CAPE_SNAP: f64 = 10.0;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EntityPose {
     pub position: [f64; 3],
@@ -98,6 +104,8 @@ pub struct EntityPose {
     pub hurt: bool,
     /// The swim lean, 0 (upright) to 1 (fully leant), blended by the partial tick.
     pub swim: f32,
+    /// How far the entity is ahead of the point its cape hangs toward, in blocks.
+    pub cape_lag: [f32; 3],
 }
 
 /// The tick values behind a pose, with the previous tick's: the entity's own rotation, head and body
@@ -847,6 +855,10 @@ pub struct Motion {
     age: u32,
     swim: f32,
     prev_swim: f32,
+    /// The point the cape trails toward: it closes on the entity by `CAPE_FOLLOW` a tick.
+    cape_chase: [f64; 3],
+    prev_cape_lag: [f64; 3],
+    cape_lag: [f64; 3],
     seat: Option<Seat>,
     rider: u8,
     rider_drop: f64,
@@ -912,6 +924,9 @@ impl Motion {
             age: 0,
             swim: 0.0,
             prev_swim: 0.0,
+            cape_chase: entity.position,
+            prev_cape_lag: [0.0; 3],
+            cape_lag: [0.0; 3],
             seat: None,
             rider: 0,
             rider_drop: 0.0,
@@ -1266,6 +1281,22 @@ impl Motion {
         self.death_time
     }
 
+    fn follow_cape(&mut self) {
+        self.prev_cape_lag = self.cape_lag;
+        for ((chase, lag), pos) in self
+            .cape_chase
+            .iter_mut()
+            .zip(&mut self.cape_lag)
+            .zip(self.pos)
+        {
+            if (pos - *chase).abs() > CAPE_SNAP {
+                *chase = pos;
+            }
+            *chase += (pos - *chase) * CAPE_FOLLOW;
+            *lag = pos - *chase;
+        }
+    }
+
     pub fn sample(&self, t: f32) -> EntityPose {
         let lerp = |a: f64, b: f64| a + (b - a) * f64::from(t);
         let body_yaw = lerp_angle(self.prev_body_yaw, self.body_yaw, t);
@@ -1292,6 +1323,7 @@ impl Motion {
             swing_off_hand: self.swing_off_hand,
             hurt: self.hurt_time > 0 || self.death_time > 0,
             swim: self.prev_swim + (self.swim - self.prev_swim) * t,
+            cape_lag: std::array::from_fn(|i| lerp(self.prev_cape_lag[i], self.cape_lag[i]) as f32),
         }
     }
 }
@@ -1361,6 +1393,9 @@ impl Motions {
                 }
             }
             self.seat_riders(entities);
+            for motion in self.motions.values_mut() {
+                motion.follow_cape();
+            }
         }
     }
 

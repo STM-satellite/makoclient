@@ -1,0 +1,116 @@
+{
+ "name": "fall",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    12
+   ],
+   "to": [
+    14,
+    14,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set noon",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:mannequin 0.0 7 5.0 {NoAI:1b,Silent:1b,Tags:[\"m\"],Rotation:[90f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"},NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 137,
+   "commands": [
+    "move 0 0.0 7.0 305.0 90.0 0"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "move 0 0.0 7.0 5.0 90.0 0"
+   ]
+  },
+  {
+   "tick": 151,
+   "commands": [
+    "rawmove 0 0 0 0"
+   ]
+  },
+  {
+   "tick": 176,
+   "commands": [
+    "rawmove 0 0 -7373 0"
+   ]
+  },
+  {
+   "tick": 178,
+   "commands": [
+    "move 0 0.0 4.6 5.0 90.0 0.0"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "move 0 0.0 4.0 5.0 90.0 0.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 170,
+   "keys": "",
+   "screenshot": "t00"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t04"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t08"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t12"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "t20"
+  }
+ ]
+}

@@ -29,8 +29,8 @@ use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
-    MAX_PARTS, MOB_MODELS, MobModel, MobPose, SHEET_SLOTS, VILLAGER_TEX_SIZE, fire_immune,
-    flame_quads, mob_model, villager_layer_quads,
+    MAX_PARTS, MOB_MODELS, MobModel, MobPose, SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE,
+    fire_immune, flame_quads, mob_model, villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -694,6 +694,18 @@ pub fn default_skin_index(uuid: u128) -> usize {
 /// The jar path of default skin `index` (0 to 17).
 pub fn default_skin_path(index: usize) -> String {
     default_skin_path_static(index).to_string()
+}
+
+/// The cape's extra swing back and to the side (radians) while its wearer is `lag` blocks ahead
+/// of the point it trails toward: 30 degrees a block forward and 8 a block downward (fitted on
+/// real frames, `1.21.11-shots-cape`).
+fn cape_swing(lag: [f32; 3], body_yaw: f32) -> [f32; 2] {
+    let (sin, cos) = body_yaw.to_radians().sin_cos();
+    let forward = -sin * lag[0] + cos * lag[2];
+    let right = -cos * lag[0] - sin * lag[2];
+    let lift = (forward * 30.0).clamp(0.0, 90.0) + (-lag[1] * 8.0).clamp(-6.0, 32.0);
+    let side = (right * 16.0).clamp(-20.0, 20.0);
+    [lift.to_radians(), side.to_radians()]
 }
 
 /// Size of a cape or elytra texture.
@@ -2346,6 +2358,7 @@ impl EntitiesV774Client {
         };
         let sneaking = remote_pose == mako_physics_v774::Pose::Crouching;
         let swimming = remote_pose == mako_physics_v774::Pose::Swimming;
+        let gliding = remote_pose == mako_physics_v774::Pose::FallFlying;
         let swim_in_water = pose.swim > 0.0
             && scene
                 .water
@@ -2428,7 +2441,14 @@ impl EntitiesV774Client {
             } else {
                 pose.head_yaw
             },
-            head_pitch: if upside_down { -pose.pitch } else { pose.pitch },
+            head_pitch: if upside_down {
+                -pose.pitch
+            } else if gliding && model.name == "minecraft:mannequin" {
+                // A gliding mannequin summoned with pitch 45 lies flat in the real client.
+                0.0
+            } else {
+                pose.pitch
+            },
             limb_swing: pose.limb_swing,
             limb_amount: pose.limb_amount,
             age: pose.age,
@@ -2447,6 +2467,8 @@ impl EntitiesV774Client {
             stand_poses,
             upside_down: flip,
             accessories: 0,
+            cape: cape_swing(pose.cape_lag, pose.body_yaw),
+            gliding,
         };
         let mut accessories = 0u8;
         let mut cape_cell: Option<(u16, [u32; 2])> = None;
@@ -2502,13 +2524,21 @@ impl EntitiesV774Client {
                         }
                     }
                 }
-                mesh.push(
+                // A cape is solid whatever its texture holds; wings cut their clear texels.
+                let alpha = if accessories & 1 != 0 {
+                    SOLID_ALPHA
+                } else {
+                    1.0
+                };
+                mesh.push_alpha(
                     &self.accessory_quads,
                     false,
                     cell,
                     size,
                     brightness,
                     pose.hurt,
+                    [1.0; 3],
+                    alpha,
                 );
             }
         }
@@ -2672,6 +2702,17 @@ mod tests {
             head_yaw: 0,
             data: 0,
         }
+    }
+
+    #[test]
+    fn a_cape_swings_back_when_walking_and_stays_down_when_rising() {
+        let degrees = |lag, yaw| cape_swing(lag, yaw).map(f32::to_degrees);
+        // South is yaw 0: ahead of the point along +Z swings it back.
+        assert!((degrees([0.0, 0.0, 1.0], 0.0)[0] - 30.0).abs() < 1e-3);
+        assert!((degrees([-1.0, 0.0, 0.0], 90.0)[0] - 30.0).abs() < 1e-3);
+        assert_eq!(degrees([0.0, 0.0, -1.0], 0.0)[0], 0.0);
+        assert!((degrees([0.0, 3.0, 0.0], 0.0)[0] + 6.0).abs() < 1e-3);
+        assert!(degrees([0.0, -1.0, 0.0], 0.0)[0] > 7.0);
     }
 
     #[test]
