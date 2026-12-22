@@ -1,0 +1,70 @@
+{
+ "name": "01_now_playing",
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -4
+   ],
+   "to": [
+    6,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:jukebox"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode survival"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "item replace block 0 4 3 container.0 with minecraft:music_disc_cat"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "early"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "later"
+  }
+ ],
+ "cleanup": [
+  "setblock 0 4 3 air",
+  "gamemode creative"
+ ]
+}
