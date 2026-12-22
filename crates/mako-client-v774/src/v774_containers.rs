@@ -149,10 +149,14 @@ pub enum Background {
     LoomFlags,
     /// The armor stand the smithing table shows, drawn by `v774_gui_stand`.
     SmithingStand,
+    /// The portal behind the loading screen; its first frame.
+    NetherPortal,
+    /// What darkens the panorama behind the menus outside a world.
+    MenuBackground,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 60] = [
+const BACKGROUNDS: [(&str, u32, u32); 62] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -213,6 +217,8 @@ const BACKGROUNDS: [(&str, u32, u32); 60] = [
     ("dynamic/map_preview", 128, 128),
     ("dynamic/loom_flags", 340, 40),
     ("dynamic/smithing_stand", 224, 320),
+    ("block/nether_portal", 16, 16),
+    ("menu_background", 16, 16),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -584,6 +590,7 @@ const SPRITES: [(&str, u32, u32); 163] = [
     ("container/slot", 18, 18),
 ];
 
+const TEXTURES: &str = "assets/minecraft/textures/";
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";
 const ENTITY_TEXTURES: &str = "assets/minecraft/textures/entity/";
 const FONT_TEXTURES: &str = "assets/minecraft/textures/font/";
@@ -717,6 +724,7 @@ impl ContainerTextures {
                 continue;
             }
             let path = match (name.strip_prefix("entity/"), name.strip_prefix("font/")) {
+                _ if name.starts_with("block/") => format!("{TEXTURES}{name}.png"),
                 (Some(rest), _) => format!("{ENTITY_TEXTURES}{rest}.png"),
                 (_, Some(rest)) => format!("{FONT_TEXTURES}{rest}.png"),
                 _ => format!("{GUI_TEXTURES}{name}.png"),
