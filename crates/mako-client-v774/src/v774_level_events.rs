@@ -239,7 +239,7 @@ pub fn particles(id: i32, data: i32, at: [i32; 3], rng: &mut Rng, emit: Emit<'_>
                 emit(Dust::Smoke, pos, [0.0; 3]);
             }
         }
-        2000 | 2010 => {
+        2000 => {
             let normal = FACES[usize::try_from(data).unwrap_or(0).min(5)];
             for _ in 0..10 {
                 let speed = rng.unit() * 0.2 + 0.01;
@@ -520,7 +520,7 @@ mod tests {
         assert_eq!(collect(1502, 0).len(), 5);
         assert_eq!(collect(1503, 0).len(), 16);
         assert_eq!(collect(2000, 1).len(), 10);
-        assert_eq!(collect(2010, 1).len(), 10);
+        assert!(collect(2010, 1).is_empty());
         assert_eq!(collect(2004, 0).len(), 40);
         assert_eq!(collect(2008, 0).len(), 1);
         assert_eq!(collect(2009, 0).len(), 8);

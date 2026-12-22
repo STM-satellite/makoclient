@@ -54,6 +54,7 @@ use crate::v774_death::Death;
 use crate::v774_debug::{self, DebugScreen};
 use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_effects::{self, Effects};
+use crate::v774_event_particles::{self, BoneMeal, EventBlock};
 use crate::v774_hand::{Hand, HandItem, HandScene};
 use crate::v774_hud::{
     AttackIndicator, Backdrop, Hud, HudInput, MENU_HOTBAR_END, MENU_HOTBAR_FIRST, SlotIcon,
@@ -2871,6 +2872,9 @@ impl Game {
                 item,
             );
         }
+        if !packet.global {
+            self.event_particles(packet.event, packet.data, at);
+        }
         match packet.event {
             LEVEL_EVENT_RECORD_START if !packet.global => {
                 let registries = &self.world.registries;
@@ -2912,6 +2916,53 @@ impl Game {
                 );
             }
         }
+    }
+
+    /// The particles of the level events that depend on the block they name.
+    fn event_particles(&mut self, event: i32, data: i32, at: [i32; 3]) {
+        if !matches!(event, 1500 | 1505 | 2003 | 2006 | 2010..=2013 | 3002..=3021) {
+            return;
+        }
+        let state = self.world.block(at[0], at[1], at[2]);
+        let name = state.and_then(|state| self.assets.registry.short_name(state));
+        let mut target = EventBlock::default();
+        match event {
+            1500 => {
+                target.composter = state
+                    .and_then(|state| self.assets.registry.property(state, "level"))
+                    .and_then(|level| level.parse().ok());
+            }
+            1505 => {
+                target.bone_meal = match name {
+                    Some("grass_block") => BoneMeal::Ground,
+                    Some("air" | "water" | "stone") | None => BoneMeal::None,
+                    Some(_) => BoneMeal::Plant(
+                        v774_overlay::shape_boxes(
+                            &self.assets.models,
+                            &self.assets.registry,
+                            state,
+                        )
+                        .iter()
+                        .map(|b| f64::from(b[1][1]))
+                        .fold(0.0, f64::max),
+                    ),
+                };
+            }
+            2013 => target.texture = state.and_then(|state| self.particle_texture(state)),
+            3008 => {
+                if self.options.particles != Particles::Minimal
+                    && let Some(texture) = self.particle_texture(data as BlockState)
+                {
+                    self.particles.destroy(at, texture);
+                }
+            }
+            _ => {}
+        }
+        let eye = (event == 2003)
+            .then(|| self.item_particle_texture_named("ender_eye"))
+            .flatten();
+        self.effects.set_setting(self.effect_setting());
+        v774_event_particles::draw(&mut self.effects, event, data, at, target, eye.as_ref());
     }
 
     /// The solid tile and quarter colours an item crack particle of `item_id` is drawn from.

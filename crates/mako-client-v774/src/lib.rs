@@ -33,6 +33,7 @@ pub mod v774_displays;
 pub mod v774_dynamic_icons;
 pub mod v774_effect_colors;
 pub mod v774_effects;
+pub mod v774_event_particles;
 pub mod v774_game;
 pub mod v774_gui_stand;
 pub mod v774_hand;
