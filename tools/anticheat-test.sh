@@ -99,7 +99,21 @@ fi
 
 target_pid=""
 second_pid=""
+proxy_pid=""
+bot_port="$port"
+grim_debug() {
+  local player="$1" marker="$2"
+  (
+    for _ in $(seq 1 18000); do
+      tail -n +"$((marker + 1))" "$log" | grep -aqF "]: $player joined the game" && break
+      sleep 0.05
+    done
+    sleep 0.3
+    echo "grim consoledebug $player" >> "$dir/console.in"
+  ) &
+}
 cleanup() {
+  if [[ -n "$proxy_pid" ]]; then kill "$proxy_pid" 2>/dev/null || true; fi
   if [[ -n "$target_pid" ]]; then kill "$target_pid" 2>/dev/null || true; fi
   if [[ -n "$second_pid" ]]; then kill "$second_pid" 2>/dev/null || true; fi
   if [[ "$started_here" == 1 && "$keep_running" == 0 ]]; then
@@ -213,6 +227,13 @@ for scenario in "${scenarios[@]}"; do
     [[ -n "$second_key" ]] && second_route="$routes/targets/$second_key.route"
   fi
   marker="$(wc -l < "$log")"
+  if [[ -n "${MAKO_LAG_PROXY:-}" ]]; then
+    bot_port=$((port + 1))
+    python3 -I -u "$root/tools/grim-lag-proxy.py" --listen "$bot_port" --to "$port" --mode "$MAKO_LAG_PROXY" > "$runs/$scenario.proxy.log" 2>&1 &
+    proxy_pid=$!
+    sleep 1
+  fi
+  grim_debug "$name" "$marker"
   start_targets() {
     if [[ -n "$target_route" ]]; then
       "$exe" --connect "localhost:$port" "${client_version[@]}" --name "$target_name" --headless --bot-route "$target_route" --seconds "$target_seconds" > "$runs/$scenario.target.log" 2>&1 &
@@ -228,7 +249,7 @@ for scenario in "${scenarios[@]}"; do
   client_exit=0
   if [[ "$vanilla" == 1 ]]; then
     [[ -f "$route_file" ]] || { echo "the vanilla client needs a route file: $route_file" >&2; exit 2; }
-    (cd "$root/tools/oracle-189" && { [[ -z "${MAKO_VANILLA_JAVA_HOME:-}" ]] || export JAVA_HOME="$MAKO_VANILLA_JAVA_HOME" PATH="$MAKO_VANILLA_JAVA_HOME/bin:$PATH"; } && exec xvfb-run -a -s "-screen 0 1280x720x24" timeout "${MAKO_VANILLA_TIMEOUT:-2400}" ./gradlew --no-daemon runClient -PgrimPort="$port" -PgrimName="$name" -PgrimRoute="$route_file" -PgrimOut="$runs/$scenario.vanilla.log") > "$runs/$scenario.client.log" 2>&1 &
+    (cd "$root/tools/oracle-189" && { [[ -z "${MAKO_VANILLA_JAVA_HOME:-}" ]] || export JAVA_HOME="$MAKO_VANILLA_JAVA_HOME" PATH="$MAKO_VANILLA_JAVA_HOME/bin:$PATH"; } && exec xvfb-run -a -s "-screen 0 1280x720x24" timeout "${MAKO_VANILLA_TIMEOUT:-2400}" ./gradlew --no-daemon runClient -PgrimPort="$bot_port" -PgrimName="$name" -PgrimRoute="$route_file" -PgrimOut="$runs/$scenario.vanilla.log") > "$runs/$scenario.client.log" 2>&1 &
     vanilla_pid=$!
     for ((i = 0; i < 900; i++)); do
       tail -n +"$((marker + 1))" "$log" | grep -qa "$name joined the game" && break
@@ -240,7 +261,7 @@ for scenario in "${scenarios[@]}"; do
   else
     start_targets
     if [[ -f "$route_file" ]]; then
-      "$exe" --connect "localhost:$port" "${client_version[@]}" --name "$name" --headless --bot-route "$route_file" > "$runs/$scenario.client.log" 2>&1 || client_exit=$?
+      "$exe" --connect "localhost:$bot_port" "${client_version[@]}" --name "$name" --headless --bot-route "$route_file" > "$runs/$scenario.client.log" 2>&1 || client_exit=$?
     elif [[ "$modern" == 1 ]]; then
       echo "no route $route_file for the 1.21.11 client" >&2; client_exit=2
     else
@@ -258,6 +279,7 @@ for scenario in "${scenarios[@]}"; do
     second_pid=""
   fi
   sleep 3
+  if [[ -n "$proxy_pid" ]]; then kill "$proxy_pid" 2>/dev/null || true; proxy_pid=""; fi
   [[ -n "${MAKO_KEEP_GRIM_LOG:-}" ]] && tail -n +"$((marker + 1))" "$log" > "$runs/$scenario.grim.log"
 
   bot="$(report_of "$marker" "$name" "$runs/$scenario.report.txt")"

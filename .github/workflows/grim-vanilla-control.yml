@@ -64,7 +64,7 @@ jobs:
           items=()
           IFS=',' read -r -a scenarios <<< "$SCENARIO"
           for s in "${scenarios[@]}"; do
-            case "$s" in control-two-attackers|control-hit-sprint) ;; *) echo "unknown scenario $s"; exit 1 ;; esac
+            case "$s" in control-two-attackers|control-hit-sprint|control-kb-stop) ;; *) echo "unknown scenario $s"; exit 1 ;; esac
             for c in $clients; do
               for i in $(seq 1 "$SHARDS"); do
                 items+=("{\"scenario\":\"$s\",\"client\":\"$c\",\"shard\":$i}")
@@ -154,6 +154,7 @@ jobs:
           MAKO_ACCEPT_EULA: '1'
           MAKO_TICK_TRACE: '1'
           MAKO_KEEP_GRIM_LOG: '1'
+          MAKO_LAG_PROXY: ${{ matrix.scenario == 'control-hit-sprint' && 'attr' || matrix.scenario == 'control-kb-stop' && 'velocity' || '' }}
           MAKO_CLIENT_BIN: ${{ github.workspace }}/client-bin/mako-client
           MAKO_ANTICHEAT_ROWS: ${{ github.workspace }}/shard/rows.txt
         run: |
@@ -175,7 +176,8 @@ jobs:
           python3 -I tools/grim-control-stats.py session --kind "${{ matrix.client }}" --scenario "${{ matrix.scenario }}" --shard "${{ matrix.shard }}" \
             --client-log "$runs/${{ matrix.scenario }}.client.log" --vanilla-log "$runs/${{ matrix.scenario }}.vanilla.log" \
             --grim-log "$runs/${{ matrix.scenario }}.grim.log" --player Bot --out "shard/stats-${{ matrix.scenario }}-${{ matrix.client }}-${{ matrix.shard }}.json" || true
-          tail -n 40 .local/grim-server/logs/latest.log 2>/dev/null || true
+          grep -c released "$runs/${{ matrix.scenario }}.proxy.log" || true
+          grep -a ' failed ' "$runs/${{ matrix.scenario }}.grim.log" | head -40 || true
           tail -n 60 "$runs/${{ matrix.scenario }}.client.log" 2>/dev/null | cut -c1-300 || true
           tail -n 5 "$runs/${{ matrix.scenario }}.vanilla.log" 2>/dev/null | cut -c1-300 || true
       - uses: actions/upload-artifact@v7
