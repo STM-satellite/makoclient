@@ -8,7 +8,7 @@
 use mako_protocol::v774::play::serverbound::{MoveVehicle, SteerBoat};
 
 use crate::aabb::{Aabb, COLLISION_EPSILON};
-use crate::collision::{BlockKind, CollisionResult, CollisionWorld, collide_swept};
+use crate::collision::{CollisionResult, CollisionWorld, collide_swept};
 use crate::math::{ceil_double, cos, floor_double, sin, wrap_degrees_f32};
 use crate::player::Input;
 
@@ -422,18 +422,10 @@ impl Boat {
 
 /// The water surface height in a cell (1 when the cell above holds water too), or `None`.
 fn water_height(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> Option<f32> {
-    let kind = world.block_physics(x, y, z).kind;
-    if !matches!(
-        kind,
-        BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-    ) {
+    if !world.has_water(x, y, z) {
         return None;
     }
-    let above = world.block_physics(x, y + 1, z).kind;
-    let covered = matches!(
-        above,
-        BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-    );
+    let covered = world.has_water(x, y + 1, z);
     Some(if covered { 1.0 } else { WATER_TOP })
 }
 

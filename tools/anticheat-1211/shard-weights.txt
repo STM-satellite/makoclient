@@ -96,3 +96,4 @@ vines 19
 walk 13
 water-bucket 16
 water-current 25
+swim-kelp 30

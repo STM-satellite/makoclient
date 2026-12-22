@@ -918,15 +918,10 @@ impl Player {
     }
 
     fn feet_in_water(&self, world: &impl CollisionWorld) -> bool {
-        matches!(
-            world
-                .block_physics(
-                    floor_double(self.position[0]),
-                    floor_double(self.position[1]),
-                    floor_double(self.position[2]),
-                )
-                .kind,
-            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
+        world.has_water(
+            floor_double(self.position[0]),
+            floor_double(self.position[1]),
+            floor_double(self.position[2]),
         )
     }
 
@@ -952,15 +947,10 @@ impl Player {
         for y in min_y..=max_y {
             for z in min_z..=max_z {
                 for x in min_x..=max_x {
-                    let phys = world.block_physics(x, y, z);
-                    match phys.kind {
-                        BlockKind::Water
-                        | BlockKind::BubbleColumnUp
-                        | BlockKind::BubbleColumnDown => {
-                            if water_reaches(world, x, y, z, box_now.min_y) {
-                                self.in_water = true;
-                            }
-                        }
+                    if world.has_water(x, y, z) && water_reaches(world, x, y, z, box_now.min_y) {
+                        self.in_water = true;
+                    }
+                    match world.block_physics(x, y, z).kind {
                         BlockKind::Lava => {
                             let top = f64::from(y)
                                 + if world.block_physics(x, y + 1, z).kind == BlockKind::Lava {
@@ -1003,12 +993,7 @@ impl Player {
         for y in floor_double(bounds.min_y)..=floor_double(bounds.max_y) {
             for z in floor_double(bounds.min_z)..=floor_double(bounds.max_z) {
                 for x in floor_double(bounds.min_x)..=floor_double(bounds.max_x) {
-                    let kind = world.block_physics(x, y, z).kind;
-                    if matches!(
-                        kind,
-                        BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-                    ) && water_reaches(world, x, y, z, bounds.min_y)
-                    {
+                    if world.has_water(x, y, z) && water_reaches(world, x, y, z, bounds.min_y) {
                         return true;
                     }
                 }
@@ -1193,12 +1178,16 @@ impl Player {
             if self.swimming {
                 let look_y = -f64::from(sin(self.pitch * DEG_TO_RAD));
                 let step = if look_y < -0.2 { 0.085 } else { 0.06 };
-                let head = world.block_physics(
+                let [hx, hy, hz] = [
                     floor_double(self.position[0]),
                     floor_double(self.position[1] + 0.9),
                     floor_double(self.position[2]),
-                );
-                if look_y <= 0.0 || input.jump || head.is_liquid() {
+                ];
+                if look_y <= 0.0
+                    || input.jump
+                    || world.has_water(hx, hy, hz)
+                    || world.block_physics(hx, hy, hz).is_liquid()
+                {
                     self.velocity[1] += (look_y - self.velocity[1]) * step;
                 }
             }
@@ -1565,7 +1554,7 @@ impl Player {
         for y in floor_double(shifted.min_y)..=floor_double(shifted.max_y) {
             for z in floor_double(shifted.min_z)..=floor_double(shifted.max_z) {
                 for x in floor_double(shifted.min_x)..=floor_double(shifted.max_x) {
-                    if world.block_physics(x, y, z).is_liquid() {
+                    if world.has_water(x, y, z) || world.block_physics(x, y, z).is_liquid() {
                         return false;
                     }
                 }

@@ -2150,13 +2150,7 @@ impl LocalPlayer {
     fn eye_in_water(&self, world: &impl CollisionWorld) -> bool {
         let [x, y, z] = self.player.position;
         let eye = y + f64::from(self.player.eye_height());
-        let kind = world
-            .block_physics(x.floor() as i32, eye.floor() as i32, z.floor() as i32)
-            .kind;
-        matches!(
-            kind,
-            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-        )
+        crate::v774_view::point_in_water(world, [x, eye, z])
     }
 
     /// Restarts the attack charge when the main-hand stack changed since the last tick, as

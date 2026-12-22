@@ -30,7 +30,7 @@
 //!   runs without a block trace and without gravity (no-clip), drag 0.99.
 
 use crate::aabb::Aabb;
-use crate::collision::{BlockKind, CollisionWorld};
+use crate::collision::CollisionWorld;
 use crate::math::floor_double;
 use crate::player::{fluid_height_of, fluid_in, water_flow};
 use crate::raycast::raycast_block_in;
@@ -223,14 +223,10 @@ fn length_sq(v: [f64; 3]) -> f64 {
 }
 
 fn in_water(world: &impl CollisionWorld, pos: [f64; 3]) -> bool {
-    let physics = world.block_physics(
+    world.has_water(
         floor_double(pos[0]),
         floor_double(pos[1]),
         floor_double(pos[2]),
-    );
-    matches!(
-        physics.kind,
-        BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
     )
 }
 
@@ -582,7 +578,7 @@ impl Projectile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collision::{BlockPhysics, push_block_boxes};
+    use crate::collision::{BlockKind, BlockPhysics, push_block_boxes};
 
     /// Air everywhere, a stone wall at `x == wall`, water below `water_top`.
     struct TestWorld {

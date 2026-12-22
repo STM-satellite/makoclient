@@ -1,3 +1,4 @@
+use mako_world_v774::registry::holds_water;
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, BlockStateInfo, World};
 
 use crate::aabb::{Aabb, COLLISION_EPSILON};
@@ -559,6 +560,12 @@ pub fn classify_fluid(registry: &BlockRegistry, state: BlockState) -> FluidState
             FluidState::from_level(level)
         }
         "bubble_column" => FluidState::SOURCE,
+        name if registry
+            .state(state)
+            .is_some_and(|info| holds_water(name, &info.properties)) =>
+        {
+            FluidState::SOURCE
+        }
         _ => FluidState::NONE,
     }
 }
@@ -759,6 +766,12 @@ pub trait CollisionWorld {
             }
             _ => FluidState::NONE,
         }
+    }
+
+    /// Whether the block has water in it: water itself, a bubble column, a water plant or a
+    /// waterlogged block.
+    fn has_water(&self, x: i32, y: i32, z: i32) -> bool {
+        !self.fluid_state(x, y, z).is_empty()
     }
 
     /// The lava in the block: like the water, a `level` 1 to 7 holds `8 - level` and lower than a

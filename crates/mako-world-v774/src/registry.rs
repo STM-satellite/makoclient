@@ -86,6 +86,16 @@ fn strip_minecraft_prefix(name: &str) -> &str {
     name.strip_prefix("minecraft:").unwrap_or(name)
 }
 
+/// Waterlogged blocks and the plants that always grow in water hold a water source.
+pub fn holds_water(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> bool {
+    matches!(
+        short_name,
+        "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass"
+    ) || properties
+        .iter()
+        .any(|(k, v)| k.as_ref() == "waterlogged" && v.as_ref() == "true")
+}
+
 /// The block a block-item places when its item id differs from the block id. These
 /// exceptions are oracle-pinned: `place_redstone`, `place_wheat_seeds` and `place_string`
 /// consume their main-hand item rather than passing to the offhand.

@@ -1,0 +1,47 @@
+# Swim through a kelp field and over waterlogged stairs and slabs: sink, rise, sprint swim, turn
+# and dive. Own walled pool at x 560 to 578, z 460 to 478.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /forceload add 560 456 592 488
+5
+chat /fill 559 64 459 579 64 479 stone
+3
+chat /fill 559 65 459 579 74 479 stone outline
+3
+chat /fill 560 65 460 578 74 478 air
+3
+chat /fill 560 65 460 578 70 478 water
+3
+chat /fill 560 65 460 572 68 478 kelp_plant
+3
+chat /fill 560 69 460 572 69 478 kelp[age=25]
+3
+chat /fill 573 65 460 575 65 478 oak_stairs[waterlogged=true]
+3
+chat /fill 576 65 460 578 65 478 stone_slab[waterlogged=true]
+3
+chat /tp Bot 562.5 73 469.5 -90 0
+3
+40
+20 sneak
+20 jump
+20
+30 forward sprint pitch=35
+30 forward sprint pitch=-25
+30 yaw=0 forward sprint pitch=20
+20 yaw=180 forward pitch=0
+30 forward jump
+40
+chat /tp Bot 570.5 68 469.5 -90 0
+20
+40 forward sprint pitch=30
+40 forward
+30
+chat /tp Bot 200.5 67 0.5 -90 0
+10
+chat /fill 559 64 459 579 74 479 air
+10
+chat /forceload remove 560 456 592 488
+3
