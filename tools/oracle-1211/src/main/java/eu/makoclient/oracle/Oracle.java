@@ -555,10 +555,35 @@ public final class Oracle {
 	private final java.util.List<net.minecraft.world.entity.player.PlayerModelPart> hiddenParts = new ArrayList<>();
 	private String savedLanguage;
 
+	private final Map<net.minecraft.client.KeyMapping, String> savedBinds = new LinkedHashMap<>();
+
+	private void bind(net.minecraft.client.KeyMapping mapping, String input) {
+		mapping.setKey(com.mojang.blaze3d.platform.InputConstants.getKey(input));
+	}
+
+	private void applyBinds(Minecraft mc, Scenario target) {
+		for (Map.Entry<String, String> entry : target.binds.entrySet()) {
+			net.minecraft.client.KeyMapping found = null;
+			for (net.minecraft.client.KeyMapping mapping : mc.options.keyMappings) {
+				if (mapping.getName().equals(entry.getKey())) {
+					found = mapping;
+				}
+			}
+			if (found == null) {
+				throw new IllegalStateException("no key binding named " + entry.getKey());
+			}
+			savedBinds.putIfAbsent(found, found.saveString());
+			bind(found, entry.getValue());
+			log("bind " + entry.getKey() + " = " + entry.getValue());
+		}
+		net.minecraft.client.KeyMapping.resetMapping();
+	}
+
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	private void applyOptions(Minecraft mc, Scenario target) {
 		mc.options.getSoundSourceOptionInstance(SoundSource.MASTER)
 				.set(target.masterVolume == null ? 0.0 : target.masterVolume);
+		applyBinds(mc, target);
 		for (Map.Entry<String, Double> entry : target.options.entrySet()) {
 			try {
 				Method accessor = Options.class.getMethod(entry.getKey());
@@ -628,6 +653,9 @@ public final class Oracle {
 
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	private void restoreOptions(Minecraft mc) {
+		savedBinds.forEach(this::bind);
+		savedBinds.clear();
+		net.minecraft.client.KeyMapping.resetMapping();
 		for (Map.Entry<String, Object> entry : savedOptions.entrySet()) {
 			try {
 				Method accessor = Options.class.getMethod(entry.getKey());
@@ -661,6 +689,9 @@ public final class Oracle {
 		if (scenario.entityUseProbe) {
 			writeExtra("entity-use-probe.json", EntityUseProbe.run(mc));
 			writeExtra("block-probe.json", BlockProbe.run(mc));
+		}
+		if (scenario.blockUseProbe) {
+			writeExtra("block-use-probe.json", BlockUseProbe.run(mc));
 		}
 		removeTargets(mc);
 		removeMount(mc);

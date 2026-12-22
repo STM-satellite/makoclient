@@ -1,0 +1,375 @@
+{
+ "wire": true,
+ "loose": true,
+ "probe": [
+  [
+   -2,
+   3,
+   2
+  ],
+  [
+   -2,
+   4,
+   2
+  ],
+  [
+   -1,
+   3,
+   2
+  ],
+  [
+   -1,
+   4,
+   2
+  ],
+  [
+   0,
+   3,
+   2
+  ],
+  [
+   0,
+   4,
+   2
+  ],
+  [
+   1,
+   3,
+   2
+  ],
+  [
+   1,
+   4,
+   2
+  ],
+  [
+   2,
+   3,
+   2
+  ],
+  [
+   2,
+   4,
+   2
+  ],
+  [
+   -2,
+   3,
+   3
+  ],
+  [
+   -2,
+   4,
+   3
+  ],
+  [
+   -1,
+   3,
+   3
+  ],
+  [
+   -1,
+   4,
+   3
+  ],
+  [
+   0,
+   3,
+   3
+  ],
+  [
+   0,
+   4,
+   3
+  ],
+  [
+   1,
+   3,
+   3
+  ],
+  [
+   1,
+   4,
+   3
+  ],
+  [
+   2,
+   3,
+   3
+  ],
+  [
+   2,
+   4,
+   3
+  ]
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    3,
+    2
+   ],
+   "to": [
+    -2,
+    3,
+    2
+   ],
+   "state": "minecraft:honey_block"
+  },
+  {
+   "from": [
+    -1,
+    3,
+    2
+   ],
+   "to": [
+    -1,
+    3,
+    2
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    0,
+    3,
+    2
+   ],
+   "to": [
+    0,
+    3,
+    2
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    1,
+    3,
+    2
+   ],
+   "to": [
+    1,
+    3,
+    2
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    2,
+    3,
+    2
+   ],
+   "to": [
+    2,
+    3,
+    2
+   ],
+   "state": "minecraft:composter"
+  },
+  {
+   "from": [
+    -2,
+    3,
+    3
+   ],
+   "to": [
+    -2,
+    3,
+    3
+   ],
+   "state": "minecraft:flower_pot"
+  },
+  {
+   "from": [
+    -1,
+    3,
+    3
+   ],
+   "to": [
+    -1,
+    3,
+    3
+   ],
+   "state": "minecraft:lectern"
+  },
+  {
+   "from": [
+    0,
+    3,
+    3
+   ],
+   "to": [
+    0,
+    3,
+    3
+   ],
+   "state": "minecraft:brewing_stand"
+  },
+  {
+   "from": [
+    1,
+    3,
+    3
+   ],
+   "to": [
+    1,
+    3,
+    3
+   ],
+   "state": "minecraft:campfire"
+  },
+  {
+   "from": [
+    2,
+    3,
+    3
+   ],
+   "to": [
+    2,
+    3,
+    3
+   ],
+   "state": "minecraft:hay_block"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:lantern",
+   "count": 64
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 45.0,
+   "pitch": 33.47
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 26.565,
+   "pitch": 39.905
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -0.0,
+   "pitch": 43.076
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -26.565,
+   "pitch": 39.905
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -45.0,
+   "pitch": 33.47
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 33.69,
+   "pitch": 27.413
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 18.435,
+   "pitch": 30.598
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -0.0,
+   "pitch": 31.937
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -18.435,
+   "pitch": 30.598
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -33.69,
+   "pitch": 27.413
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ],
+ "name": "matrix_support_lantern_c",
+ "predict": true,
+ "sequence_from_trace": true,
+ "screen_from_tick": 17
+}

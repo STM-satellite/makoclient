@@ -17,6 +17,9 @@ final class Scenario {
 	boolean spectator;
 	boolean wire;
 	/** Ask the real client what every entity does with every item (EntityUseProbe). */
+	/** Asks the client what a right click does on every block with every item (BlockUseProbe). */
+	@SerializedName("block_use_probe")
+	boolean blockUseProbe;
 	@SerializedName("entity_use_probe")
 	boolean entityUseProbe;
 	/** Records the tooltip lines of every stack in the open menu at the last tick. */
@@ -33,6 +36,8 @@ final class Scenario {
 	/** Skin parts switched off for this scenario, by their options name (hat, jacket, left_sleeve, ...). */
 	@SerializedName("hide_parts")
 	List<String> hideParts = new ArrayList<>();
+	/** Key bindings changed for this scenario, by binding name (key.drop) to input name (key.mouse.4). */
+	Map<String, String> binds = new LinkedHashMap<>();
 	/** A language code (cs_cz) the client switches to for this scenario and back from. */
 	String language;
 	boolean particles;

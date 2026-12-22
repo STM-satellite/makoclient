@@ -1960,6 +1960,8 @@ fn tooltip_rect(
     } else {
         lines as f32 * TOOLTIP_PITCH
     };
+    // The real client's mouse position is a whole GUI pixel.
+    let cursor = (cursor.0.floor(), cursor.1.floor());
     let mut x = cursor.0 + 12.0;
     if x + text_width > screen.0 {
         x = (x - 24.0 - text_width).max(4.0);

@@ -45,6 +45,8 @@ use mako_protocol::v774::slot::{
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames};
 use serde_json::Value;
 
+use crate::v774_edit::Mods;
+
 /// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
 pub const WINDOW: (u32, u32) = (854, 480);
 /// Vanilla GUI scale 2 and FOV 70 on both sides.
@@ -283,7 +285,7 @@ pub struct Frame {
     /// Clicks on an open container window, in GUI pixels of the whole screen.
     pub container_clicks: Vec<(f32, f32, bool)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
-    pub keys: Vec<(winit::keyboard::KeyCode, Option<String>)>,
+    pub keys: Vec<(winit::keyboard::KeyCode, Option<String>, Mods)>,
     /// Wheel notches for the open server screen (the oracle's `ui.scroll`, positive is up).
     pub scrolls: Vec<i32>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
@@ -410,7 +412,7 @@ struct Timed {
     /// real pointer there so the frame shows the hover and tooltip).
     hover: Option<(f32, f32)>,
     /// `ui.key` (a GLFW key code) or `ui.text`.
-    key: Option<(winit::keyboard::KeyCode, Option<String>)>,
+    key: Option<(winit::keyboard::KeyCode, Option<String>, Mods)>,
     /// `ui.scroll`: wheel notches for the open server screen.
     scroll: Option<i32>,
     commands: Vec<String>,
@@ -1003,13 +1005,17 @@ impl Shots {
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
                 .map(|(x, y)| (x as f32, y as f32));
+            let mods = Mods {
+                ctrl: event["ui"]["ctrl"].as_bool() == Some(true),
+                shift: event["ui"]["shift"].as_bool() == Some(true),
+            };
             let key = if let Some(text) = event["ui"]["text"].as_str() {
-                Some((winit::keyboard::KeyCode::KeyA, Some(text.to_string())))
+                Some((winit::keyboard::KeyCode::KeyA, Some(text.to_string()), mods))
             } else {
                 event["ui"]["key"]
                     .as_i64()
                     .and_then(glfw_key)
-                    .map(|k| (k, None))
+                    .map(|k| (k, None, mods))
             };
             let scroll = event["ui"]["scroll"].as_f64().map(|v| v.round() as i32);
             let mut screens = Vec::new();
@@ -1776,6 +1782,7 @@ impl WeatherRamp {
 fn glfw_key(code: i64) -> Option<winit::keyboard::KeyCode> {
     use winit::keyboard::KeyCode;
     Some(match code {
+        65 => KeyCode::KeyA,
         256 => KeyCode::Escape,
         257 => KeyCode::Enter,
         259 => KeyCode::Backspace,

@@ -275,7 +275,7 @@ impl EntityStore {
         true
     }
 
-    /// Set Entity Link: a holder id below zero takes the lead off.
+    /// Set Entity Link: a holder id that is not above zero takes the lead off.
     pub fn attach(&mut self, p: &AttachEntity) -> bool {
         let Some(e) = self.entities.get_mut(&p.entity_id) else {
             return false;

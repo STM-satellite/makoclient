@@ -1,8 +1,9 @@
 //! Block feedback in the 1.21.11 world: the destroy-stage crack on the block
 //! being mined and the selection outline on the block under the crosshair,
-//! both following the block's model.
+//! the crack following the block's model and the outline the block's shape.
 
 use glam::Vec3;
+use mako_physics_v774::outline as outline_shapes;
 use mako_render::crack::{Crack, FaceCrack};
 use mako_render::outline::MAX_OUTLINE_BOXES;
 use mako_render::v774::{ModelSetV774, V774Model};
@@ -23,10 +24,6 @@ pub enum BlockCrack {
     Faces(FaceCrack),
 }
 
-fn contains(outer: &Box3, inner: &Box3) -> bool {
-    (0..3).all(|axis| outer[0][axis] <= inner[0][axis] && inner[1][axis] <= outer[1][axis])
-}
-
 /// The models the block at `at` is drawn with.
 fn drawn_models(
     models: &ModelSetV774,
@@ -38,45 +35,31 @@ fn drawn_models(
     single.into_iter().chain(placed.into_iter().flatten())
 }
 
-/// The boxes to outline for a block state at `at`, in block units. Liquids and air
-/// have none and a state without a model is the full cube. Boxes inside
-/// another box are dropped, and a shape of more boxes than the renderer draws
-/// becomes the one box around all of them.
-pub fn shape_boxes(
-    models: &ModelSetV774,
-    registry: &BlockRegistry,
-    state: Option<BlockState>,
-    at: [i32; 3],
-) -> Vec<Box3> {
+/// The boxes to outline for a block state at `at`, in block units: the real client's outline
+/// shape, the same one the crosshair hits. Air and liquids have none and a block the table does
+/// not know is the full cube. A shape of more boxes than the renderer draws becomes the one box
+/// around all of them.
+pub fn shape_boxes(registry: &BlockRegistry, state: Option<BlockState>, at: [i32; 3]) -> Vec<Box3> {
     let Some(state) = state.filter(|&state| !registry.is_air(state)) else {
         return Vec::new();
     };
-    let Some(model) = models.model(state) else {
+    let Some(shape) = outline_shapes::of_state(registry, state) else {
         return vec![CUBE];
     };
-    if model.is_liquid {
-        return Vec::new();
-    }
-    let mut kept: Vec<Box3> = Vec::new();
-    for candidate in drawn_models(models, state, at).flat_map(|model| models.boxes(model)) {
-        if kept.iter().any(|keep| contains(keep, candidate)) {
-            continue;
-        }
-        kept.retain(|keep| !contains(candidate, keep));
-        kept.push(*candidate);
-    }
     let name = registry.short_name(state).unwrap_or_default();
-    let shift = outline_offset(name, at[0], at[2]).map(|v| v as f32);
-    for part in &mut kept {
-        for corner in part.iter_mut() {
-            *corner = (Vec3::from_array(*corner) + Vec3::from_array(shift)).to_array();
-        }
+    let shift = outline_offset(name, at[0], at[2]);
+    let parts: Vec<Box3> = outline_shapes::boxes(shape)
+        .iter()
+        .map(|part| {
+            let corner =
+                |from: usize| std::array::from_fn(|axis| (part[from + axis] + shift[axis]) as f32);
+            [corner(0), corner(3)]
+        })
+        .collect();
+    if parts.len() > MAX_OUTLINE_BOXES {
+        return vec![bounds(&parts)];
     }
-    match kept.len() {
-        0 => vec![CUBE],
-        1..=MAX_OUTLINE_BOXES => kept,
-        _ => vec![bounds(&kept)],
-    }
+    parts
 }
 
 /// The world-space outline boxes of the block under the crosshair.
@@ -126,7 +109,7 @@ pub fn crack(
 ) -> Option<BlockCrack> {
     let (block, progress) = dig?;
     let stage = crack_stage(progress)?;
-    if shape_boxes(models, registry, state, block).is_empty() {
+    if shape_boxes(registry, state, block).is_empty() {
         return None;
     }
     let faces: Vec<_> = state.map_or_else(Vec::new, |state| {
@@ -255,7 +238,7 @@ mod tests {
     }
 
     fn shape(fx: &Fixture, state: BlockState) -> Vec<Box3> {
-        shape_boxes(&fx.models, &fx.registry, Some(state), [0; 3])
+        shape_boxes(&fx.registry, Some(state), [0; 3])
     }
 
     #[test]
@@ -291,49 +274,28 @@ mod tests {
     }
 
     #[test]
-    fn stairs_outline_both_element_boxes() {
+    fn a_flower_outlines_its_own_box_shifted_with_the_plant() {
         let fx = fixture();
-        assert_eq!(
-            shape(&fx, 3),
-            vec![
-                [[0.0; 3], [1.0, 0.5, 1.0]],
-                [[0.5, 0.5, 0.0], [1.0, 1.0, 1.0]]
-            ]
-        );
-    }
-
-    #[test]
-    fn a_flower_cross_outlines_the_footprint_of_its_planes() {
-        let fx = fixture();
-        let boxes = shape(&fx, 4);
-        assert_eq!(boxes.len(), 1);
-        let [mut min, mut max] = boxes[0];
+        let [mut min, mut max] = shape(&fx, 4)[0];
         // At the origin the seed is zero, which shifts a flower a quarter block north-west.
         for axis in [0, 2] {
             min[axis] += 0.25;
             max[axis] += 0.25;
         }
-        assert!(min[0] > 0.1 && min[0] < 0.3 && max[0] > 0.7 && max[0] < 0.9);
-        assert!(min[2] > 0.1 && min[2] < 0.3 && max[2] > 0.7 && max[2] < 0.9);
-        assert_eq!((min[1], max[1]), (0.0, 1.0));
+        assert_eq!((min[0], max[0]), (0.3125, 0.6875));
+        assert_eq!(max[1] - min[1], 0.625);
     }
 
     #[test]
-    fn duplicate_elements_collapse_and_air_and_liquids_have_no_outline() {
+    fn air_and_liquids_have_no_outline() {
         let fx = fixture();
-        assert_eq!(shape(&fx, 8), vec![CUBE]);
         assert!(shape(&fx, 0).is_empty());
         assert!(shape(&fx, 5).is_empty());
-        assert!(shape_boxes(&fx.models, &fx.registry, None, [0; 3]).is_empty());
+        assert!(shape_boxes(&fx.registry, None, [0; 3]).is_empty());
     }
 
     #[test]
-    fn a_shape_of_too_many_boxes_becomes_one_box_around_them() {
-        let fx = fixture();
-        let boxes = shape(&fx, 7);
-        assert_eq!(boxes.len(), 1);
-        assert_eq!(boxes[0][0], [0.0; 3]);
-        assert!((boxes[0][1][0] - 10.0 / 16.0).abs() < 1e-6);
+    fn bounds_go_around_all_boxes() {
         assert_eq!(bounds(&[]), CUBE);
         assert_eq!(
             bounds(&[

@@ -1007,7 +1007,7 @@ pub fn lines(
         out.push(gray(String::new()));
         out.push(gray(tr(lang, "block.minecraft.spawner.desc1")));
         out.push(TooltipLine {
-            text: tr(lang, "block.minecraft.spawner.desc2"),
+            text: format!(" {}", tr(lang, "block.minecraft.spawner.desc2")),
             color: BLUE,
             italic: false,
         });

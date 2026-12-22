@@ -353,7 +353,7 @@ mod tests {
 
     use super::*;
     use crate::collision::{BlockKind, BlockPhysics, push_block_boxes};
-    use crate::pick::{PickShapeProps, push_pick_boxes};
+    use crate::outline;
 
     #[derive(Default)]
     struct Shapes {
@@ -532,18 +532,12 @@ mod tests {
 
         fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
             if (x, y, z) == (0, 4, 1) {
-                push_pick_boxes(
-                    "resin_clump",
-                    PickShapeProps {
-                        down: true,
-                        ..PickShapeProps::default()
-                    },
-                    BlockPhysics::AIR,
-                    x,
-                    y,
-                    z,
-                    out,
-                );
+                let down = outline::find("resin_clump", |key| {
+                    Some(if key == "down" { "true" } else { "false" })
+                });
+                if let Some(shape) = down {
+                    outline::push(shape, [0.0; 3], [x, y, z], out);
+                }
             }
         }
 

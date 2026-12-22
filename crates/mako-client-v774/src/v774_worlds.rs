@@ -14,9 +14,11 @@ use mako_integrated_server::v774::{SavesV774, WorldEntryV774, WorldTypeV774};
 use mako_render::{Ui, Weight, rgb, rgba};
 use winit::keyboard::KeyCode;
 
+use crate::v774_chat::{FlatSpan, MARK_ITALIC};
 use crate::v774_containers::{ContainerTextures, Sprite};
 use crate::v774_options::Lang;
 use crate::v774_options::{draw_button, shadowed};
+use crate::v774_server_hud::draw_span;
 use crate::widgets::Rect;
 
 const TEXT_SIZE: f32 = 8.0;
@@ -38,6 +40,7 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
 const WHITE: u32 = 0xffffff;
 const GREY: u32 = 0x808080;
+const HINT: u32 = 0xa8a8a8;
 const TEXT: u32 = 0xe0e0e0;
 const DISABLED: u32 = 0xa0a0a0;
 const ERROR: u32 = 0xff5555;
@@ -505,6 +508,10 @@ impl WorldScreen {
         let foot = h - LIST_FOOT;
         let caret = if self.searching { self.caret() } else { "" };
         draw_field(ui, search_rect(w), &self.search, caret, self.searching);
+        if self.search.is_empty() && !self.searching {
+            let hint = tr(lang, "gui.selectWorld.search", "Search...");
+            draw_hint(ui, search_rect(w), hint);
+        }
         ui.rect(
             0.0,
             LIST_TOP,
@@ -682,6 +689,21 @@ fn draw_dated(ui: &mut Ui, x: f32, y: f32, line: &str) {
     shadowed(ui, x, y, time, GREY);
     let width = ui.text_width(time, TEXT_SIZE, Weight::Regular);
     shadowed(ui, x + width + NARROW_SPACE, y, rest, GREY);
+}
+
+/// The grey italic word in an empty search box that does not have the keyboard.
+fn draw_hint(ui: &mut Ui, rect: Rect, text: &str) {
+    let hint = FlatSpan {
+        events: None,
+        text: text.to_owned(),
+        color: HINT,
+        bold: false,
+        marks: MARK_ITALIC,
+    };
+    let (x, y) = (rect.x + 4.0, rect.y + 6.0);
+    let dark = rgb((HINT >> 2) & 0x3f3f3f);
+    draw_span(ui, x + 1.0, y + 1.0, &hint, Weight::Regular, dark);
+    draw_span(ui, x, y, &hint, Weight::Regular, rgb(HINT));
 }
 
 fn type_into(into: &mut String, text: Option<&str>) {
