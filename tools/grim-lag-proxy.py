@@ -5,6 +5,7 @@ It only delays; it never drops, reorders or changes a byte.
 
 attr:     hold the player's own Entity Properties for --delay ms, so it reaches the client one
           tick after the packets sent before it.
+flag:     the same for the player's own Entity Metadata (the sprint flag).
 velocity: hold the player's own Entity Velocity until the client, rising or sinking slowly, sends
           a movement packet without a position (a tick below the 0.03 send threshold).
 """
@@ -81,9 +82,9 @@ class Session:
             return None
         if packet == 0x01:
             self.entity = struct.unpack(">i", data[:4])[0]
-        elif packet in (0x12, 0x20) and read_varint(data, 0)[0] == self.entity:
-            if packet == 0x20 and self.args.mode == "attr":
-                return "attr"
+        elif packet in (0x12, 0x1C, 0x20) and read_varint(data, 0)[0] == self.entity:
+            if packet == {"attr": 0x20, "flag": 0x1C}.get(self.args.mode):
+                return "late"
             if packet == 0x12 and self.args.mode == "velocity":
                 return "velocity"
         return None
@@ -116,9 +117,9 @@ class Session:
                     if not self.queue:
                         break
                     raw, hold, arrived = self.queue.popleft()
-                if hold == "attr":
+                if hold == "late":
                     time.sleep(max(0.0, arrived + self.args.delay / 1000 - time.monotonic()))
-                    self.log("released attributes")
+                    self.log("released a late packet")
                 elif hold == "velocity" and time.monotonic() - arrived < 0.05:
                     self.skip_seen.clear()
                     met = self.skip_seen.wait(self.args.timeout / 1000)
@@ -165,7 +166,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--listen", type=int, default=25572)
     parser.add_argument("--to", type=int, default=25571)
-    parser.add_argument("--mode", choices=["attr", "velocity"], required=True)
+    parser.add_argument("--mode", choices=["attr", "flag", "velocity"], required=True)
     parser.add_argument("--delay", type=int, default=60)
     parser.add_argument("--timeout", type=int, default=1500)
     args = parser.parse_args()
