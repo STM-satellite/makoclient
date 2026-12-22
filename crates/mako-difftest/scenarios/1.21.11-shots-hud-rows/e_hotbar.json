@@ -113,8 +113,7 @@
    "name": "minecraft:husk",
    "x": 0.5,
    "y": 4.0,
-   "z": 2.7,
-   "facing": 180
+   "z": 2.7
   }
  ],
  "options": {
