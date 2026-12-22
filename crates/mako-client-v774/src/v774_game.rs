@@ -5730,7 +5730,14 @@ impl Game {
             let dusk = self.local.sleep_darkness();
             if dusk > 0.0 {
                 let (width, height) = ui.size();
-                ui.rect(0.0, 0.0, width, height, mako_render::rgba(SLEEP_SHADE, dusk), 0.0);
+                ui.rect(
+                    0.0,
+                    0.0,
+                    width,
+                    height,
+                    mako_render::rgba(SLEEP_SHADE, dusk),
+                    0.0,
+                );
             }
             if !self.hud_hidden {
                 self.titles.draw(ui);

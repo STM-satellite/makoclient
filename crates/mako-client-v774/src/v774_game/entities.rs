@@ -2501,7 +2501,15 @@ impl EntitiesV774Client {
         let aggressive = name != "minecraft:player"
             && !crossbow_piglin
             && matches!(entity.metadata.get(&15), Some(EntityDataValue::Byte(flags)) if flags & 0x04 != 0);
+        let lying = matches!(
+            entity.metadata.get(&6),
+            Some(EntityDataValue::Pose(id)) if *id == mako_physics_v774::Pose::Sleeping.id()
+        )
+        .then(|| scene.water.as_ref())
+        .flatten()
+        .and_then(|blocks| crate::v774_view::bed_facing_yaw(blocks, absolute.to_array()));
         let mob_pose = MobPose {
+            lying,
             aggressive,
             bow: hands[usize::from(left_main)].is_some_and(|item| item == "minecraft:bow"),
             // The arms in model order: right, left.

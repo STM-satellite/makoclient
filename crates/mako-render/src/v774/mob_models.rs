@@ -1297,6 +1297,8 @@ pub struct MobPose {
     pub aggressive: bool,
     /// The item in the right hand is a bow.
     pub bow: bool,
+    /// The yaw of the bed a sleeper lies in: the body is on its back, head towards it.
+    pub lying: Option<f32>,
     /// A player crouching: the body leans, the arms and legs follow.
     pub sneaking: bool,
     /// A rider on a mount: the legs are bent forward and spread, the arms follow a little.
@@ -1340,6 +1342,7 @@ impl Default for MobPose {
             limb_amount: 0.0,
             aggressive: false,
             bow: false,
+            lying: None,
             age: 0.0,
             swing: 0.0,
             swing_off_hand: false,
@@ -1747,6 +1750,24 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     a.z += arc * -0.4;
 }
 
+/// Where the body stands, swims or lies, before the model is scaled and lifted onto it.
+fn body_frame(pose: &MobPose) -> Mat4 {
+    let Some(bed) = pose.lying else {
+        return Mat4::from_translation(pose.position)
+            * Mat4::from_rotation_y((180.0 - pose.body_yaw).to_radians())
+            * swim_lean(pose);
+    };
+    let (sin, cos) = bed.to_radians().sin_cos();
+    let towards_head = Vec3::new(-sin, 0.0, cos);
+    Mat4::from_translation(pose.position - towards_head * SLEEPER_SLIDE)
+        * Mat4::from_rotation_y((-bed).to_radians())
+        * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2)
+}
+
+/// How far a sleeper's feet are from its position, away from the head of the bed: the eye
+/// height less a tenth (`1.21.11-model-pose`, `sleep_south` and `sleep_east`).
+const SLEEPER_SLIDE: f32 = 1.52;
+
 /// The lean of a swimming or crawling player, applied on the entity before the model is flipped:
 /// the body turns from upright toward lying along the ground (crawling) or along the look
 /// direction (in water) by the swim amount.
@@ -1944,9 +1965,7 @@ impl MobModel {
         } else {
             Mat4::IDENTITY
         };
-        let root = Mat4::from_translation(pose.position)
-            * Mat4::from_rotation_y((180.0 - pose.body_yaw).to_radians())
-            * swim_lean(pose)
+        let root = body_frame(pose)
             * flip
             * Mat4::from_scale(Vec3::new(-scale, -scale, scale))
             * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
@@ -3184,6 +3203,48 @@ mod tests {
             off.len(),
             &off[..off.len().min(20)]
         );
+    }
+
+    /// The real client's sleeping player, in beds facing south and east.
+    #[test]
+    fn a_sleeper_lies_in_the_bed_like_the_recorded_model() {
+        let model = mob_model("minecraft:player").unwrap();
+        let dir = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mako-difftest/traces/1.21.11-model-pose/"
+        );
+        for (name, bed, camera) in [
+            ("sleep_south", 0.0, Vec3::new(0.5, 5.0625, 2.5)),
+            ("sleep_east", 270.0, Vec3::new(2.5, 5.0625, 0.5)),
+        ] {
+            let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
+            let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let ticks = trace["ticks"].as_array().unwrap();
+            assert!(ticks.len() > 10);
+            for tick in ticks {
+                let record = &tick["models"][0];
+                let state = &record["state"];
+                let number = |key: &str| state[key].as_f64().unwrap() as f32;
+                let pose = MobPose {
+                    position: Vec3::new(number("x"), number("y"), number("z")) - camera,
+                    lying: Some(bed),
+                    ..pose()
+                };
+                let mut quads = Vec::new();
+                let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+                model.quads_and_parts(&pose, &mut quads, &mut mats);
+                let body = model.part_index("body").unwrap();
+                let real: Vec<f32> = (0..16)
+                    .map(|i| record["matrix"][i].as_f64().unwrap() as f32)
+                    .collect();
+                assert!(
+                    mats[body].abs_diff_eq(Mat4::from_cols_slice(&real), 1e-3),
+                    "{name} {}: {:?} {real:?}",
+                    tick["tick"],
+                    mats[body]
+                );
+            }
+        }
     }
 
     #[test]
