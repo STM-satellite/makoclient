@@ -248,3 +248,31 @@ From 2026-11-25 `fight-stairs` flagged now and then: 3 of about 22 full runs (ru
 `lava-bucket` flagged RotationPlace 1 or Simulation (offsets 0.001 to 0.008) in about one of four full runs, `water-bucket-mlg` Simulation now and then. The traced runs 47854481620 (both scenarios x10) and 47855336667 (full suite) flagged RotationPlace at the same tick with the same positions. After the water pickup the bot stood in draining water, which pushed it from z -90.977152 to -91.003188 in route tick 177. That is under the 0.03 threshold, so the tick sent only a ground packet, as vanilla does. The click in the next tick aimed from z -91.003 at block (209, 130, -92). RotationPlace rays from the last sent position (z -90.977) and widens only its "eye inside the block" test by 0.03, so its ray stayed in row -91 and missed. A vanilla client sends the same packets here, so this is Grim, not Mako. Every Simulation flag of both scenarios also came while the bot stood in draining water.
 
 The routes now pick the water up 3 ticks after placing it, before it flows (5 ticks), so no draining water is left. `water-bucket-mlg` also clicked 6 blocks above the ground, out of reach, so the water was placed only after landing and drained around the bot (and the fall killed it now and then). It now clicks with the eye 2.9 or 4.3 blocks above the ground (the teleport comes 1 or 2 ticks after the chat line) and has Resistance V.
+
+## Flags that come and go (2026-12-22)
+
+Fight and knockback scenarios flagged now and then, `Simulation` only. Running them many times with `grim consoledebug` (predicted and actual motion for every tick) showed two gaps in GrimAC 2.3.74. Grim runs its movement check only for a movement packet that carries a position, so the client ticks that send none are invisible to it.
+
+**1. Knockback right after an unsent tick (water, ladders, jump tops).** The client sends no position while it is less than 0.03 from the last sent one. A velocity then arrives. The first position packet covers both ticks; Grim accepts it, but carries the whole distance into the next tick as if it was the velocity tick's own motion. The offset of the next tick is the unsent vertical motion times the drag: 0.8 in water, 0.98 in air (the horizontal part is mostly forgiven).
+
+| Run | Ticks | Unsent motion | First offset |
+| --- | --- | --- | --- |
+| 51052399535, job 157628673406, `ladder-hit` (in the pool corner) | 282 unsent, velocity 283 | 0.011126 | 0.008901 = x0.8 |
+| 51047891094, shard 3, `fight-pool`, Target | 352-353 unsent, velocity 354 | 0.02 | 0.016000 = x0.8 |
+
+**2. The server clears the sprint flag after a hit.** It sends transaction, sprint flag, transaction, movement speed without the sprint modifier. Grim sends a transaction before each of the two but none after, and takes the reply as proof that the client has the change. When a client tick starts in between, Grim and the client differ by one tick of state, and the client can keep sprinting without the modifier (or with it) while Grim expects the opposite. The offset is (0.13 - 0.10) x 0.98 = 0.029400. If an attack falls in that tick, Grim also expects the wrong 0.6 slowdown (0.086488).
+
+| Run | Ticks | What arrived apart | First offset |
+| --- | --- | --- | --- |
+| 51056681039, shard 6, `two-attackers` | 80 / 81 | flag / speed (1.5 ms apart) | 0.029400 |
+| 51056681039, shard 3, `fight-long` | 1020 / 1021 | transaction / flag | 0.029400 |
+| 51056681039, shard 6, `fight-long` | 837 / 838, attack in 838 | transaction / flag | 0.086488 |
+| 51047891094, shard 5, `sprint-hit-miss` | 125 / 126 | flag / speed | 0.029400 |
+
+Both can be forced with `tools/grim-lag-proxy.py` on branch `exp/189-grim-real`, which only delays packets.
+
+### What the test job does about it (proposal)
+
+Nothing is hidden and no scenario is dropped. When a 1.8.9 scenario flags, `tools/grim-pattern.py` reads the tick trace and Grim's lines. Only if every burst of every flagged player is `Simulation` and starts with one of the two patterns above (the exact offset, at the matching second) does the job show the row as `FLAGGED, known pattern, run again` and run that scenario once more. The second run is judged as usual, so a flag that comes back fails the job. Anything else fails at once.
+
+What this can miss: a real bug that shows the same offset only sometimes, at a knockback or a sprint reset. What it does not cover: the attack-tick form (0.086488) and some later bursts of a long reset series, which still fail the job.

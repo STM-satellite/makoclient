@@ -191,9 +191,25 @@ flag_details() {
     }'
 }
 
+# Every flag of every flagged player must start with a proven Grim gap (tools/grim-pattern.py).
+known_pattern() {
+  local scenario="$1" marker="$2" pair player file flagged=0
+  [[ "$modern" == 0 && -n "${MAKO_TICK_TRACE:-}" ]] || return 1
+  tail -n +"$((marker + 1))" "$log" > "$runs/$scenario.first.grim.log"
+  for pair in "$name:client" "$target_name:target" "${target_name}2:target2"; do
+    player="${pair%:*}"; file="$runs/$scenario.${pair#*:}.log"
+    grep -aqE " $player failed " "$runs/$scenario.first.grim.log" || continue
+    python3 -I "$root/tools/grim-pattern.py" --player "$player" --trace "$file" --grim "$runs/$scenario.first.grim.log" || return 1
+    flagged=1
+  done
+  [[ "$flagged" == 1 ]]
+}
+
 exit_code=0
 rows=()
-for scenario in "${scenarios[@]}"; do
+repeated=" "
+for ((n = 0; n < ${#scenarios[@]}; n++)); do
+  scenario="${scenarios[n]}"
   echo "scenario: $scenario"
   route_file="$routes/scenarios/$scenario.route"
   target_route=""
@@ -264,6 +280,11 @@ for scenario in "${scenarios[@]}"; do
   elif (( bot_flags + tgt_flags > 0 )); then
     if known_false_positive "$scenario" "$bot_flags" "$tgt_flags" "$bot_checks" "$runs/$scenario.report.txt"; then
       status="KNOWN (Grim #522)"
+    elif [[ "$repeated" != *" $scenario "* ]] && known_pattern "$scenario" "$marker"; then
+      # Not forgiven yet: the scenario runs once more and that run counts as usual.
+      status="FLAGGED, known pattern, run again"
+      repeated+="$scenario "
+      scenarios=("${scenarios[@]:0:n+1}" "$scenario" "${scenarios[@]:n+1}")
     else
       status="FLAGGED"; [[ "$exit_code" -lt 1 ]] && exit_code=1
     fi
@@ -278,7 +299,7 @@ for scenario in "${scenarios[@]}"; do
     fi
   fi
   rows+=("$scenario|$status|$bot_flags|${bot_checks:--}|$tgt_flags|${tgt_checks:--}|${actions:--}")
-  if [[ -n "${MAKO_TICK_TRACE:-}" && "$status" == FLAGGED ]]; then
+  if [[ -n "${MAKO_TICK_TRACE:-}" && "$status" == FLAGGED* ]]; then
     echo "== $scenario tick trace"
     tail -n +"$((marker + 1))" "$log" | grep -aE " ($name|$target_name) failed " || true
     trace_of="s/^\\[[^T]*T([0-9:]+)Z[^]]*\\] tick trace/\\1 tick trace/"
@@ -300,7 +321,7 @@ echo
 echo
 for row in "${rows[@]}"; do
   IFS='|' read -r scenario status _ <<< "$row"
-  [[ "$status" == FLAGGED || "$status" == KNOWN* ]] || continue
+  [[ "$status" == FLAGGED* || "$status" == KNOWN* ]] || continue
   for report in "$runs/$scenario.report.txt" "$runs/$scenario.target-report.txt" "$runs/$scenario.target2-report.txt"; do
     if [[ -f "$report" ]] && grep -q '^flags: [1-9]' "$report"; then
       echo "== $(basename "$report")"

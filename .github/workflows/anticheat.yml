@@ -26,6 +26,8 @@ on:
       - 'tools/anticheat-test.sh'
       - 'tools/grim-server.sh'
       - 'tools/grim-report.sh'
+      - 'tools/grim-pattern.py'
+      - 'tools/grim-pattern.test.py'
       - '.github/workflows/anticheat.yml'
   schedule:
     - cron: '30 2 * * *'
@@ -72,6 +74,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: grim
+      - name: Test the reader of known Grim patterns
+        run: python3 tools/grim-pattern.test.py
       - name: Build the client once for every shard
         run: |
           cargo build -q -p mako-client
