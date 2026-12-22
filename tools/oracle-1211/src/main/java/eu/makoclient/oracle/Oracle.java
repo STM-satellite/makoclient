@@ -1628,6 +1628,11 @@ public final class Oracle {
 		if (spec.unbreakable) {
 			stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
 		}
+		if (spec.potion != null) {
+			stack.set(DataComponents.POTION_CONTENTS, new net.minecraft.world.item.alchemy.PotionContents(registryAccess
+					.lookupOrThrow(Registries.POTION)
+					.getOrThrow(ResourceKey.create(Registries.POTION, Identifier.parse(spec.potion)))));
+		}
 		if (spec.bundle != null) {
 			List<ItemStack> contents = new ArrayList<>();
 			for (Scenario.Stack inner : spec.bundle) {

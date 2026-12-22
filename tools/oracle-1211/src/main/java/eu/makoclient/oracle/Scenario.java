@@ -228,6 +228,8 @@ final class Scenario {
 		@SerializedName("custom_name")
 		String customName;
 		boolean unbreakable;
+		/** A potion's type (minecraft:swiftness). */
+		String potion;
 		/** A bundle's contents. */
 		List<Stack> bundle;
 	}

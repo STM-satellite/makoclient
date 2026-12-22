@@ -1,0 +1,175 @@
+{
+ "name": "a_fade",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stone"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:potion",
+   "potion": "minecraft:swiftness",
+   "potion_id": 13
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:splash_potion",
+   "potion": "minecraft:strong_healing",
+   "potion_id": 25
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:diamond_sword",
+   "ench": [
+    {
+     "id": "minecraft:sharpness",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:apple",
+   "count": 5
+  },
+  {
+   "slot": 5,
+   "item": "minecraft:iron_ingot",
+   "count": 64
+  }
+ ],
+ "harness_tick_clock": true,
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f02"
+  },
+  {
+   "ticks": 27,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f30"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f31"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f32"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f33"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f34"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f35"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f36"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f37"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f38"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f39"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f40"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f41"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f42"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f43"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f44"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "f45"
+  }
+ ],
+ "events": [
+  {
+   "tick": 50,
+   "held_slot": 4
+  }
+ ]
+}
