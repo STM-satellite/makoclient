@@ -5,7 +5,7 @@ name: Grim vanilla control
 
 on:
   push:
-    branches: [test/189-grim-vanilla-control]
+    branches: [exp/189-grim-real]
     paths: ['tools/anticheat-control/push-run.env']
   workflow_dispatch:
     inputs:

@@ -44,6 +44,8 @@ loom {
 				// Joins a local Grim test server under grimName and plays a route file with real input.
 				vmArg "-Dmako.grim.route=${project.grimRoute}"
 				vmArg "-Dmako.grim.out=${project.grimOut}"
+				vmArg "--add-opens=java.base/java.nio=ALL-UNNAMED"
+				vmArg "--add-opens=java.base/java.lang=ALL-UNNAMED"
 				programArgs "--server", "127.0.0.1", "--port", "${project.grimPort}", "--username", "${project.grimName}", "--width", "480", "--height", "270"
 			} else if (project.hasProperty("replayPort")) {
 				// Joins a replay server and sends no input at all (an idle player).
