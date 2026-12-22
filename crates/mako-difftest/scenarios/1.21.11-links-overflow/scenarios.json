@@ -22,6 +22,14 @@
       "url": "https://example.com/long"
      },
      {
+      "label": "A server link label that is a little too long for the wide button, by a fair bit",
+      "url": "https://example.com/medium"
+     },
+     {
+      "label": "A server link label just barely over the width of the button",
+      "url": "https://example.com/slight"
+     },
+     {
       "known": 0,
       "url": "https://example.com/bug-report"
      }
@@ -41,57 +49,412 @@
    },
    {
     "tick": 180,
-    "do": "probe",
-    "name": "list0"
+    "do": "shot",
+    "name": "s180"
    },
    {
-    "tick": 181,
+    "tick": 185,
     "do": "shot",
-    "name": "list0"
+    "name": "s185"
+   },
+   {
+    "tick": 190,
+    "do": "shot",
+    "name": "s190"
+   },
+   {
+    "tick": 195,
+    "do": "shot",
+    "name": "s195"
    },
    {
     "tick": 200,
-    "do": "probe",
-    "name": "list1"
+    "do": "shot",
+    "name": "s200"
    },
    {
-    "tick": 201,
+    "tick": 205,
     "do": "shot",
-    "name": "list1"
+    "name": "s205"
+   },
+   {
+    "tick": 210,
+    "do": "shot",
+    "name": "s210"
+   },
+   {
+    "tick": 215,
+    "do": "shot",
+    "name": "s215"
+   },
+   {
+    "tick": 220,
+    "do": "shot",
+    "name": "s220"
+   },
+   {
+    "tick": 225,
+    "do": "shot",
+    "name": "s225"
    },
    {
     "tick": 230,
-    "do": "probe",
-    "name": "list2"
+    "do": "shot",
+    "name": "s230"
    },
    {
-    "tick": 231,
+    "tick": 235,
     "do": "shot",
-    "name": "list2"
+    "name": "s235"
+   },
+   {
+    "tick": 240,
+    "do": "shot",
+    "name": "s240"
+   },
+   {
+    "tick": 245,
+    "do": "shot",
+    "name": "s245"
+   },
+   {
+    "tick": 250,
+    "do": "shot",
+    "name": "s250"
+   },
+   {
+    "tick": 255,
+    "do": "shot",
+    "name": "s255"
+   },
+   {
+    "tick": 260,
+    "do": "shot",
+    "name": "s260"
+   },
+   {
+    "tick": 265,
+    "do": "shot",
+    "name": "s265"
    },
    {
     "tick": 270,
-    "do": "probe",
-    "name": "list3"
+    "do": "shot",
+    "name": "s270"
    },
    {
-    "tick": 271,
+    "tick": 275,
     "do": "shot",
-    "name": "list3"
+    "name": "s275"
+   },
+   {
+    "tick": 280,
+    "do": "shot",
+    "name": "s280"
+   },
+   {
+    "tick": 285,
+    "do": "shot",
+    "name": "s285"
+   },
+   {
+    "tick": 290,
+    "do": "shot",
+    "name": "s290"
+   },
+   {
+    "tick": 295,
+    "do": "shot",
+    "name": "s295"
+   },
+   {
+    "tick": 300,
+    "do": "shot",
+    "name": "s300"
+   },
+   {
+    "tick": 305,
+    "do": "shot",
+    "name": "s305"
+   },
+   {
+    "tick": 310,
+    "do": "shot",
+    "name": "s310"
+   },
+   {
+    "tick": 315,
+    "do": "shot",
+    "name": "s315"
    },
    {
     "tick": 320,
-    "do": "probe",
-    "name": "list4"
+    "do": "shot",
+    "name": "s320"
    },
    {
-    "tick": 321,
+    "tick": 325,
     "do": "shot",
-    "name": "list4"
+    "name": "s325"
+   },
+   {
+    "tick": 330,
+    "do": "shot",
+    "name": "s330"
+   },
+   {
+    "tick": 335,
+    "do": "shot",
+    "name": "s335"
+   },
+   {
+    "tick": 340,
+    "do": "shot",
+    "name": "s340"
+   },
+   {
+    "tick": 345,
+    "do": "shot",
+    "name": "s345"
+   },
+   {
+    "tick": 350,
+    "do": "shot",
+    "name": "s350"
+   },
+   {
+    "tick": 355,
+    "do": "shot",
+    "name": "s355"
+   },
+   {
+    "tick": 360,
+    "do": "shot",
+    "name": "s360"
+   },
+   {
+    "tick": 365,
+    "do": "shot",
+    "name": "s365"
+   },
+   {
+    "tick": 370,
+    "do": "shot",
+    "name": "s370"
+   },
+   {
+    "tick": 375,
+    "do": "shot",
+    "name": "s375"
+   },
+   {
+    "tick": 380,
+    "do": "shot",
+    "name": "s380"
+   },
+   {
+    "tick": 385,
+    "do": "shot",
+    "name": "s385"
+   },
+   {
+    "tick": 390,
+    "do": "shot",
+    "name": "s390"
+   },
+   {
+    "tick": 395,
+    "do": "shot",
+    "name": "s395"
+   },
+   {
+    "tick": 400,
+    "do": "shot",
+    "name": "s400"
+   },
+   {
+    "tick": 405,
+    "do": "shot",
+    "name": "s405"
+   },
+   {
+    "tick": 410,
+    "do": "shot",
+    "name": "s410"
+   },
+   {
+    "tick": 415,
+    "do": "shot",
+    "name": "s415"
+   },
+   {
+    "tick": 420,
+    "do": "shot",
+    "name": "s420"
+   },
+   {
+    "tick": 425,
+    "do": "shot",
+    "name": "s425"
+   },
+   {
+    "tick": 430,
+    "do": "shot",
+    "name": "s430"
+   },
+   {
+    "tick": 435,
+    "do": "shot",
+    "name": "s435"
+   },
+   {
+    "tick": 440,
+    "do": "shot",
+    "name": "s440"
+   },
+   {
+    "tick": 445,
+    "do": "shot",
+    "name": "s445"
+   },
+   {
+    "tick": 450,
+    "do": "shot",
+    "name": "s450"
+   },
+   {
+    "tick": 455,
+    "do": "shot",
+    "name": "s455"
+   },
+   {
+    "tick": 460,
+    "do": "shot",
+    "name": "s460"
+   },
+   {
+    "tick": 465,
+    "do": "shot",
+    "name": "s465"
+   },
+   {
+    "tick": 470,
+    "do": "shot",
+    "name": "s470"
+   },
+   {
+    "tick": 475,
+    "do": "shot",
+    "name": "s475"
+   },
+   {
+    "tick": 480,
+    "do": "shot",
+    "name": "s480"
+   },
+   {
+    "tick": 485,
+    "do": "shot",
+    "name": "s485"
+   },
+   {
+    "tick": 490,
+    "do": "shot",
+    "name": "s490"
+   },
+   {
+    "tick": 495,
+    "do": "shot",
+    "name": "s495"
+   },
+   {
+    "tick": 500,
+    "do": "shot",
+    "name": "s500"
+   },
+   {
+    "tick": 505,
+    "do": "shot",
+    "name": "s505"
+   },
+   {
+    "tick": 510,
+    "do": "shot",
+    "name": "s510"
+   },
+   {
+    "tick": 515,
+    "do": "shot",
+    "name": "s515"
+   },
+   {
+    "tick": 520,
+    "do": "shot",
+    "name": "s520"
+   },
+   {
+    "tick": 525,
+    "do": "shot",
+    "name": "s525"
+   },
+   {
+    "tick": 530,
+    "do": "shot",
+    "name": "s530"
+   },
+   {
+    "tick": 535,
+    "do": "shot",
+    "name": "s535"
+   },
+   {
+    "tick": 540,
+    "do": "shot",
+    "name": "s540"
+   },
+   {
+    "tick": 545,
+    "do": "shot",
+    "name": "s545"
+   },
+   {
+    "tick": 550,
+    "do": "shot",
+    "name": "s550"
+   },
+   {
+    "tick": 555,
+    "do": "shot",
+    "name": "s555"
+   },
+   {
+    "tick": 560,
+    "do": "shot",
+    "name": "s560"
+   },
+   {
+    "tick": 565,
+    "do": "shot",
+    "name": "s565"
+   },
+   {
+    "tick": 570,
+    "do": "shot",
+    "name": "s570"
+   },
+   {
+    "tick": 575,
+    "do": "shot",
+    "name": "s575"
+   },
+   {
+    "tick": 580,
+    "do": "shot",
+    "name": "s580"
    }
   ],
-  "end": 60000,
-  "end_ticks": 340
+  "end": 32000,
+  "end_ticks": 590
  },
  {
   "name": "confirm_tamil",
@@ -105,6 +468,14 @@
      {
       "label": "A very long server link label that cannot fit on the three hundred and ten pixel wide button of the list at all, end",
       "url": "https://example.com/long"
+     },
+     {
+      "label": "A server link label that is a little too long for the wide button, by a fair bit",
+      "url": "https://example.com/medium"
+     },
+     {
+      "label": "A server link label just barely over the width of the button",
+      "url": "https://example.com/slight"
      },
      {
       "known": 0,
@@ -127,7 +498,7 @@
    {
     "tick": 175,
     "do": "press",
-    "text": "Bug"
+    "text": "three hundred"
    },
    {
     "tick": 205,
@@ -194,7 +565,7 @@
     "code": "en_us"
    }
   ],
-  "end": 60000,
+  "end": 45000,
   "end_ticks": 800
  }
 ]

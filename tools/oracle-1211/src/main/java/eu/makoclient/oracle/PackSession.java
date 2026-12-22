@@ -208,7 +208,11 @@ final class PackSession {
 				case "hover" -> hoverText(mc, (String) step.get("text"));
 				case "scroll_field" -> setScrollField(mc.screen, ((Number) step.get("value")).doubleValue());
 				case "probe" -> probe(mc, (String) step.get("name"));
-				case "shot" -> takeShot(mc, (String) step.get("name"));
+				case "shot" -> {
+					// Scrolling labels move with the wall clock, so each frame notes its time.
+					log("shot " + step.get("name") + " at " + System.nanoTime() / 1_000_000L);
+					takeShot(mc, (String) step.get("name"));
+				}
 				case "close" -> mc.setScreen(null);
 				case "language" -> setLanguage(mc, (String) step.get("code"));
 				case "relayout" -> mc.resizeDisplay();
