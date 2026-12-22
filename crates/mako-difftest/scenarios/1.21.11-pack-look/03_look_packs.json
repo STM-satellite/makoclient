@@ -76,7 +76,7 @@
  ],
  "steps": [
   {
-   "ticks": 80,
+   "ticks": 90,
    "keys": "",
    "screenshot": "packs"
   }
@@ -91,9 +91,18 @@
  ],
  "events": [
   {
-   "tick": 40,
+   "tick": 30,
    "ui": {
-    "open": "packs"
+    "open": "options"
+   }
+  },
+  {
+   "tick": 45,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -80,
+    "y": 145
    }
   }
  ]
