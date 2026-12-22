@@ -3966,12 +3966,17 @@ impl Shots {
             ("tp", target) if target.contains("distance=") => {}
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
-                // The dragon's bar goes with the dragon.
-                if line.contains("ender_dragon") {
-                    out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
-                        uuid: 0x64_72_61_67_6f_6e,
-                        action: hud_cb::BossBarAction::Remove,
-                    })));
+                // A boss's bar goes with the boss.
+                for (boss, uuid) in [
+                    ("ender_dragon", 0x64_72_61_67_6f_6e),
+                    ("minecraft:wither]", 0x77_69_74_68_65_72),
+                ] {
+                    if line.contains(boss) {
+                        out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+                            uuid,
+                            action: hud_cb::BossBarAction::Remove,
+                        })));
+                    }
                 }
                 self.summoned.clear();
                 if !self.spawned.is_empty() {
