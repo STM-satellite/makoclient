@@ -625,7 +625,8 @@ public final class Oracle {
 				log("skin part " + part + " off");
 			}
 		}
-		if (!hiddenParts.isEmpty() || target.options.containsKey("chatVisibility")) {
+		if (!hiddenParts.isEmpty() || target.options.containsKey("chatVisibility")
+				|| target.options.containsKey("mainHand")) {
 			// The chat, hand, particle and listing options tell the server through Client Information only when
 			// the options screen is done: do what its Done button does.
 			try {

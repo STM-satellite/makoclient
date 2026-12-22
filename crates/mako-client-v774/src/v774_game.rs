@@ -4384,6 +4384,17 @@ impl Game {
         let raw_dt = (now - self.last_frame).as_secs_f32();
         let dt = raw_dt.min(0.1);
         self.last_frame = now;
+        // What a player sees moving by ticks runs one tick a frame on the harness tick clock.
+        #[cfg(feature = "dev")]
+        let tick_dt = if self.shots.is_some()
+            && entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            0.05
+        } else {
+            dt
+        };
+        #[cfg(not(feature = "dev"))]
+        let tick_dt = dt;
         if let Some(hook) = ACTIVITY_HOOK.get() {
             hook(if self.worlds.is_some() {
                 0
@@ -4424,7 +4435,7 @@ impl Game {
         self.day.advance(dt);
         self.weather.advance(dt);
         self.debug.frames.advance(dt);
-        self.hand.advance(dt);
+        self.hand.advance(tick_dt);
         let first_person = self.perspective.is_first();
         let third_person = !first_person && self.in_world_view();
         let zoom_hides_hand = v774_hud_mods::zoom_hides_hand(&self.mod_hud.mods);
@@ -5442,8 +5453,8 @@ impl Game {
             self.hud.set_held(held, || {
                 v774_item_name::display_name(held, lookups, items, lang)
             });
-            self.hud.advance(dt, &input);
-            self.titles.advance(dt);
+            self.hud.advance(tick_dt, &input);
+            self.titles.advance(tick_dt);
             self.death.advance(dt);
             let (width, height) = gfx.renderer.size();
             let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
