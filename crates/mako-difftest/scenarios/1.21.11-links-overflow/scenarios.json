@@ -1,0 +1,200 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "long_label",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 300,
+    "kind": "links",
+    "links": [
+     {
+      "label": "A very long server link label that cannot fit on the three hundred and ten pixel wide button of the list at all, end",
+      "url": "https://example.com/long"
+     },
+     {
+      "known": 0,
+      "url": "https://example.com/bug-report"
+     }
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Server Links"
+   },
+   {
+    "tick": 180,
+    "do": "probe",
+    "name": "list0"
+   },
+   {
+    "tick": 181,
+    "do": "shot",
+    "name": "list0"
+   },
+   {
+    "tick": 200,
+    "do": "probe",
+    "name": "list1"
+   },
+   {
+    "tick": 201,
+    "do": "shot",
+    "name": "list1"
+   },
+   {
+    "tick": 230,
+    "do": "probe",
+    "name": "list2"
+   },
+   {
+    "tick": 231,
+    "do": "shot",
+    "name": "list2"
+   },
+   {
+    "tick": 270,
+    "do": "probe",
+    "name": "list3"
+   },
+   {
+    "tick": 271,
+    "do": "shot",
+    "name": "list3"
+   },
+   {
+    "tick": 320,
+    "do": "probe",
+    "name": "list4"
+   },
+   {
+    "tick": 321,
+    "do": "shot",
+    "name": "list4"
+   }
+  ],
+  "end": 60000,
+  "end_ticks": 340
+ },
+ {
+  "name": "confirm_tamil",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 300,
+    "kind": "links",
+    "links": [
+     {
+      "label": "A very long server link label that cannot fit on the three hundred and ten pixel wide button of the list at all, end",
+      "url": "https://example.com/long"
+     },
+     {
+      "known": 0,
+      "url": "https://example.com/bug-report"
+     }
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Server Links"
+   },
+   {
+    "tick": 175,
+    "do": "press",
+    "text": "Bug"
+   },
+   {
+    "tick": 205,
+    "do": "language",
+    "code": "ta_in"
+   },
+   {
+    "tick": 605,
+    "do": "relayout"
+   },
+   {
+    "tick": 640,
+    "do": "probe",
+    "name": "confirm0"
+   },
+   {
+    "tick": 641,
+    "do": "shot",
+    "name": "confirm0"
+   },
+   {
+    "tick": 660,
+    "do": "probe",
+    "name": "confirm1"
+   },
+   {
+    "tick": 661,
+    "do": "shot",
+    "name": "confirm1"
+   },
+   {
+    "tick": 690,
+    "do": "probe",
+    "name": "confirm2"
+   },
+   {
+    "tick": 691,
+    "do": "shot",
+    "name": "confirm2"
+   },
+   {
+    "tick": 730,
+    "do": "probe",
+    "name": "confirm3"
+   },
+   {
+    "tick": 731,
+    "do": "shot",
+    "name": "confirm3"
+   },
+   {
+    "tick": 780,
+    "do": "probe",
+    "name": "confirm4"
+   },
+   {
+    "tick": 781,
+    "do": "shot",
+    "name": "confirm4"
+   },
+   {
+    "tick": 790,
+    "do": "language",
+    "code": "en_us"
+   }
+  ],
+  "end": 60000,
+  "end_ticks": 800
+ }
+]
