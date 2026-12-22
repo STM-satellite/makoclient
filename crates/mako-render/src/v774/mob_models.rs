@@ -1609,7 +1609,6 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     joint.angles.x += 0.4;
                 }
                 "right_leg" | "left_leg" => {
-                    joint.pivot.y = part.pivot[1] + 0.2;
                     joint.pivot.z = part.pivot[2] + 4.0;
                 }
                 "right_wing" | "left_wing" if matches!(part.anim, PartAnim::Accessory { .. }) => {
