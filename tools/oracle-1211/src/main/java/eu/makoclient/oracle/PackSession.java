@@ -9,6 +9,7 @@ import java.io.Writer;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -112,6 +113,10 @@ final class PackSession {
 						return;
 					}
 					log("scenario " + scenarios.get(index).get("name"));
+					look(mc, scenarios.get(index));
+					if (scenarios.get(index).get("packs") instanceof String packs) {
+						installPacks(mc, packs);
+					}
 					ServerData data = new ServerData("pack", ADDRESS, ServerData.Type.OTHER);
 					ConnectScreen.startConnecting(screen, mc, ServerAddress.parseString(ADDRESS), data, false, null);
 					boolean play = "play".equals(scenarios.get(index).get("stage"));
@@ -206,6 +211,10 @@ final class PackSession {
 			String action = (String) step.get("do");
 			log("step " + step);
 			switch (action) {
+				case "click" -> click(mc.screen, number(step, "x"), number(step, "y"));
+				case "move" -> Oracle.moveCursor(mc, number(step, "x"), number(step, "y"));
+				case "scroll" -> mc.screen.mouseScrolled(number(step, "x"), number(step, "y"), 0.0, number(step, "by"));
+				case "drop" -> drop(mc, (List<String>) step.get("files"));
 				case "open" -> openScreen(mc, (String) step.get("screen"));
 				case "press" -> pressText(mc.screen, (String) step.get("text"));
 				case "type" -> typeText(mc.screen, (String) step.get("text"));
@@ -231,6 +240,58 @@ final class PackSession {
 			phase = Phase.END;
 			ticks = END_TICKS - 40;
 		}
+	}
+
+	private static double number(Map<String, Object> step, String key) {
+		return ((Number) step.get(key)).doubleValue();
+	}
+
+	private static void click(Screen screen, double x, double y) {
+		net.minecraft.client.input.MouseButtonEvent event = new net.minecraft.client.input.MouseButtonEvent(x, y,
+				new net.minecraft.client.input.MouseButtonInfo(0, 0));
+		screen.mouseClicked(event, false);
+		screen.mouseReleased(event);
+	}
+
+	/** A folder named by a scenario, relative to the folder above the scenario file's own. */
+	private static Path fixtures(String name) {
+		return new File(SCENARIOS).toPath().toAbsolutePath().getParent().getParent().resolve(name);
+	}
+
+	/** Drops files of the scenario's "drop_from" folder on the open screen, as the window does. */
+	private static void drop(Minecraft mc, List<String> files) {
+		List<Path> paths = new ArrayList<>();
+		for (String file : files) {
+			paths.add(fixtures((String) scenarios.get(index).get("drop_from")).resolve(file));
+		}
+		mc.screen.onFilesDrop(paths);
+	}
+
+	/** Fills the resourcepacks folder with the zips of the scenario's "packs" folder, nothing else. */
+	private static void installPacks(Minecraft mc, String from) throws IOException {
+		Path folder = mc.getResourcePackDirectory();
+		Files.createDirectories(folder);
+		File[] old = folder.toFile().listFiles();
+		for (File file : old == null ? new File[0] : old) {
+			if (file.isFile()) {
+				Files.delete(file.toPath());
+			}
+		}
+		File[] packs = fixtures(from).toFile().listFiles();
+		for (File pack : packs == null ? new File[0] : packs) {
+			Files.copy(pack.toPath(), folder.resolve(pack.getName()));
+		}
+	}
+
+	/** The window size and the Monochrome Logo setting a screenshot scenario asks for. */
+	@SuppressWarnings("unchecked")
+	private static void look(Minecraft mc, Map<String, Object> scenario) {
+		if (!Boolean.getBoolean("mako.oracle.shots")) {
+			return;
+		}
+		List<Number> window = (List<Number>) scenario.getOrDefault("window", List.of(854, 480));
+		mc.getWindow().setWindowed(window.get(0).intValue(), window.get(1).intValue());
+		mc.options.darkMojangStudiosBackground().set(Boolean.TRUE.equals(scenario.get("monochrome")));
 	}
 
 	/** Records every change of the open screen and of whether the chunk at 0,0 is in, with the world's tick count. */
