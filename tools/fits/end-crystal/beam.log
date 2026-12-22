@@ -1,0 +1,21 @@
+shape err 0.492 r0 0.711 r1 0.137 dy0 0.018 dy1 2.529
+sides 3 iou 0.248 phi 0.524 reps 1 L 60.0 flip 1 off 6 phase 35
+sides 3 iou 0.268 phi 0.000 reps 1 L 31.0 flip -1 off 8 phase 146
+sides 3 iou 0.283 phi 1.571 reps 1 L 31.0 flip -1 off 12 phase 146
+sides 4 iou 0.306 phi 0.000 reps 1 L 32.0 flip -1 off 8 phase 144
+sides 4 iou 0.341 phi 0.785 reps 1 L 32.0 flip -1 off 10 phase 144
+sides 5 iou 0.369 phi 0.000 reps 1 L 32.0 flip -1 off 8 phase 144
+sides 6 iou 0.272 phi 0.000 reps 2 L 48.0 flip -1 off 13 phase 216
+sides 6 iou 0.441 phi 0.000 reps 1 L 32.0 flip -1 off 8 phase 144
+sides 7 iou 0.270 phi 0.000 reps 2 L 46.0 flip -1 off 13 phase 218
+sides 7 iou 0.340 phi 0.224 reps 1 L 32.0 flip -1 off 8 phase 144
+sides 7 iou 0.470 phi 0.000 reps 1 L 32.0 flip -1 off 8 phase 144
+sides 8 iou 0.493 phi 0.000 reps 1 L 32.0 flip -1 off 8 phase 144
+sides 9 iou 0.483 phi 0.000 reps 1 L 32.0 flip -1 off 8 phase 144
+sides 10 iou 0.479 phi 0.000 reps 1 L 32.0 flip -1 off 8 phase 144
+sides 12 iou 0.503 phi 0.000 reps 1 L 32.0 flip -1 off 8 phase 144
+sides 16 iou 0.493 phi 0.000 reps 1 L 32.0 flip -1 off 8 phase 144
+BEST 12 ['0.503', '12.000', '0.000', '1.000', '32.000', '-1.000', '8.000', '144.000']
+BEST 16 ['0.493', '16.000', '0.000', '1.000', '32.000', '-1.000', '8.000', '144.000']
+BEST 8 ['0.493', '8.000', '0.000', '1.000', '32.000', '-1.000', '8.000', '144.000']
+BEST 9 ['0.483', '9.000', '0.000', '1.000', '32.000', '-1.000', '8.000', '144.000']
