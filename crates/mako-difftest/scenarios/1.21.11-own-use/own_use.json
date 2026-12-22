@@ -1,0 +1,291 @@
+{
+ "name": "own_use",
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "item replace entity @p hotbar.0 with minecraft:bow",
+    "item replace entity @p hotbar.1 with minecraft:shield",
+    "item replace entity @p hotbar.2 with minecraft:golden_apple",
+    "item replace entity @p hotbar.3 with minecraft:trident",
+    "item replace entity @p hotbar.4 with minecraft:spyglass",
+    "item replace entity @p hotbar.5 with minecraft:crossbow",
+    "item replace entity @p hotbar.6 with minecraft:goat_horn",
+    "item replace entity @p hotbar.7 with minecraft:brush",
+    "item replace entity @p inventory.0 with minecraft:arrow 64"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "f5": 1
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "slot": 0,
+   "pitch": 0.0,
+   "yaw": 0.0
+  },
+  {
+   "ticks": 30,
+   "keys": "U"
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "pitch": -30.0
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "pitch": 30.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "slot": 1,
+   "pitch": 0.0,
+   "yaw": 0.0
+  },
+  {
+   "ticks": 30,
+   "keys": "U"
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "pitch": -30.0
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "pitch": 30.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "slot": 2,
+   "pitch": 0.0,
+   "yaw": 0.0
+  },
+  {
+   "ticks": 30,
+   "keys": "U"
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "pitch": -30.0
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "pitch": 30.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "slot": 3,
+   "pitch": 0.0,
+   "yaw": 0.0
+  },
+  {
+   "ticks": 30,
+   "keys": "U"
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "pitch": -30.0
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "pitch": 30.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "slot": 4,
+   "pitch": 0.0,
+   "yaw": 0.0
+  },
+  {
+   "ticks": 30,
+   "keys": "U"
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "pitch": -30.0
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "pitch": 30.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "slot": 5,
+   "pitch": 0.0,
+   "yaw": 0.0
+  },
+  {
+   "ticks": 30,
+   "keys": "U"
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "pitch": -30.0
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "pitch": 30.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "slot": 6,
+   "pitch": 0.0,
+   "yaw": 0.0
+  },
+  {
+   "ticks": 30,
+   "keys": "U"
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "pitch": -30.0
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "pitch": 30.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "slot": 7,
+   "pitch": 0.0,
+   "yaw": 0.0
+  },
+  {
+   "ticks": 30,
+   "keys": "U"
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "pitch": -30.0
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "pitch": 30.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "slot": 5
+  },
+  {
+   "ticks": 30,
+   "keys": "U"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "slot": 0
+  },
+  {
+   "ticks": 20,
+   "keys": "N"
+  },
+  {
+   "ticks": 30,
+   "keys": "NU"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}
