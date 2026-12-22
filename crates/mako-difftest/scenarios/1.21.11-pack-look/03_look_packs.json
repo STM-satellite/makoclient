@@ -1,0 +1,100 @@
+{
+ "name": "look_packs",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    3
+   ],
+   "to": [
+    -1,
+    5,
+    4
+   ],
+   "state": "minecraft:dirt"
+  },
+  {
+   "from": [
+    1,
+    4,
+    3
+   ],
+   "to": [
+    2,
+    5,
+    4
+   ],
+   "state": "minecraft:oak_planks"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    6
+   ],
+   "to": [
+    1,
+    4,
+    6
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "selected": 0,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:apple",
+   "count": 5
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:stick",
+   "count": 16
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "packs"
+  }
+ ],
+ "harness_packs": [
+  "mako-filler-1.zip",
+  "mako-filler-2.zip",
+  "mako-filler-3.zip",
+  "mako-filler-4.zip",
+  "mako-filler-5.zip",
+  "mako-look-pack.zip"
+ ],
+ "events": [
+  {
+   "tick": 40,
+   "ui": {
+    "open": "packs"
+   }
+  }
+ ]
+}

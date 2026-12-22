@@ -16,6 +16,10 @@ on:
       state_run:
         description: Oracle run id whose screenshots hold a state.json (gives the player name)
         required: true
+      packs:
+        description: Optional zips (separated by spaces) under crates/mako-difftest/fixtures, copied into the resourcepacks folder; a scenario enables them with harness_packs
+        required: false
+        default: ''
       env:
         description: Optional MAKO_* variables for the client, for example "MAKO_BOW_POSE=0,0,0,0,0,0", separated by spaces
         required: false
@@ -54,6 +58,19 @@ jobs:
             mkdir -p "$assets/objects/${hash:0:2}"
             curl -fsSL "https://resources.download.minecraft.net/${hash:0:2}/$hash" -o "$assets/objects/${hash:0:2}/$hash"
             echo "$hash  $assets/objects/${hash:0:2}/$hash" | sha1sum -c -
+          done
+      - name: Test resource packs
+        env:
+          PACKS: ${{ inputs.packs }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.minecraft/resourcepacks"
+          for pack in $PACKS; do
+            case "$pack" in
+              *..*) echo "no .. in the path"; exit 1 ;;
+              crates/mako-difftest/fixtures/*.zip) cp "$pack" "$HOME/.minecraft/resourcepacks/" ;;
+              *) echo "packs must be zips under crates/mako-difftest/fixtures"; exit 1 ;;
+            esac
           done
       - uses: actions/setup-java@v5
         with:

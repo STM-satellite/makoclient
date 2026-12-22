@@ -9,6 +9,7 @@ SHA-1 never changes).
 
     python3 -I tools/make-test-pack.py
 """
+import json
 import struct
 import zlib
 import zipfile
@@ -78,18 +79,66 @@ FILES = {
 }
 
 
+def glyph(x, y):
+    """One 8x8 cell per character: a box whose width and dots follow the character code."""
+    code, u, v = (y // 8) * 16 + x // 8, x % 8, y % 8
+    width = 3 + code % 4
+    if u >= width or v == 7:
+        return (0, 0, 0, 0)
+    edge = v == 0 or u == 0 or u == width - 1
+    dot = v >= 2 and v <= 5 and (code >> (v - 2)) & 1 and u == 1 + (v % 2)
+    return (255, 255, 255, 255) if edge or dot else (0, 0, 0, 0)
+
+
+def cube_column(x0, z0, x1, z1):
+    faces = {side: {"texture": "#a"} for side in ("up", "down", "north", "south", "east", "west")}
+    model = {
+        "parent": "minecraft:block/block",
+        "textures": {"a": "minecraft:block/dirt", "particle": "minecraft:block/dirt"},
+        "elements": [{"from": [x0, 0, z0], "to": [x1, 16, z1], "faces": faces}],
+    }
+    return json.dumps(model).encode()
+
+
+# The second pack: what a screenshot can show of a pack's language, font and item models.
+LOOK = {
+    "pack.mcmeta": b'{"pack":{"min_format":75,"max_format":75,"description":"Mako look pack"}}\n',
+    "pack.png": png(64, 64, checker((255, 255, 0), (0, 0, 255), 16)),
+    "assets/minecraft/textures/font/ascii.png": png(128, 128, glyph),
+    "assets/minecraft/textures/block/dirt.png": FILES["assets/minecraft/textures/block/dirt.png"],
+    "assets/minecraft/textures/block/oak_planks.png": FILES["assets/minecraft/textures/block/oak_planks.png"],
+    "assets/minecraft/models/item/apple.json": (
+        b'{"parent":"minecraft:block/cube_all","textures":{"all":"minecraft:block/oak_planks"}}\n'
+    ),
+    "assets/minecraft/models/item/stick.json": cube_column(5, 5, 11, 11),
+    "assets/minecraft/lang/en_us.json": (
+        b'{"menu.returnToGame":"Mako Pack Back","item.minecraft.apple":"Mako Look Apple"}\n'
+    ),
+}
+# Packs with nothing in them, so the pack screen has more entries than fit.
+FILLERS = 5
+
+
+def write_zip(path, files):
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name in sorted(files):
+            info = zipfile.ZipInfo(name, (2026, 12, 18, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            zf.writestr(info, files[name])
+
+
 def main():
+    write_zip(OUT / "mako-look-pack.zip", LOOK)
+    for index in range(1, FILLERS + 1):
+        meta = '{"pack":{"min_format":75,"max_format":75,"description":"Filler %d"}}\n' % index
+        write_zip(OUT / f"mako-filler-{index}.zip", {"pack.mcmeta": meta.encode()})
     folder = OUT / NAME
     for name, data in FILES.items():
         path = folder / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-    with zipfile.ZipFile(OUT / f"{NAME}.zip", "w", zipfile.ZIP_DEFLATED) as zf:
-        for name in sorted(FILES):
-            info = zipfile.ZipInfo(name, (2026, 12, 18, 0, 0, 0))
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
-            zf.writestr(info, FILES[name])
+    write_zip(OUT / f"{NAME}.zip", FILES)
 
 
 if __name__ == "__main__":
