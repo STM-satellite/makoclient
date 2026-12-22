@@ -241,7 +241,8 @@ pub enum PackAction {
 pub struct PackScreen {
     available: Vec<Entry>,
     selected: Vec<Entry>,
-    scroll: [usize; 2],
+    /// GUI pixels each list is scrolled by.
+    scroll: [f32; 2],
     started_with: Vec<String>,
     /// What the search box holds: only packs whose name or description contains it are listed.
     query: String,
@@ -258,6 +259,11 @@ pub struct PackScreen {
 const ROW: f32 = 36.0;
 const COLUMN_W: f32 = 198.0;
 const LIST_TOP: f32 = 65.0;
+/// The list's clip starts here; its header and entries scroll together under it.
+const AREA_TOP: f32 = 49.0;
+/// Room the header takes above the first entry, counted from the clip's top (from the real
+/// scroll bar: seven entries in the 158 px list make a 92 px thumb).
+const HEADER_H: f32 = 17.0;
 const LIST_BOTTOM: f32 = 207.0;
 const TEXT_X: f32 = 36.0;
 const DESC_GREY: u32 = 0xaaaaaa;
@@ -393,7 +399,7 @@ impl PackScreen {
         Self {
             available,
             selected,
-            scroll: [0, 0],
+            scroll: [0.0, 0.0],
             started_with,
             query: String::new(),
             default_icon: read("pack.png"),
@@ -448,7 +454,7 @@ impl PackScreen {
         } else {
             return;
         }
-        self.scroll = [0, 0];
+        self.scroll = [0.0, 0.0];
     }
 
     fn matches(&self, name: &str, description: &str) -> bool {
@@ -467,9 +473,10 @@ impl PackScreen {
         }
     }
 
-    /// Whole entries that fit between the list's top and bottom.
-    fn visible(_size: (f32, f32)) -> usize {
-        ((LIST_BOTTOM - LIST_TOP) / ROW).floor() as usize
+    /// How far a list scrolls: zero while it fits.
+    fn most(&self, column: usize) -> f32 {
+        let content = HEADER_H + self.display_len(column) as f32 * ROW;
+        (content - (LIST_BOTTOM - AREA_TOP)).max(0.0)
     }
 
     /// The right list's rows and header sit 2 px into its panel.
@@ -477,10 +484,10 @@ impl PackScreen {
         Self::column_x(size, column) + 2.0 * column as f32
     }
 
-    fn row_rect(size: (f32, f32), column: usize, row: usize) -> Rect {
+    fn row_rect(&self, size: (f32, f32), column: usize, row: usize) -> Rect {
         Rect::new(
             Self::row_x(size, column),
-            LIST_TOP + row as f32 * ROW,
+            LIST_TOP + row as f32 * ROW - self.scroll[column].floor(),
             COLUMN_W,
             ROW,
         )
@@ -546,9 +553,8 @@ impl PackScreen {
 
     pub fn scroll(&mut self, cursor: (f32, f32), size: (f32, f32), notches: i32) {
         let column = usize::from(cursor.0 >= (size.0 / 2.0).floor());
-        let most = self.display_len(column).saturating_sub(Self::visible(size));
-        let now = self.scroll[column] as i32 - notches;
-        self.scroll[column] = now.clamp(0, most as i32) as usize;
+        let now = self.scroll[column] - notches as f32 * ROW / 2.0;
+        self.scroll[column] = now.clamp(0.0, self.most(column));
     }
 
     pub fn press(&mut self, cursor: (f32, f32), size: (f32, f32)) -> PackAction {
@@ -559,15 +565,16 @@ impl PackScreen {
         if folder.contains(cursor) {
             return PackAction::OpenFolder;
         }
-        let visible = Self::visible(size);
+        if !(AREA_TOP..LIST_BOTTOM).contains(&cursor.1) {
+            return PackAction::None;
+        }
         for column in 0..2 {
-            let len = self.display_len(column);
-            for row in 0..visible.min(len.saturating_sub(self.scroll[column])) {
-                let rect = Self::row_rect(size, column, row);
+            for row in 0..self.display_len(column) {
+                let rect = self.row_rect(size, column, row);
                 if !rect.contains(cursor) {
                     continue;
                 }
-                let Some(index) = self.shown(column, self.scroll[column] + row).index else {
+                let Some(index) = self.shown(column, row).index else {
                     return PackAction::None;
                 };
                 if column == 0 {
@@ -585,8 +592,7 @@ impl PackScreen {
                     }
                 }
                 for column in 0..2 {
-                    let most = self.display_len(column).saturating_sub(visible);
-                    self.scroll[column] = self.scroll[column].min(most);
+                    self.scroll[column] = self.scroll[column].min(self.most(column));
                 }
                 return PackAction::None;
             }
@@ -608,6 +614,8 @@ impl PackScreen {
     pub fn draw(&self, ui: &mut Ui, cursor: (f32, f32)) {
         let (w, h) = ui.size();
         let size = (w, h);
+        // The HUD goes under the blur with the world, as under every menu.
+        crate::v774_pause::Pause::draw_shade(ui);
         crate::v774_options::draw_text_at(ui, 4.0, "Select Resource Packs", WHITE);
         crate::v774_options::draw_text_at(
             ui,
@@ -627,7 +635,6 @@ impl PackScreen {
             Weight::Regular,
             rgb(0xe0e0e0),
         );
-        let visible = Self::visible(size);
         for (column, title) in ["Available", "Selected"].into_iter().enumerate() {
             let x = Self::column_x(size, column);
             let panel_w = COLUMN_W + column as f32;
@@ -647,17 +654,34 @@ impl PackScreen {
             ] {
                 ui.rect(x, y, panel_w, 1.0, rgba(color, alpha), 0.0);
             }
+            let up = self.scroll[column].floor();
+            ui.set_clip(Some((x, AREA_TOP, COLUMN_W, LIST_BOTTOM - AREA_TOP)));
             let width = ui.text_width(title, SIZE, Weight::SemiBold);
             let at = (Self::row_x(size, column) + COLUMN_W / 2.0 - 1.0 - width / 2.0).floor() + 1.0;
-            ui.rect(at, 62.0, width + 1.0, 1.0, rgb(0x3f3f3f), 0.0);
-            ui.text(at + 1.0, 54.0, title, SIZE, Weight::SemiBold, rgb(0x3f3f3f));
-            ui.text(at, 53.0, title, SIZE, Weight::SemiBold, rgb(WHITE));
-            ui.rect(at - 1.0, 61.0, width + 1.0, 1.0, rgba(0xffffff, 1.0), 0.0);
-            ui.set_clip(Some((x, 49.0, COLUMN_W, LIST_BOTTOM - 49.0)));
-            let len = self.display_len(column);
-            for row in 0..(visible + 1).min(len.saturating_sub(self.scroll[column])) {
-                let item = self.shown(column, self.scroll[column] + row);
-                let rect = Self::row_rect(size, column, row);
+            ui.rect(at, 62.0 - up, width + 1.0, 1.0, rgb(0x3f3f3f), 0.0);
+            ui.text(
+                at + 1.0,
+                54.0 - up,
+                title,
+                SIZE,
+                Weight::SemiBold,
+                rgb(0x3f3f3f),
+            );
+            ui.text(at, 53.0 - up, title, SIZE, Weight::SemiBold, rgb(WHITE));
+            ui.rect(
+                at - 1.0,
+                61.0 - up,
+                width + 1.0,
+                1.0,
+                rgba(0xffffff, 1.0),
+                0.0,
+            );
+            for row in 0..self.display_len(column) {
+                let item = self.shown(column, row);
+                let rect = self.row_rect(size, column, row);
+                if rect.y + rect.h < AREA_TOP || rect.y > LIST_BOTTOM {
+                    continue;
+                }
                 let hover = item.index.is_some() && rect.contains(cursor);
                 if hover {
                     ui.rect(
@@ -716,6 +740,18 @@ impl PackScreen {
                 }
             }
             ui.set_clip(None);
+            let most = self.most(column);
+            if most > 0.0 {
+                let track = LIST_BOTTOM - AREA_TOP;
+                let thumb = (track * track / (track + most))
+                    .floor()
+                    .clamp(32.0, track - 8.0);
+                let thumb_y = AREA_TOP + ((track - thumb) * self.scroll[column] / most).floor();
+                let bar_x = x + panel_w - 5.0;
+                ui.rect(bar_x, AREA_TOP, 6.0, track, rgba(0x000000, 1.0), 0.0);
+                ui.rect(bar_x, thumb_y, 6.0, thumb, rgba(0x808080, 1.0), 0.0);
+                ui.rect(bar_x, thumb_y, 5.0, thumb - 1.0, rgba(0xc0c0c0, 1.0), 0.0);
+            }
         }
         for (rect, label) in Self::footer(size)
             .into_iter()
@@ -754,7 +790,7 @@ mod tests {
                 .chain(available.iter().map(entry))
                 .collect(),
             selected: selected.iter().map(entry).collect(),
-            scroll: [0, 0],
+            scroll: [0.0, 0.0],
             started_with: selected.iter().map(|name| (*name).to_string()).collect(),
             query: String::new(),
             default_icon: None,
@@ -769,20 +805,20 @@ mod tests {
     fn clicking_moves_a_pack_between_the_columns_and_orders_them() {
         let mut screen = screen(&["a.zip", "b"], &[]);
         assert!(!screen.changed());
-        let left = PackScreen::row_rect(SIZE, 0, 2);
+        let left = screen.row_rect(SIZE, 0, 2);
         screen.press((left.x + 5.0, left.y + 5.0), SIZE);
         assert_eq!(screen.entries(), ["a.zip"]);
-        let left = PackScreen::row_rect(SIZE, 0, 2);
+        let left = screen.row_rect(SIZE, 0, 2);
         screen.press((left.x + 5.0, left.y + 5.0), SIZE);
         assert_eq!(screen.entries(), ["a.zip", "b"]);
         assert!(screen.changed());
         // The arrow of the first selected row moves it down.
-        let row = PackScreen::row_rect(SIZE, 1, 0);
+        let row = screen.row_rect(SIZE, 1, 0);
         let [_, down] = PackScreen::arrow_rects(row);
         screen.press((down.x + 1.0, down.y + 1.0), SIZE);
         assert_eq!(screen.entries(), ["b", "a.zip"]);
         // Clicking the row itself takes the pack out again.
-        let row = PackScreen::row_rect(SIZE, 1, 0);
+        let row = screen.row_rect(SIZE, 1, 0);
         screen.press((row.x + 5.0, row.y + 20.0), SIZE);
         assert_eq!(screen.entries(), ["a.zip"]);
     }
@@ -798,13 +834,13 @@ mod tests {
         assert_eq!(screen.display_len(1), 1, "the Default pack");
         assert_eq!(screen.shown(0, 1).name, "Programmer Art");
         assert_eq!(screen.shown(1, 0).name, "Default");
-        let row = PackScreen::row_rect(SIZE, 0, 1);
+        let row = screen.row_rect(SIZE, 0, 1);
         screen.press((row.x + 5.0, row.y + 5.0), SIZE);
         assert_eq!(screen.entries(), ["programmer_art"]);
         assert!(screen.changed());
         // The Default row is below the enabled packs and does not move.
         assert_eq!(screen.shown(1, 1).name, "Default");
-        let row = PackScreen::row_rect(SIZE, 1, 1);
+        let row = screen.row_rect(SIZE, 1, 1);
         screen.press((row.x + 5.0, row.y + 5.0), SIZE);
         assert_eq!(screen.entries(), ["programmer_art"]);
     }
@@ -825,6 +861,23 @@ mod tests {
         assert_eq!(screen.display_len(0), 4);
         screen.key(KeyCode::KeyA, Some("def"));
         assert_eq!(screen.display_len(1), 1, "Default matches by name");
+    }
+
+    #[test]
+    fn a_long_list_scrolls_by_half_an_entry_and_keeps_clicks_inside_it() {
+        let names = ["a", "b", "c", "d", "e", "f"];
+        let mut screen = screen(&[], &names);
+        // Header 17 plus seven entries of 36 in a 158 px list.
+        assert_eq!(screen.most(1), 111.0);
+        assert_eq!(screen.most(0), 0.0);
+        screen.scroll((300.0, 100.0), SIZE, -1);
+        assert_eq!(screen.row_rect(SIZE, 1, 0).y, LIST_TOP - 18.0);
+        screen.scroll((300.0, 100.0), SIZE, -20);
+        assert_eq!(screen.row_rect(SIZE, 1, 0).y, LIST_TOP - 111.0);
+        // The first entry is above the list now and cannot be clicked.
+        let row = screen.row_rect(SIZE, 1, 0);
+        screen.press((row.x + 5.0, row.y + 5.0), SIZE);
+        assert_eq!(screen.entries().len(), 6);
     }
 
     #[test]

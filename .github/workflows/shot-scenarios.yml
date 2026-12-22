@@ -73,7 +73,8 @@ jobs:
               crates/mako-difftest/fixtures/*.zip) cp "$pack" "$HOME/.minecraft/resourcepacks/" ;;
               *) echo "packs must be zips under crates/mako-difftest/fixtures"; exit 1 ;;
             esac
-            enabled="$enabled${enabled:+,}\"$(basename "$pack")\""
+            # Our options.txt lists the top pack first.
+            enabled="\"$(basename "$pack")\"${enabled:+,}$enabled"
           done
           printf 'resourcePacks:[%s]\n' "$enabled" > "$RUNNER_TEMP/config/options.txt"
           echo "MAKO_CONFIG_DIR=$RUNNER_TEMP/config" >> "$GITHUB_ENV"
