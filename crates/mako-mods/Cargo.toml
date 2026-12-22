@@ -9,9 +9,12 @@ publish.workspace = true
 [dependencies]
 base64.workspace = true
 flate2.workspace = true
+mako-shaderpack.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"
 thiserror.workspace = true
+toml.workspace = true
 zip.workspace = true
 
 [features]

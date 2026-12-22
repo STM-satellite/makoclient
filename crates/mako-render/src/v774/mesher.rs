@@ -816,6 +816,7 @@ impl MesherV774 {
             face_counts,
             connectivity,
             tints,
+            blocks: Vec::new(),
         }
     }
 }

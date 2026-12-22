@@ -150,6 +150,8 @@ pub struct ModConfig {
     /// A `.makotheme` from the game's themes folder applied in the game, whose pictures and colours the title
     /// screen and menus show (before the launcher's theme). A plain file name.
     theme_file: Option<String>,
+    /// The picked shader pack: a plain folder or `.zip` name in the shader packs folder.
+    shader_pack: Option<String>,
     pub panel_opacity: f32,
     pub gui_height: GuiHeight,
     /// The in-game HUD colours of the theme on screen. Never saved: the game sets it from the theme file when
@@ -314,6 +316,7 @@ impl Default for ModConfig {
             accent: DEFAULT_ACCENT,
             launcher_theme: true,
             theme_file: None,
+            shader_pack: None,
             panel_opacity: 0.0,
             gui_height: GuiHeight::default(),
             hud_theme: crate::HudColors::default(),
@@ -488,6 +491,17 @@ impl ModConfig {
             .map(str::to_owned);
     }
 
+    pub fn shader_pack(&self) -> Option<&str> {
+        self.shader_pack.as_deref()
+    }
+
+    /// Keeps a plain folder or file name; anything that could be a path clears it.
+    pub fn set_shader_pack(&mut self, name: Option<&str>) {
+        self.shader_pack = name
+            .filter(|name| crate::shader_pack::valid_pack_name(name))
+            .map(str::to_owned);
+    }
+
     pub fn from_json(text: &str) -> Result<Self, ConfigError> {
         let root: Value = serde_json::from_str(text)?;
         let root = root.as_object().ok_or(ConfigError::NotObject)?;
@@ -511,6 +525,7 @@ impl ModConfig {
             config.launcher_theme = on;
         }
         config.set_theme_file(root.get("theme_file").and_then(Value::as_str));
+        config.set_shader_pack(root.get("shader_pack").and_then(Value::as_str));
         if let Some(accent) = root
             .get("accent")
             .and_then(Value::as_str)
@@ -639,6 +654,9 @@ impl ModConfig {
         root.insert("launcher_theme".into(), Value::from(self.launcher_theme));
         if let Some(file) = &self.theme_file {
             root.insert("theme_file".into(), Value::from(file.as_str()));
+        }
+        if let Some(pack) = &self.shader_pack {
+            root.insert("shader_pack".into(), Value::from(pack.as_str()));
         }
         root.insert(
             "accent".into(),
@@ -837,6 +855,9 @@ impl ModConfig {
         }
         if id == NICK_HIDER {
             self.nick_text = DEFAULT_NICK.to_string();
+        }
+        if id == crate::SHADERS {
+            self.shader_pack = None;
         }
         if let Some(i) = Self::index(id) {
             let State {
@@ -1201,6 +1222,28 @@ mod tests {
             config.set_theme_file(Some(bad));
             assert_eq!(config.theme_file(), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn a_shader_pack_is_kept_by_plain_name_only() {
+        let mut config = ModConfig::default();
+        assert_eq!(config.shader_pack(), None);
+        for good in ["Glow v1.2.zip", "my pack"] {
+            config.set_shader_pack(Some(good));
+            assert_eq!(config.shader_pack(), Some(good));
+            let read = ModConfig::from_json(&config.to_json()).unwrap();
+            assert_eq!(read.shader_pack(), Some(good));
+        }
+        for bad in ["", ".", "..", "../x", "a/b", "a\\b", "a\0b", "C:x"] {
+            config.set_shader_pack(Some("good"));
+            config.set_shader_pack(Some(bad));
+            assert_eq!(config.shader_pack(), None, "{bad:?}");
+        }
+        let read = ModConfig::from_json(r#"{"shader_pack": "../../etc"}"#).unwrap();
+        assert_eq!(read.shader_pack(), None);
+        config.set_shader_pack(Some("good"));
+        config.reset(crate::SHADERS);
+        assert_eq!(config.shader_pack(), None);
     }
 
     #[test]

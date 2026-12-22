@@ -1243,6 +1243,29 @@ pub const BUILTIN: &[ModInfo] = &[
         )],
     },
     ModInfo {
+        id: crate::SHADERS,
+        name: "Shaders",
+        description: "Runs a shader pack over the drawn world.",
+        category: Category::Visual,
+        new: true,
+        hud: None,
+        settings: &[
+            range(
+                "strength",
+                "Strength",
+                "How strong the effect is, in packs that support it.",
+                (0.0, 1.0, 0.05),
+                crate::shaders::DEFAULT_STRENGTH,
+            ),
+            toggle(
+                "debug_view",
+                "Debug view",
+                "Asks the pack to show its debug picture.",
+                false,
+            ),
+        ],
+    },
+    ModInfo {
         id: crate::PARTICLE_CHANGER,
         name: "Particle changer",
         description: "Shows more or bigger crit and sharpness particles when hits land.",

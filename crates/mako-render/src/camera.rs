@@ -113,6 +113,14 @@ impl Camera {
         proj * eye * self.orientation() * Mat4::from_translation(-self.eye_offset())
     }
 
+    /// The two halves of `relative_view_proj_reaching`.
+    pub fn relative_view_and_proj(&self, aspect: f32, eye: Mat4, far: f32) -> (Mat4, Mat4) {
+        (
+            eye * self.orientation() * Mat4::from_translation(-self.eye_offset()),
+            Mat4::perspective_rh(self.fov_y, aspect.max(0.01), NEAR, far),
+        )
+    }
+
     /// The camera-relative view-projection with the default far plane, the
     /// one entity culling uses. Same view as `view_proj_with`, but it maps
     /// positions relative to `render_origin` and keeps its precision there.
@@ -332,6 +340,15 @@ mod tests {
             );
             assert!((a - b).abs().max_element() < 1e-4, "{point}: {a} != {b}");
         }
+    }
+
+    #[test]
+    fn view_and_projection_halves_multiply_to_the_whole() {
+        let camera = far_camera();
+        let bob = Mat4::from_rotation_z(0.1);
+        let (view, proj) = camera.relative_view_and_proj(1.5, bob, 1000.0);
+        let whole = camera.relative_view_proj_reaching(1.5, bob, 1000.0);
+        assert!((proj * view).abs_diff_eq(whole, 1e-5));
     }
 
     #[test]

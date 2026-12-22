@@ -1,0 +1,2109 @@
+//! Rewrites OptiFine-style GLSL to the GLSL naga reads, and that to WGSL.
+//!
+//! Works on the preprocessed tokens. Uniforms, attributes and samplers are replaced by name with respect to
+//! scopes, so a local variable that has the name of a uniform stays a local variable.
+//!
+//! Render targets are stored with their first row at the top, but OpenGL has it at the bottom. So reads of
+//! `colortexN` and `depthtexN` flip v, and `gl_FragCoord.y` and `dFdy` are flipped too. Vertices need nothing:
+//! a pack's (0, 0) is the bottom left of the screen as it expects.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ops::Range;
+use std::rc::Rc;
+
+use naga::ShaderStage;
+
+use crate::error::{Fault, SourceErrorKind};
+use crate::layout;
+use crate::lex::{Kind, Token, lex, render};
+use crate::preprocess::{Preprocessed, integer};
+use crate::properties::color_target;
+
+/// naga's parser is recursive, so absurd nesting must not reach it.
+const MAX_NESTING: usize = 200;
+const SAMPLE_COORD_ZERO: &str = "vec4(0.0, 0.0, 0.0, 1.0)";
+
+/// Vertex shader of programs that only have a `.fsh`: what fixed-function OpenGL would hand over.
+pub(crate) const DEFAULT_VERTEX: &str = "#version 120
+varying vec2 texcoord;
+void main() {
+    gl_Position = ftransform();
+    gl_TexCoord[0] = gl_TextureMatrix[0] * gl_MultiTexCoord0;
+    gl_TexCoord[1] = gl_TextureMatrix[1] * gl_MultiTexCoord1;
+    gl_FrontColor = gl_Color;
+    texcoord = gl_TexCoord[0].xy;
+}
+";
+
+/// OptiFine's uniforms: name, type, and where the value is.
+const UNIFORMS: [(&str, &str, &str); 39] = [
+    ("gbufferModelView", "mat4", "mako.view"),
+    ("gbufferModelViewInverse", "mat4", "mako.view_inv"),
+    (
+        "gbufferProjection",
+        "mat4",
+        "(mako_depth_to_gl * mako.proj)",
+    ),
+    (
+        "gbufferProjectionInverse",
+        "mat4",
+        "(mako.proj_inv * mako_depth_from_gl)",
+    ),
+    ("cameraPosition", "vec3", "mako.camera_pos.xyz"),
+    ("previousCameraPosition", "vec3", "mako.prev_camera_pos.xyz"),
+    ("viewWidth", "float", "mako.screen_size.x"),
+    ("viewHeight", "float", "mako.screen_size.y"),
+    ("frameTimeCounter", "float", "mako.time.x"),
+    ("worldTime", "int", "int(mako.time.y)"),
+    ("frameCounter", "int", "int(mako.time.z)"),
+    ("sunAngle", "float", "mako.time.w"),
+    ("sunPosition", "vec3", "mako.sun_pos.xyz"),
+    ("moonPosition", "vec3", "mako.moon_pos.xyz"),
+    ("shadowLightPosition", "vec3", "mako.shadow_light_pos.xyz"),
+    ("upPosition", "vec3", "mako.up_pos.xyz"),
+    ("fogColor", "vec3", "mako.fog_color.xyz"),
+    ("skyColor", "vec3", "mako.sky_color.xyz"),
+    ("fogStart", "float", "mako.fog_params.x"),
+    ("fogEnd", "float", "mako.fog_params.y"),
+    ("fogDensity", "float", "mako.fog_params.z"),
+    ("isEyeInWater", "int", "int(mako.fog_params.w)"),
+    ("rainStrength", "float", "mako.env.x"),
+    ("wetness", "float", "mako.env.y"),
+    ("eyeBrightness", "ivec2", "ivec2(mako.eye_params.xy)"),
+    ("eyeBrightnessSmooth", "ivec2", "ivec2(mako.eye_params.zw)"),
+    ("nightVision", "float", "mako.vision_params.x"),
+    ("blindness", "float", "mako.vision_params.y"),
+    ("near", "float", "mako.vision_params.z"),
+    ("far", "float", "mako.vision_params.w"),
+    ("aspectRatio", "float", "mako.misc_params.x"),
+    ("heldItemId", "int", "int(mako.misc_params.y)"),
+    ("heldBlockLightValue", "int", "int(mako.misc_params.z)"),
+    ("hideGUI", "bool", "(mako.misc_params.w > 0.5)"),
+    // The rest are OpenGL's own.
+    ("gl_ModelViewMatrix", "mat4", "mako.model_view"),
+    ("gl_ProjectionMatrix", "mat4", "mako.projection"),
+    (
+        "gl_ModelViewProjectionMatrix",
+        "mat4",
+        "mako.model_view_proj",
+    ),
+    (
+        "gl_NormalMatrix",
+        "mat3",
+        "mat3(mako.normal_mat[0].xyz, mako.normal_mat[1].xyz, mako.normal_mat[2].xyz)",
+    ),
+    ("gl_TextureMatrix", "mat4[]", "mako_texture_matrix"),
+];
+
+/// Vertex inputs: name, type, name in the translated code, location.
+const ATTRIBUTES: [(&str, &str, &str, u32); 8] = [
+    (
+        "gl_Vertex",
+        "vec4",
+        "mako_in_position",
+        layout::vertex::POSITION,
+    ),
+    ("gl_Color", "vec4", "mako_in_color", layout::vertex::COLOR),
+    (
+        "gl_Normal",
+        "vec3",
+        "mako_in_normal",
+        layout::vertex::NORMAL,
+    ),
+    (
+        "gl_MultiTexCoord0",
+        "vec4",
+        "mako_in_tex_coord",
+        layout::vertex::TEX_COORD,
+    ),
+    (
+        "gl_MultiTexCoord1",
+        "vec4",
+        "mako_in_light_coord",
+        layout::vertex::LIGHT_COORD,
+    ),
+    (
+        "mc_Entity",
+        "vec4",
+        "mako_in_entity",
+        layout::vertex::ENTITY,
+    ),
+    (
+        "mc_midTexCoord",
+        "vec4",
+        "mako_in_mid_tex_coord",
+        layout::vertex::MID_TEX_COORD,
+    ),
+    (
+        "at_tangent",
+        "vec4",
+        "mako_in_tangent",
+        layout::vertex::TANGENT,
+    ),
+];
+
+/// Pieces of the header that are only there when the code uses them.
+const HELPERS: [(&str, &str); 8] = [
+    (
+        "mako_depth_to_gl",
+        "const mat4 mako_depth_to_gl = mat4(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, -1.0, 1.0);\n",
+    ),
+    (
+        "mako_depth_from_gl",
+        "const mat4 mako_depth_from_gl = mat4(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.5, 1.0);\n",
+    ),
+    (
+        "mako_texture_matrix",
+        // Matrix 1 takes light from 0 to 240 to the middle of the lightmap's 16 texels.
+        "const mat4 mako_light_matrix = mat4(0.00390625, 0.0, 0.0, 0.0, 0.0, 0.00390625, 0.0, 0.0, 0.0, 0.0, 0.00390625, 0.0, 0.03125, 0.03125, 0.03125, 1.0);
+mat4 mako_texture_matrix(int index) {
+    if (index == 0) { return mako.texture_mat; }
+    if (index == 1) { return mako_light_matrix; }
+    return mat4(1.0);
+}\n",
+    ),
+    (
+        "mako_uv",
+        "vec2 mako_uv(vec2 uv, float flip) { return vec2(uv.x, mix(uv.y, 1.0 - uv.y, flip)); }\n",
+    ),
+    (
+        "mako_texel",
+        "ivec2 mako_texel(ivec2 at, ivec2 size, float flip) { return ivec2(at.x, flip > 0.5 ? size.y - 1 - at.y : at.y); }\n",
+    ),
+    (
+        "mako_project",
+        "vec2 mako_project(vec3 at) { return at.xy / at.z; }\nvec2 mako_project(vec4 at) { return at.xy / at.w; }\n",
+    ),
+    (
+        "mako_FragCoord",
+        "#define mako_FragCoord vec4(gl_FragCoord.x, mako.screen_size.y - gl_FragCoord.y, gl_FragCoord.zw)\n",
+    ),
+    ("mako_point_size", "float mako_point_size;\n"),
+];
+
+type Outcome<T> = Result<T, Fault>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Texture {
+    name: &'static str,
+    binding: u32,
+}
+
+impl Texture {
+    fn is_depth(self) -> bool {
+        (layout::DEPTHTEX0_BINDING..layout::DEPTHTEX0_BINDING + layout::DEPTHTEX_COUNT)
+            .contains(&self.binding)
+    }
+
+    fn is_target(self) -> bool {
+        self.is_depth() || self.binding < layout::COLORTEX0_BINDING + layout::COLORTEX_COUNT
+    }
+}
+
+fn texture(name: &str) -> Option<Texture> {
+    const COLOR: [&str; 8] = [
+        "colortex0",
+        "colortex1",
+        "colortex2",
+        "colortex3",
+        "colortex4",
+        "colortex5",
+        "colortex6",
+        "colortex7",
+    ];
+    if let Some(index) = color_target(name) {
+        return Some(Texture {
+            name: COLOR.get(usize::from(index))?,
+            binding: layout::COLORTEX0_BINDING + u32::from(index),
+        });
+    }
+    let (name, binding) = match name {
+        "depthtex0" | "gdepthtex" => ("depthtex0", layout::DEPTHTEX0_BINDING),
+        "depthtex1" => ("depthtex1", layout::DEPTHTEX0_BINDING + 1),
+        "depthtex2" => ("depthtex2", layout::DEPTHTEX0_BINDING + 2),
+        "texture" | "gtexture" | "tex" => ("texture", layout::TEXTURE_BINDING),
+        "lightmap" => ("lightmap", layout::LIGHTMAP_BINDING),
+        "noisetex" => ("noisetex", layout::NOISETEX_BINDING),
+        _ => return None,
+    };
+    Some(Texture { name, binding })
+}
+
+/// What a sampler turned into: a texture, a sampler, and 1.0 if v is flipped.
+#[derive(Debug, Clone)]
+struct Sampled {
+    texture: String,
+    sampler: String,
+    flip: String,
+}
+
+#[derive(Debug, Clone)]
+enum Meaning {
+    /// A variable of the pack that hides whatever else has its name.
+    Plain,
+    Sampler(Sampled),
+}
+
+#[derive(Debug, Clone)]
+enum Global {
+    /// Replaced by this expression.
+    Value(String),
+    /// A vertex input: index into [`ATTRIBUTES`] and the expression.
+    Attribute(usize, String),
+    Sampler(Texture),
+    Unsupported(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Storage {
+    Uniform,
+    Attribute,
+    Varying,
+    In,
+    Out,
+}
+
+/// A global declaration with a storage qualifier.
+#[derive(Debug)]
+struct Declaration {
+    storage: Storage,
+    flat: bool,
+    linear: bool,
+    location: Option<u32>,
+    ty: usize,
+    names: Vec<Declarator>,
+}
+
+#[derive(Debug, Clone)]
+struct Declarator {
+    name: usize,
+    /// `[n]`, after the name or the type.
+    array: Range<usize>,
+    /// `= value`
+    value: Range<usize>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ItemKind {
+    Function,
+    Prototype,
+    Other,
+}
+
+#[derive(Debug)]
+struct Item {
+    range: Range<usize>,
+    kind: ItemKind,
+    declaration: Option<Declaration>,
+}
+
+/// How a varying passes from the vertex to the fragment shader.
+#[derive(Debug, Clone)]
+struct Link {
+    ty: String,
+    /// The type of each part and the number of parts, for arrays and matrices.
+    parts: Option<(String, u32)>,
+    location: u32,
+    qualifier: &'static str,
+}
+
+fn vector_size(ty: &str) -> Option<(&str, usize)> {
+    let (kind, size) = ty.split_once("vec")?;
+    let size = size.parse().ok().filter(|size| (2..=4).contains(size))?;
+    matches!(kind, "" | "i" | "u" | "b" | "d").then_some((kind, size))
+}
+
+fn is_type(ty: &str) -> bool {
+    matches!(ty, "float" | "int" | "uint" | "bool" | "double" | "void")
+        || vector_size(ty).is_some()
+        || matrix_column(ty).is_some()
+}
+
+/// The type of a matrix's columns, and how many there are.
+fn matrix_column(ty: &str) -> Option<(String, u32)> {
+    let size = ty.strip_prefix("mat")?;
+    let (columns, rows) = size.split_once('x').unwrap_or((size, size));
+    let digit = |text: &str| text.parse().ok().filter(|n| (2..=4_u32).contains(n));
+    Some((format!("vec{}", digit(rows)?), digit(columns)?))
+}
+
+fn is_integer(ty: &str) -> bool {
+    matches!(ty, "int" | "uint") || matches!(vector_size(ty), Some(("i" | "u", _)))
+}
+
+/// `expression` of type `from`, as the type the pack gave it.
+fn convert(expression: &str, from: &str, to: &str) -> Option<String> {
+    if from == to {
+        return Some(expression.to_owned());
+    }
+    let scalar = |ty: &str| matches!(ty, "float" | "int" | "uint" | "bool");
+    if scalar(from) && scalar(to) {
+        return Some(match to {
+            "bool" => format!("(float({expression}) > 0.5)"),
+            _ => format!("{to}({expression})"),
+        });
+    }
+    let (_, size) = vector_size(from)?;
+    if scalar(to) {
+        return convert(&format!("({expression}).x"), "float", to);
+    }
+    let (kind, wanted) = vector_size(to)?;
+    let part = "xyzw"
+        .get(..wanted)
+        .filter(|_| wanted <= size && kind != "b")?;
+    Some(format!("{to}(({expression}).{part})"))
+}
+
+/// Words that were free names in old GLSL but are not for naga.
+fn reserved(name: &str) -> bool {
+    matches!(
+        name,
+        "sample"
+            | "buffer"
+            | "shared"
+            | "sampler"
+            | "restrict"
+            | "readonly"
+            | "writeonly"
+            | "smooth"
+            | "texture"
+            | "mako"
+            | "texture2D"
+            | "texture3D"
+            | "samplerShadow"
+    ) || name.starts_with("mako_")
+}
+
+fn own_name(name: &str) -> String {
+    if reserved(name) {
+        format!("mako_id_{name}")
+    } else {
+        name.to_owned()
+    }
+}
+
+struct Reader<'a> {
+    stage: ShaderStage,
+    tokens: &'a [Token],
+    files: &'a [String],
+}
+
+impl Reader<'_> {
+    fn at(&self, index: usize) -> Option<&Token> {
+        self.tokens.get(index)
+    }
+
+    fn is(&self, index: usize, text: &str) -> bool {
+        self.at(index).is_some_and(|token| token.is(text))
+    }
+
+    fn text(&self, index: usize) -> &str {
+        self.at(index).map_or("", |token| &token.text)
+    }
+
+    fn is_ident(&self, index: usize) -> bool {
+        self.at(index).is_some_and(Token::is_ident)
+    }
+
+    fn fault(&self, kind: SourceErrorKind, index: usize, message: impl Into<String>) -> Fault {
+        let token = self.at(index).or(self.tokens.last());
+        let file = token.and_then(|token| self.files.get(token.file as usize));
+        Fault {
+            kind,
+            file: file.or(self.files.first()).cloned().unwrap_or_default(),
+            line: token.map(|token| token.line),
+            message: message.into(),
+        }
+    }
+
+    fn unsupported<T>(&self, index: usize, message: impl Into<String>) -> Outcome<T> {
+        Err(self.fault(SourceErrorKind::Unsupported, index, message))
+    }
+
+    /// The index after the bracket that closes the one at `open`.
+    fn after_group(&self, open: usize, end: usize) -> usize {
+        let mut depth = 0_usize;
+        for index in open..end {
+            match self.text(index) {
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return index + 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        end
+    }
+
+    fn check_nesting(&self) -> Outcome<()> {
+        let mut depth = 0_usize;
+        for index in 0..self.tokens.len() {
+            match self.text(index) {
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            if depth > MAX_NESTING {
+                return self.unsupported(index, "the code is nested too deeply");
+            }
+        }
+        Ok(())
+    }
+
+    fn items(&self) -> Outcome<Vec<Item>> {
+        let mut items = Vec::new();
+        let mut start = 0;
+        while start < self.tokens.len() {
+            let item = self.item(start)?;
+            start = item.range.end;
+            items.push(item);
+        }
+        Ok(items)
+    }
+
+    fn item(&self, start: usize) -> Outcome<Item> {
+        let len = self.tokens.len();
+        let call = self.is_ident(start) && self.is_ident(start + 1) && self.is(start + 2, "(");
+        let (mut index, mut assigned, mut called) = (start, false, false);
+        let mut kind = ItemKind::Other;
+        while index < len {
+            match self.text(index) {
+                "=" => assigned = true,
+                ";" => {
+                    index += 1;
+                    if call && !assigned {
+                        kind = ItemKind::Prototype;
+                    }
+                    break;
+                }
+                "{" if called && !assigned => {
+                    index = self.after_group(index, len);
+                    kind = ItemKind::Function;
+                    break;
+                }
+                "(" | "[" | "{" => {
+                    called |= self.is(index, "(");
+                    index = self.after_group(index, len);
+                    continue;
+                }
+                _ => {}
+            }
+            index += 1;
+        }
+        let range = start..index.max(start + 1);
+        let declaration = match kind {
+            ItemKind::Other => self.declaration(range.clone())?,
+            _ => None,
+        };
+        Ok(Item {
+            range,
+            kind,
+            declaration,
+        })
+    }
+
+    fn declaration(&self, range: Range<usize>) -> Outcome<Option<Declaration>> {
+        let mut found = Declaration {
+            storage: Storage::Uniform,
+            flat: false,
+            linear: false,
+            location: None,
+            ty: 0,
+            names: Vec::new(),
+        };
+        let mut storage = None;
+        let mut index = range.start;
+        while index < range.end {
+            match self.text(index) {
+                "uniform" => storage = Some(Storage::Uniform),
+                "attribute" => storage = Some(Storage::Attribute),
+                "varying" => storage = Some(Storage::Varying),
+                "in" => storage = Some(Storage::In),
+                "out" => storage = Some(Storage::Out),
+                "flat" => found.flat = true,
+                "noperspective" => found.linear = true,
+                "smooth" | "centroid" | "invariant" | "highp" | "mediump" | "lowp" => {}
+                "layout" => {
+                    let end = self.after_group(index + 1, range.end);
+                    for at in index..end {
+                        if self.is(at, "location") && self.is(at + 1, "=") {
+                            let number = integer(self.text(at + 2));
+                            found.location = number.and_then(|number| u32::try_from(number).ok());
+                        }
+                    }
+                    index = end;
+                    continue;
+                }
+                _ => break,
+            }
+            index += 1;
+        }
+        let Some(storage) = storage else {
+            return Ok(None);
+        };
+        found.storage = storage;
+        found.ty = index;
+        let array_at = |at: usize| match self.is(at, "[") {
+            true => at..self.after_group(at, range.end),
+            false => at..at,
+        };
+        let shared_array = array_at(index + 1);
+        index = shared_array.end;
+        if self.is(index, "{") {
+            return self.unsupported(index, "uniform and interface blocks are not supported");
+        }
+        loop {
+            if !self.is_ident(index) {
+                let found = self.text(index);
+                let message = format!("expected a name in this declaration, found \"{found}\"");
+                return Err(self.fault(SourceErrorKind::Parse, index, message));
+            }
+            let array = array_at(index + 1);
+            let mut end = array.end;
+            while end < range.end && !self.is(end, ",") && !self.is(end, ";") {
+                end = match self.text(end) {
+                    "(" | "[" | "{" => self.after_group(end, range.end),
+                    _ => end + 1,
+                };
+            }
+            let value = array.end..end;
+            if !value.is_empty() && !self.is(value.start, "=") {
+                let message = format!("expected \";\", found \"{}\"", self.text(value.start));
+                return Err(self.fault(SourceErrorKind::Parse, value.start, message));
+            }
+            found.names.push(Declarator {
+                name: index,
+                array: if array.is_empty() {
+                    shared_array.clone()
+                } else {
+                    array
+                },
+                value,
+            });
+            if !self.is(end, ",") {
+                return Ok(Some(found));
+            }
+            index = end + 1;
+        }
+    }
+
+    /// The length in `[n]`; `None` for no array.
+    fn array_length(&self, array: &Range<usize>) -> Outcome<Option<u32>> {
+        if array.is_empty() {
+            return Ok(None);
+        }
+        let length = integer(self.text(array.start + 1)).filter(|_| array.len() == 3);
+        match length.and_then(|length| u32::try_from(length).ok()) {
+            Some(length @ 1..=32) => Ok(Some(length)),
+            _ => self.unsupported(
+                array.start,
+                "the length of this array must be a small number",
+            ),
+        }
+    }
+}
+
+/// `gl_TexCoord[n]`, `gl_FrontColor` and `gl_FogFragCoord` as ordinary varyings.
+fn name_legacy_varyings(tokens: &mut Vec<Token>, stage: ShaderStage) {
+    let mut declared: Vec<Token> = Vec::new();
+    let mut seen = HashSet::new();
+    let mut out = Vec::with_capacity(tokens.len());
+    let mut rest = std::mem::take(tokens).into_iter().peekable();
+    while let Some(mut token) = rest.next() {
+        let color = match stage {
+            ShaderStage::Vertex => "gl_FrontColor",
+            _ => "gl_Color",
+        };
+        let name = if token.is("gl_FogFragCoord") {
+            Some(("float", "makolegacy_fog_coord".to_owned()))
+        } else if token.is(color) {
+            Some(("vec4", "makolegacy_front_color".to_owned()))
+        } else if token.is("gl_TexCoord") {
+            let index: Vec<Token> = rest.by_ref().take(3).collect();
+            match index.as_slice() {
+                [open, index, close]
+                    if open.is("[") && index.kind == Kind::Number && close.is("]") =>
+                {
+                    Some(("vec4", format!("makolegacy_tex_coord{}", index.text)))
+                }
+                _ => {
+                    out.push(token);
+                    out.extend(index);
+                    continue;
+                }
+            }
+        } else {
+            None
+        };
+        if let Some((ty, name)) = name {
+            token.text = name.as_str().into();
+            if seen.insert(name) {
+                for (kind, text) in [
+                    (Kind::Ident, "varying"),
+                    (Kind::Ident, ty),
+                    (Kind::Ident, &*token.text),
+                    (Kind::Punct, ";"),
+                ] {
+                    declared.push(Token::new(kind, text, &token));
+                }
+            }
+        }
+        out.push(token);
+    }
+    declared.extend(out);
+    *tokens = declared;
+}
+
+fn varyings(items: &[Item], storage: Storage) -> impl Iterator<Item = (&Declaration, &Declarator)> {
+    items
+        .iter()
+        .filter_map(|item| item.declaration.as_ref())
+        .filter(move |found| found.storage == storage || found.storage == Storage::Varying)
+        .flat_map(|found| found.names.iter().map(move |name| (found, name)))
+}
+
+/// Gives every varying that both stages have and the fragment shader uses its location.
+fn link(
+    vertex: (&Reader, &[Item]),
+    fragment: (&Reader, &[Item]),
+    warnings: &mut Vec<String>,
+) -> Outcome<HashMap<String, Link>> {
+    let (vertex, vertex_items) = vertex;
+    let (fragment, fragment_items) = fragment;
+    let mut written = HashMap::new();
+    for (found, declarator) in varyings(vertex_items, Storage::Out) {
+        written
+            .entry(vertex.text(declarator.name))
+            .or_insert((found, declarator));
+    }
+    let mut uses: HashMap<&str, usize> = HashMap::new();
+    for token in fragment.tokens.iter().filter(|token| token.is_ident()) {
+        *uses.entry(&token.text).or_default() += 1;
+    }
+    let mut links = HashMap::new();
+    let mut location = 0;
+    for (found, declarator) in varyings(fragment_items, Storage::In) {
+        let name = fragment.text(declarator.name);
+        if links.contains_key(name) || uses.get(name).is_none_or(|uses| *uses < 2) {
+            continue;
+        }
+        let Some((from, source)) = written.get(name) else {
+            let message = format!("the vertex shader does not write \"{name}\", so it is 0");
+            warnings.push(message);
+            continue;
+        };
+        let ty = fragment.text(found.ty);
+        let length = fragment.array_length(&declarator.array)?;
+        let (vertex_ty, vertex_length) =
+            (vertex.text(from.ty), vertex.array_length(&source.array)?);
+        if (ty, length) != (vertex_ty, vertex_length) {
+            let message = format!("\"{name}\" is {ty} here, but {vertex_ty} in the vertex shader");
+            return Err(fragment.fault(SourceErrorKind::Validate, declarator.name, message));
+        }
+        let parts = match (matrix_column(ty), length) {
+            (Some(_), Some(_)) => {
+                let message = "arrays of matrices cannot go from the vertex to the fragment shader";
+                return fragment.unsupported(declarator.name, message);
+            }
+            (Some(parts), None) => Some(parts),
+            (None, Some(length)) => Some((ty.to_owned(), length)),
+            (None, None) => None,
+        };
+        let taken = parts.as_ref().map_or(1, |(_, count)| *count);
+        let qualifier = if is_integer(ty) || found.flat || from.flat {
+            "flat "
+        } else if found.linear || from.linear {
+            "noperspective "
+        } else {
+            ""
+        };
+        let link = Link {
+            ty: ty.to_owned(),
+            parts,
+            location,
+            qualifier,
+        };
+        links.insert(name.to_owned(), link);
+        location += taken;
+    }
+    Ok(links)
+}
+
+/// How a texture function reads, and what its arguments after the coordinate are.
+#[derive(Debug, Clone, Copy)]
+struct TextureCall {
+    project: bool,
+    kind: CallKind,
+    offset: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CallKind {
+    Sample,
+    Lod,
+    Grad,
+    Fetch,
+    Size,
+}
+
+fn texture_function(name: &str) -> Option<TextureCall> {
+    let rest = name
+        .strip_suffix("ARB")
+        .or_else(|| name.strip_suffix("EXT"))
+        .unwrap_or(name);
+    let (kind, rest) = if let Some(rest) = rest.strip_prefix("texelFetch") {
+        (Some(CallKind::Fetch), rest)
+    } else if let Some(rest) = rest.strip_prefix("textureSize") {
+        (Some(CallKind::Size), rest)
+    } else {
+        (None, rest.strip_prefix("texture")?)
+    };
+    let rest = rest.strip_prefix("2D").unwrap_or(rest);
+    if let Some(kind) = kind {
+        let offset = rest == "Offset" && kind == CallKind::Fetch;
+        return (offset || rest.is_empty()).then_some(TextureCall {
+            project: false,
+            kind,
+            offset,
+        });
+    }
+    let (project, rest) = match rest.strip_prefix("Proj") {
+        Some(rest) => (true, rest),
+        None => (false, rest),
+    };
+    let (rest, offset) = match rest.strip_suffix("Offset") {
+        Some(rest) => (rest, true),
+        None => (rest, false),
+    };
+    let kind = match rest {
+        "" => CallKind::Sample,
+        "Lod" => CallKind::Lod,
+        "Grad" => CallKind::Grad,
+        _ => return None,
+    };
+    Some(TextureCall {
+        project,
+        kind,
+        offset,
+    })
+}
+
+struct Rewriter<'a> {
+    reader: Reader<'a>,
+    links: &'a HashMap<String, Link>,
+    draw_buffers: usize,
+    globals: HashMap<Rc<str>, Global>,
+    scopes: Vec<HashMap<Rc<str>, Meaning>>,
+    structs: HashSet<Rc<str>>,
+    declared: HashSet<Rc<str>>,
+    out: Vec<Token>,
+    textures: BTreeSet<Texture>,
+    attributes: BTreeSet<usize>,
+    /// `gl_FragData` indices in use.
+    outputs: BTreeSet<u32>,
+    frag_color: bool,
+    prologue: String,
+    epilogue: String,
+    has_main: bool,
+    warnings: Vec<String>,
+}
+
+impl Rewriter<'_> {
+    fn raw(&mut self, at: usize, text: &str) {
+        if let Some(at) = self.reader.at(at) {
+            self.out.push(Token::new(Kind::Raw, text, at));
+        }
+    }
+
+    fn copy(&mut self, index: usize) {
+        if let Some(token) = self.reader.at(index) {
+            self.out.push(token.clone());
+        }
+    }
+
+    fn name(&mut self, index: usize) {
+        if let Some(token) = self.reader.at(index) {
+            let mut token = token.clone();
+            if reserved(&token.text) {
+                token.text = own_name(&token.text).into();
+            }
+            self.out.push(token);
+        }
+    }
+
+    fn meaning(&self, name: &str) -> Option<&Meaning> {
+        self.scopes.iter().rev().find_map(|scope| scope.get(name))
+    }
+
+    fn declare(&mut self, index: usize, meaning: Meaning) {
+        let name = self.reader.at(index).map(|token| token.text.clone());
+        if let Some((name, scope)) = name.zip(self.scopes.last_mut()) {
+            scope.insert(name, meaning);
+        }
+    }
+
+    fn item(&mut self, item: &Item) -> Outcome<()> {
+        let Range { start, end } = item.range;
+        if let Some(declaration) = &item.declaration {
+            return self.global(declaration);
+        }
+        match item.kind {
+            ItemKind::Function | ItemKind::Prototype => {
+                self.scopes.push(HashMap::new());
+                self.rewrite(start..end)?;
+                self.scopes.truncate(1);
+            }
+            ItemKind::Other => match self.reader.text(start) {
+                ";" | "precision" | "invariant" => {}
+                "const" if buffer_setting(self.reader.text(start + 2)).is_some() => {}
+                _ => self.rewrite(start..end)?,
+            },
+        }
+        Ok(())
+    }
+
+    fn global(&mut self, found: &Declaration) -> Outcome<()> {
+        let vertex = self.reader.stage == ShaderStage::Vertex;
+        for declarator in &found.names {
+            let Some(token) = self.reader.at(declarator.name) else {
+                continue;
+            };
+            let name = token.text.clone();
+            if !self.declared.insert(name.clone()) {
+                continue;
+            }
+            match (found.storage, vertex) {
+                (Storage::Uniform, _) => self.uniform(&name, found, declarator)?,
+                (Storage::Attribute, _) | (Storage::In, true) => {
+                    self.attribute(&name, found, declarator)?;
+                }
+                (Storage::Varying | Storage::Out, true)
+                | (Storage::Varying | Storage::In, false) => {
+                    self.varying(&name, found, declarator);
+                }
+                (Storage::Out, false) => self.output(&name, found, declarator)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// A private global, which starts as 0.
+    fn private(&mut self, found: &Declaration, declarator: &Declarator) {
+        self.copy(found.ty);
+        self.name(declarator.name);
+        declarator.array.clone().for_each(|index| self.copy(index));
+    }
+
+    fn uniform(
+        &mut self,
+        name: &Rc<str>,
+        found: &Declaration,
+        declarator: &Declarator,
+    ) -> Outcome<()> {
+        let ty = self.reader.text(found.ty).to_owned();
+        let global = if ty == "sampler2D" {
+            texture(name)
+                .filter(|_| declarator.array.is_empty())
+                .map_or_else(
+                    || Global::Unsupported(format!("the texture \"{name}\" is not supported")),
+                    Global::Sampler,
+                )
+        } else if ty.contains("sampler") || ty.contains("image") {
+            Global::Unsupported(format!("{ty} uniforms are not supported"))
+        } else if let Some((_, from, _)) = UNIFORMS.iter().find(|(known, ..)| **known == **name) {
+            match convert(&format!("mako_u_{name}"), from, &ty) {
+                Some(value) if declarator.array.is_empty() => Global::Value(value),
+                _ => {
+                    let message = format!("the uniform \"{name}\" is {from}, not {ty}");
+                    return Err(self
+                        .reader
+                        .fault(SourceErrorKind::Validate, found.ty, message));
+                }
+            }
+        } else {
+            self.warnings.push(format!(
+                "the uniform \"{name}\" is not supported, so it is 0"
+            ));
+            self.private(found, declarator);
+            self.rewrite(declarator.value.clone())?;
+            self.raw(declarator.name, ";");
+            return Ok(());
+        };
+        self.globals.insert(name.clone(), global);
+        Ok(())
+    }
+
+    fn attribute(
+        &mut self,
+        name: &Rc<str>,
+        found: &Declaration,
+        declarator: &Declarator,
+    ) -> Outcome<()> {
+        let ty = self.reader.text(found.ty);
+        let known = ATTRIBUTES.iter().position(|(known, ..)| **known == **name);
+        let known = known.and_then(|index| Some((index, ATTRIBUTES.get(index)?)));
+        let Some((index, (_, from, input, _))) = known else {
+            self.warnings.push(format!(
+                "the attribute \"{name}\" is not supported, so it is 0"
+            ));
+            self.private(found, declarator);
+            self.raw(declarator.name, ";");
+            return Ok(());
+        };
+        let Some(value) = convert(input, from, ty) else {
+            let message = format!("the attribute \"{name}\" is {from}, not {ty}");
+            return Err(self
+                .reader
+                .fault(SourceErrorKind::Validate, found.ty, message));
+        };
+        self.globals
+            .insert(name.clone(), Global::Attribute(index, value));
+        Ok(())
+    }
+
+    fn varying(&mut self, name: &Rc<str>, found: &Declaration, declarator: &Declarator) {
+        let at = declarator.name;
+        let Some(link) = self.links.get(&**name).cloned() else {
+            self.private(found, declarator);
+            self.raw(at, ";");
+            return;
+        };
+        let vertex = self.reader.stage == ShaderStage::Vertex;
+        let direction = if vertex { "out" } else { "in" };
+        let own = own_name(name);
+        let declare = |location: u32, ty: &str, name: &str| {
+            let qualifier = link.qualifier;
+            format!("layout(location = {location}) {qualifier}{direction} {ty} {name};")
+        };
+        let Some((ty, count)) = &link.parts else {
+            let text = declare(link.location, &link.ty, &own);
+            self.raw(at, &text);
+            return;
+        };
+        self.private(found, declarator);
+        self.raw(at, ";");
+        for part in 0..*count {
+            let passed = format!("mako_v_{name}_{part}");
+            let text = declare(link.location + part, ty, &passed);
+            self.raw(at, &text);
+            if vertex {
+                self.epilogue += &format!("    {passed} = {own}[{part}];\n");
+            } else {
+                self.prologue += &format!("    {own}[{part}] = {passed};\n");
+            }
+        }
+    }
+
+    fn output(&mut self, name: &str, found: &Declaration, declarator: &Declarator) -> Outcome<()> {
+        let own = own_name(name);
+        let value = match self.reader.text(found.ty) {
+            "vec4" => own,
+            "vec3" => format!("vec4({own}, 1.0)"),
+            "vec2" => format!("vec4({own}, 0.0, 1.0)"),
+            "float" => format!("vec4({own}, 0.0, 0.0, 1.0)"),
+            ty => {
+                let message = format!("fragment outputs of type {ty} are not supported");
+                return self.reader.unsupported(found.ty, message);
+            }
+        };
+        if !declarator.array.is_empty() {
+            let message = "arrays of fragment outputs are not supported";
+            return self.reader.unsupported(declarator.name, message);
+        }
+        let next = self.outputs.last().map_or(0, |last| last + 1);
+        let location = found.location.unwrap_or(next);
+        self.outputs.insert(location);
+        self.epilogue += &format!("    mako_out{location} = {value};\n");
+        self.private(found, declarator);
+        self.raw(declarator.name, ";");
+        Ok(())
+    }
+
+    /// Is this the type in `type name = ...`, `type name;` or a parameter? Then where is the name?
+    fn declared_name(&self, index: usize) -> Option<usize> {
+        let reader = &self.reader;
+        let ty = reader.at(index).filter(|token| token.is_ident())?;
+        if !is_type(&ty.text) && !self.structs.contains(&ty.text) {
+            return None;
+        }
+        let mut name = index + 1;
+        if reader.is(name, "[") {
+            name = reader.after_group(name, reader.tokens.len());
+        }
+        self.names_variable(name).then_some(name)
+    }
+
+    fn names_variable(&self, index: usize) -> bool {
+        let ends = |text: &str| matches!(text, ";" | "=" | "," | ")" | "[");
+        self.reader.is_ident(index) && ends(self.reader.text(index + 1))
+    }
+
+    fn rewrite(&mut self, range: Range<usize>) -> Outcome<()> {
+        let mut index = range.start;
+        let mut depth = 0_usize;
+        // The bracket depth of the declaration we are in, and its name that is not visible yet.
+        let mut declaring: Option<usize> = None;
+        let mut pending: Option<usize> = None;
+        while index < range.end {
+            let Some(token) = self.reader.at(index) else {
+                break;
+            };
+            if token.is_ident() {
+                if pending == Some(index) {
+                    self.name(index);
+                    index += 1;
+                    continue;
+                }
+                if self.reader.is(index.wrapping_sub(1), "struct") {
+                    let name = token.text.clone();
+                    self.structs.insert(name);
+                } else if let Some(name) = self.declared_name(index) {
+                    declaring = Some(depth);
+                    pending = Some(name);
+                }
+                index = self.ident(index, range.end)?;
+                continue;
+            }
+            let text = token.text.clone();
+            if matches!(&*text, "," | ";" | ")" | "{") && declaring == Some(depth) {
+                if let Some(name) = pending.take() {
+                    self.declare(name, Meaning::Plain);
+                }
+                if &*text != "," {
+                    declaring = None;
+                } else if self.names_variable(index + 1) {
+                    pending = Some(index + 1);
+                }
+            }
+            match &*text {
+                "(" | "[" => depth += 1,
+                ")" | "]" => depth = depth.saturating_sub(1),
+                "{" => self.scopes.push(HashMap::new()),
+                "}" if self.scopes.len() > 1 => {
+                    self.scopes.pop();
+                }
+                _ => {}
+            }
+            self.copy(index);
+            index += 1;
+        }
+        Ok(())
+    }
+
+    /// Rewrites what starts with the name at `index` and returns what comes after it.
+    fn ident(&mut self, index: usize, end: usize) -> Outcome<usize> {
+        let next = index + 1;
+        let name: Rc<str> = self.reader.text(index).into();
+        if self.reader.is(index.wrapping_sub(1), ".") {
+            self.name(index);
+            return Ok(next);
+        }
+        let called = self.reader.is(next, "(");
+        if called {
+            if let Some(call) = texture_function(&name) {
+                return self.texture_call(index, call, end);
+            }
+            if name.starts_with("textureGather") || name.starts_with("shadow2D") {
+                let message = format!("{name} is not supported");
+                return self.reader.unsupported(index, message);
+            }
+            if &*name == "main" && self.scopes.len() == 2 {
+                self.has_main = true;
+                self.raw(index, "mako_user_main");
+                return Ok(next);
+            }
+        }
+        if name.contains("sampler") && self.reader.is_ident(next) || &*name == "sampler2D" {
+            return self.sampler_parameter(index);
+        }
+        match self.meaning(&name) {
+            Some(Meaning::Plain) => {
+                self.name(index);
+                return Ok(next);
+            }
+            Some(Meaning::Sampler(sampled)) => {
+                let text = format!("{}, {}, {}", sampled.texture, sampled.sampler, sampled.flip);
+                self.raw(index, &text);
+                return Ok(next);
+            }
+            None => {}
+        }
+        match self.globals.get(&name).cloned() {
+            Some(Global::Value(value)) => self.raw(index, &value),
+            Some(Global::Attribute(attribute, value)) => {
+                self.attributes.insert(attribute);
+                self.raw(index, &value);
+            }
+            Some(Global::Sampler(texture)) => {
+                let sampled = self.sampled(texture);
+                let text = format!("{}, {}, {}", sampled.texture, sampled.sampler, sampled.flip);
+                self.raw(index, &text);
+            }
+            Some(Global::Unsupported(message)) => return self.reader.unsupported(index, message),
+            None if name.starts_with("gl_") => return self.builtin(index, &name, end),
+            None if &*name == "ftransform" && called => {
+                self.attributes.insert(0);
+                self.raw(index, "mako_ftransform");
+            }
+            None if name.starts_with("dFdy") && called => {
+                self.raw(index, &format!("-{name}"));
+            }
+            None => self.name(index),
+        }
+        Ok(next)
+    }
+
+    fn sampler_parameter(&mut self, index: usize) -> Outcome<usize> {
+        let ty = self.reader.text(index);
+        if ty != "sampler2D" {
+            let message = format!("{ty} parameters are not supported");
+            return self.reader.unsupported(index, message);
+        }
+        if !self.reader.is_ident(index + 1) {
+            self.raw(index, "texture2D, sampler, float");
+            return Ok(index + 1);
+        }
+        let name = self.reader.text(index + 1);
+        let sampled = Sampled {
+            texture: format!("mako_t_{name}"),
+            sampler: format!("mako_s_{name}"),
+            flip: format!("mako_f_{name}"),
+        };
+        let text = format!(
+            "texture2D {}, sampler {}, float {}",
+            sampled.texture, sampled.sampler, sampled.flip
+        );
+        self.raw(index, &text);
+        self.declare(index + 1, Meaning::Sampler(sampled));
+        Ok(index + 2)
+    }
+
+    fn sampled(&mut self, texture: Texture) -> Sampled {
+        self.textures.insert(texture);
+        let sampler = if texture.is_depth() {
+            "nearest_sampler"
+        } else {
+            "linear_sampler"
+        };
+        Sampled {
+            texture: format!("mako_tex_{}", texture.name),
+            sampler: format!("mako_{sampler}"),
+            flip: if texture.is_target() { "1.0" } else { "0.0" }.to_owned(),
+        }
+    }
+
+    fn texture_call(&mut self, index: usize, call: TextureCall, end: usize) -> Outcome<usize> {
+        let open = index + 1;
+        let close = self.reader.after_group(open, end);
+        let mut args = Vec::new();
+        let mut start = open + 1;
+        let mut at = start;
+        while at < close {
+            match self.reader.text(at) {
+                "(" | "[" | "{" => {
+                    at = self.reader.after_group(at, close);
+                    continue;
+                }
+                "," | ")" => {
+                    args.push(start..at);
+                    start = at + 1;
+                }
+                _ => {}
+            }
+            at += 1;
+        }
+        let name: Rc<str> = self.reader.text(open + 1).into();
+        let sampled = match (self.meaning(&name), self.globals.get(&name)) {
+            (Some(Meaning::Sampler(sampled)), _) => Some(sampled.clone()),
+            (None, Some(Global::Sampler(texture))) => {
+                let texture = *texture;
+                Some(self.sampled(texture))
+            }
+            (None, Some(Global::Unsupported(message))) => {
+                return self.reader.unsupported(open + 1, message.clone());
+            }
+            _ => None,
+        };
+        let sampled = sampled.filter(|_| args.first().is_some_and(|first| first.len() == 1));
+        let Some(sampled) = sampled else {
+            let message = format!("\"{name}\" is not a texture this function can read");
+            return self.reader.unsupported(open + 1, message);
+        };
+        let given = args.len();
+        let most = usize::from(call.offset)
+            + match call.kind {
+                CallKind::Size => 2,
+                CallKind::Sample if call.offset => 3,
+                CallKind::Sample | CallKind::Lod | CallKind::Fetch => 3,
+                CallKind::Grad => 4,
+            };
+        let least = match call.kind {
+            CallKind::Size => 1,
+            CallKind::Sample if call.offset => 3,
+            CallKind::Sample | CallKind::Fetch if !call.offset => 2,
+            _ => most,
+        };
+        if !(least..=most).contains(&given) {
+            let message = format!(
+                "{} does not take {given} arguments",
+                self.reader.text(index)
+            );
+            return Err(self.reader.fault(SourceErrorKind::Parse, index, message));
+        }
+        self.texture_text(index, call, &sampled, &args)?;
+        Ok(close)
+    }
+
+    fn texture_text(
+        &mut self,
+        at: usize,
+        call: TextureCall,
+        from: &Sampled,
+        args: &[Range<usize>],
+    ) -> Outcome<()> {
+        let arg = |index: usize| args.get(index).cloned();
+        let source = format!("sampler2D({}, {})", from.texture, from.sampler);
+        let fetch = call.kind == CallKind::Fetch;
+        if call.kind == CallKind::Size {
+            self.raw(at, &format!("textureSize({source}, "));
+            self.wrapped(at, "int(", arg(1), "0", "))")?;
+            return Ok(());
+        }
+        // The offset is the last argument, except that a bias may follow it.
+        let (level, offset) = match (call.kind, call.offset) {
+            (CallKind::Sample, true) => (arg(3), arg(2)),
+            (CallKind::Grad, true) => (arg(2), arg(4)),
+            (_, true) => (arg(2), arg(3)),
+            (_, false) => (arg(2), None),
+        };
+        let vertex = self.reader.stage == ShaderStage::Vertex;
+        let name = match call.kind {
+            CallKind::Fetch => "texelFetch",
+            CallKind::Grad => "textureGrad",
+            CallKind::Sample if !vertex => "texture",
+            _ => "textureLod",
+        };
+        self.raw(at, &format!("{name}({source},"));
+        let flips = from.flip != "0.0";
+        if flips {
+            self.raw(at, if fetch { "mako_texel(" } else { "mako_uv(" });
+        }
+        self.wrapped(
+            at,
+            if call.project { "mako_project(" } else { "(" },
+            arg(1),
+            "",
+            ")",
+        )?;
+        if let Some(offset) = offset {
+            let open = if fetch { "+ ivec2(" } else { "+ vec2(" };
+            self.wrapped(at, open, Some(offset), "", ")")?;
+            if !fetch {
+                self.raw(at, &format!("/ vec2(textureSize({source}, 0))"));
+            }
+        }
+        if fetch && flips {
+            self.raw(at, &format!(", textureSize({source},"));
+            self.wrapped(at, "int(", level.clone(), "0", "))")?;
+        }
+        if flips {
+            self.raw(at, &format!(", {})", from.flip));
+        }
+        match call.kind {
+            CallKind::Fetch => self.wrapped(at, ", int(", level, "0", ")")?,
+            CallKind::Lod => self.wrapped(at, ", float(", level, "0.0", ")")?,
+            CallKind::Grad => {
+                self.wrapped(at, ", (", level, "", ")")?;
+                self.wrapped(at, ", (", arg(3), "", ")")?;
+            }
+            CallKind::Sample if vertex => self.raw(at, ", 0.0"),
+            CallKind::Sample if level.is_some() => {
+                self.wrapped(at, ", float(", level, "", ")")?;
+            }
+            CallKind::Sample | CallKind::Size => {}
+        }
+        self.raw(at, ")");
+        Ok(())
+    }
+
+    fn wrapped(
+        &mut self,
+        at: usize,
+        open: &str,
+        arg: Option<Range<usize>>,
+        otherwise: &str,
+        close: &str,
+    ) -> Outcome<()> {
+        self.raw(at, open);
+        match arg {
+            Some(arg) => self.rewrite(arg)?,
+            None => self.raw(at, otherwise),
+        }
+        self.raw(at, close);
+        Ok(())
+    }
+
+    fn builtin(&mut self, index: usize, name: &str, end: usize) -> Outcome<usize> {
+        let next = index + 1;
+        let vertex = self.reader.stage == ShaderStage::Vertex;
+        if let Some(attribute) = ATTRIBUTES.iter().position(|(known, ..)| *known == name)
+            && vertex
+        {
+            self.attributes.insert(attribute);
+            let input = ATTRIBUTES
+                .get(attribute)
+                .map_or("", |(_, _, input, _)| input);
+            self.raw(index, input);
+            return Ok(next);
+        }
+        let indexed = self.reader.is(next, "[");
+        match name {
+            "gl_TextureMatrix" if indexed => {
+                let close = self.reader.after_group(next, end);
+                let inner = Some(next + 1..close.saturating_sub(1));
+                self.wrapped(index, "mako_texture_matrix(", inner, "0", ")")?;
+                return Ok(close);
+            }
+            "gl_Fog" if self.reader.is(next, ".") => {
+                let value = match self.reader.text(next + 1) {
+                    "color" => "vec4(mako.fog_color.xyz, 1.0)",
+                    "density" => "mako.fog_params.z",
+                    "start" => "mako.fog_params.x",
+                    "end" => "mako.fog_params.y",
+                    "scale" => "(1.0 / (mako.fog_params.y - mako.fog_params.x))",
+                    other => {
+                        let message = format!("gl_Fog.{other} is not supported");
+                        return self.reader.unsupported(index, message);
+                    }
+                };
+                self.raw(index, value);
+                return Ok(next + 2);
+            }
+            "gl_FragData" if !vertex => {
+                let number = integer(self.reader.text(next + 1)).filter(|_| indexed);
+                let number = number.filter(|_| self.reader.is(next + 2, "]"));
+                let Some(number @ 0..=7) = number else {
+                    let message = "gl_FragData needs a number from 0 to 7";
+                    return self.reader.unsupported(index, message);
+                };
+                self.outputs.insert(number as u32);
+                self.raw(index, &format!("mako_out{number}"));
+                return Ok(next + 3);
+            }
+            "gl_FragColor" if !vertex => {
+                self.frag_color = true;
+                self.outputs.insert(0);
+                self.raw(index, "mako_out0");
+            }
+            "gl_FragCoord" => self.raw(index, "mako_FragCoord"),
+            "gl_PointSize" => self.raw(index, "mako_point_size"),
+            "gl_VertexID" => self.raw(index, "int(gl_VertexIndex)"),
+            "gl_InstanceID" => self.raw(index, "int(gl_InstanceIndex)"),
+            "gl_ModelViewMatrixInverse" => self.raw(index, "inverse(mako.model_view)"),
+            "gl_ProjectionMatrixInverse" => self.raw(index, "inverse(mako.projection)"),
+            "gl_ModelViewProjectionMatrixInverse" => {
+                self.raw(index, "inverse(mako.model_view_proj)");
+            }
+            _ if name.starts_with("gl_MultiTexCoord") => self.raw(index, SAMPLE_COORD_ZERO),
+            _ if UNIFORMS.iter().any(|(known, ..)| *known == name) => {
+                self.raw(index, &format!("mako_u_{name}"));
+            }
+            _ => self.copy(index),
+        }
+        Ok(next)
+    }
+
+    fn header(&self, body: &str) -> String {
+        let mut header = String::from("#version 450 core\n");
+        header += layout::GLOBALS_GLSL;
+        let mut aliases = String::new();
+        for (name, _, value) in UNIFORMS {
+            if value != "mako_texture_matrix" {
+                aliases += &format!("#define mako_u_{name} {value}\n");
+            }
+        }
+        for (name, text) in HELPERS {
+            // The projection aliases bring in the depth matrices.
+            let by_alias = match name {
+                "mako_depth_to_gl" => body.contains("mako_u_gbufferProjection"),
+                "mako_depth_from_gl" => body.contains("mako_u_gbufferProjectionInverse"),
+                _ => false,
+            };
+            if by_alias || body.contains(name) {
+                header += text;
+            }
+        }
+        header += &aliases;
+        let group = layout::TEXTURES_GROUP;
+        for Texture { name, binding } in &self.textures {
+            header += &format!(
+                "layout(set = {group}, binding = {binding}) uniform texture2D mako_tex_{name};\n"
+            );
+        }
+        for (name, binding) in [
+            ("mako_linear_sampler", layout::LINEAR_SAMPLER_BINDING),
+            ("mako_nearest_sampler", layout::NEAREST_SAMPLER_BINDING),
+        ] {
+            if body.contains(name) {
+                header += &format!(
+                    "layout(set = {group}, binding = {binding}) uniform sampler {name};\n"
+                );
+            }
+        }
+        for (_, ty, input, location) in self
+            .attributes
+            .iter()
+            .filter_map(|index| ATTRIBUTES.get(*index))
+        {
+            header += &format!("layout(location = {location}) in {ty} {input};\n");
+        }
+        for output in &self.outputs {
+            // Writes without a draw buffer go nowhere.
+            let target = match self.is_drawn(*output) {
+                true => format!("layout(location = {output}) out "),
+                false => String::new(),
+            };
+            header += &format!("{target}vec4 mako_out{output};\n");
+        }
+        if body.contains("mako_ftransform") {
+            header +=
+                "vec4 mako_ftransform() { return mako.model_view_proj * mako_in_position; }\n";
+        }
+        header
+    }
+
+    fn is_drawn(&self, output: u32) -> bool {
+        (output as usize) < self.draw_buffers
+    }
+}
+
+/// One stage as GLSL 450, and what it needs.
+struct Stage {
+    glsl: String,
+    /// The original file and line of each line of `glsl`.
+    lines: Vec<Option<(u32, u32)>>,
+    textures: BTreeSet<Texture>,
+    attributes: Vec<u32>,
+    outputs: Vec<u8>,
+    warnings: Vec<String>,
+}
+
+fn rewrite_stage(
+    reader: Reader,
+    items: &[Item],
+    links: &HashMap<String, Link>,
+    draw_buffers: usize,
+) -> Outcome<Stage> {
+    let vertex = reader.stage == ShaderStage::Vertex;
+    let mut this = Rewriter {
+        reader,
+        links,
+        draw_buffers,
+        globals: HashMap::new(),
+        scopes: vec![HashMap::new()],
+        structs: HashSet::new(),
+        declared: HashSet::new(),
+        out: Vec::new(),
+        textures: BTreeSet::new(),
+        attributes: BTreeSet::new(),
+        outputs: BTreeSet::new(),
+        frag_color: false,
+        prologue: String::new(),
+        epilogue: String::new(),
+        has_main: false,
+        warnings: Vec::new(),
+    };
+    for item in items {
+        this.item(item)?;
+    }
+    if !this.has_main {
+        let message = "there is no main function";
+        return Err(Fault {
+            line: None,
+            ..this.reader.fault(SourceErrorKind::Parse, 0, message)
+        });
+    }
+    if vertex {
+        this.epilogue += "    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n";
+    }
+    if this.frag_color {
+        // gl_FragColor goes to every draw buffer.
+        for output in 1..this.draw_buffers as u32 {
+            if this.outputs.insert(output) {
+                this.epilogue += &format!("    mako_out{output} = mako_out0;\n");
+            }
+        }
+    }
+    let (body, places) = render(&this.out);
+    let header = this.header(&body);
+    let mut lines = vec![None; header.matches('\n').count()];
+    lines.extend(places.into_iter().map(Some));
+    let (prologue, epilogue) = (&this.prologue, &this.epilogue);
+    let glsl =
+        format!("{header}{body}void main() {{\n{prologue}    mako_user_main();\n{epilogue}}}\n");
+    let outputs = this.outputs.iter().filter(|output| this.is_drawn(**output));
+    Ok(Stage {
+        glsl,
+        lines,
+        outputs: outputs.map(|output| *output as u8).collect(),
+        attributes: this
+            .attributes
+            .iter()
+            .filter_map(|index| ATTRIBUTES.get(*index).map(|(.., location)| *location))
+            .collect(),
+        textures: this.textures,
+        warnings: this.warnings,
+    })
+}
+
+fn causes(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        text += &format!(": {cause}");
+        source = cause.source();
+    }
+    text
+}
+
+fn to_wgsl(stage: &Stage, kind: ShaderStage, files: &[String]) -> Outcome<String> {
+    let place = |span: naga::Span| -> Option<(u32, u32)> {
+        let start = span.to_range()?.start.min(stage.glsl.len());
+        let before = stage.glsl.as_bytes().get(..start)?;
+        let line = before.iter().filter(|byte| **byte == b'\n').count();
+        stage.lines.get(line).copied().flatten()
+    };
+    let fault = |kind, message: String, place: Option<(u32, u32)>| Fault {
+        kind,
+        file: place
+            .and_then(|(file, _)| files.get(file as usize))
+            .or(files.first())
+            .cloned()
+            .unwrap_or_default(),
+        line: place.map(|(_, line)| line),
+        message,
+    };
+    let parsed = naga::front::glsl::Frontend::default().parse(&kind.into(), &stage.glsl);
+    let mut module = parsed.map_err(|errors| {
+        let placed = errors
+            .errors
+            .iter()
+            .map(|error| (error, place(error.meta)))
+            .collect::<Vec<_>>();
+        let first = placed.iter().find(|(_, place)| place.is_some());
+        let (message, place) = first
+            .or(placed.first())
+            .map_or_else(Default::default, |(error, place)| {
+                (error.to_string(), *place)
+            });
+        fault(SourceErrorKind::Parse, message, place)
+    })?;
+    for entry in &mut module.entry_points {
+        entry.name = match kind {
+            ShaderStage::Vertex => layout::VERTEX_ENTRY,
+            _ => layout::FRAGMENT_ENTRY,
+        }
+        .to_owned();
+    }
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::empty(),
+    )
+    .validate(&module)
+    .map_err(|error| {
+        // The function's own span is in here too, but it starts before what is wrong in it.
+        let spans = error.spans().filter_map(|(span, _)| {
+            let place = place(*span)?;
+            Some((span.to_range()?.start, place))
+        });
+        let place = spans
+            .max_by_key(|(start, _)| *start)
+            .map(|(_, place)| place);
+        fault(SourceErrorKind::Validate, causes(error.as_inner()), place)
+    })?;
+    let flags = naga::back::wgsl::WriterFlags::empty();
+    naga::back::wgsl::write_string(&module, &info, flags)
+        .map_err(|error| fault(SourceErrorKind::Write, causes(&error), None))
+}
+
+/// What a constant like `colortex1Format` sets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Setting {
+    Format,
+    Clear,
+    ClearColor,
+}
+
+fn buffer_setting(name: &str) -> Option<(u8, Setting)> {
+    [
+        ("ClearColor", Setting::ClearColor),
+        ("Clear", Setting::Clear),
+        ("Format", Setting::Format),
+    ]
+    .into_iter()
+    .find_map(|(suffix, setting)| Some((color_target(name.strip_suffix(suffix)?)?, setting)))
+}
+
+/// `const` settings of a `colortexN`, as far as the pack has them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BufferSettings {
+    /// The OpenGL name, like `RGBA16F`. OptiFine's default is `RGBA`.
+    pub format: Option<String>,
+    pub clear: Option<bool>,
+    pub clear_color: Option<[f32; 4]>,
+}
+
+fn read_settings(tokens: &[Token], into: &mut BTreeMap<u8, BufferSettings>) {
+    for (at, _) in tokens.iter().enumerate().filter(|(_, t)| t.is("const")) {
+        let rest = tokens.get(at + 2..).unwrap_or_default();
+        let [name, equals, value, more @ ..] = rest else {
+            continue;
+        };
+        let Some((buffer, setting)) = buffer_setting(&name.text).filter(|_| equals.is("=")) else {
+            continue;
+        };
+        let settings = into.entry(buffer).or_default();
+        match setting {
+            Setting::Format => settings.format = Some(value.text.to_string()),
+            Setting::Clear => settings.clear = Some(!value.is("false")),
+            Setting::ClearColor => {
+                let mut color = [0.0; 4];
+                let mut parts = color.iter_mut();
+                let mut sign = 1.0;
+                for token in more.iter().take_while(|token| !token.is(";")) {
+                    if token.is("-") {
+                        sign = -1.0;
+                    } else if token.kind == Kind::Number {
+                        let number = token.text.trim_end_matches(['f', 'F']).parse::<f32>();
+                        if let Some((part, number)) = parts.next().zip(number.ok()) {
+                            *part = sign * number;
+                        }
+                        sign = 1.0;
+                    }
+                }
+                settings.clear_color = Some(color);
+            }
+        }
+    }
+}
+
+pub(crate) struct Directives {
+    pub draw_buffers: Vec<u8>,
+    pub settings: BTreeMap<u8, BufferSettings>,
+}
+
+/// The settings in a fragment shader: some are code, some are in comments. The last one counts.
+pub(crate) fn directives(source: &Preprocessed) -> Result<Directives, Fault> {
+    let mut found = Directives {
+        draw_buffers: vec![0],
+        settings: BTreeMap::new(),
+    };
+    for comment in &source.comments {
+        let body = comment.text.strip_prefix("/*");
+        let Some(body) = body.map(|body| body.trim_end_matches("*/")) else {
+            continue;
+        };
+        read_settings(&lex(body, comment.file, comment.line), &mut found.settings);
+        let text = body.trim();
+        let list: Option<Vec<&str>> = if let Some(list) = text.strip_prefix("DRAWBUFFERS:") {
+            Some(list.trim().split("").filter(|c| !c.is_empty()).collect())
+        } else {
+            text.strip_prefix("RENDERTARGETS:")
+                .map(|list| list.split(',').map(str::trim).collect())
+        };
+        let Some(list) = list else { continue };
+        let mut buffers = Vec::with_capacity(list.len());
+        for name in &list {
+            let buffer = name.parse::<u8>().ok();
+            let buffer = buffer.filter(|n| u32::from(*n) < layout::COLORTEX_COUNT);
+            match buffer.filter(|buffer| !buffers.contains(buffer)) {
+                Some(buffer) => buffers.push(buffer),
+                None => {
+                    return Err(Fault {
+                        kind: SourceErrorKind::Unsupported,
+                        file: source
+                            .files
+                            .get(comment.file as usize)
+                            .cloned()
+                            .unwrap_or_default(),
+                        line: Some(comment.line),
+                        message: format!("cannot draw to the buffers in \"{text}\""),
+                    });
+                }
+            }
+        }
+        found.draw_buffers = buffers;
+    }
+    read_settings(&source.tokens, &mut found.settings);
+    Ok(found)
+}
+
+/// A program that went through the whole translation.
+pub(crate) struct Translated {
+    pub vertex_wgsl: String,
+    pub fragment_wgsl: String,
+    pub outputs: Vec<u8>,
+    pub vertex_inputs: Vec<u32>,
+    pub textures: Vec<u32>,
+    pub warnings: Vec<String>,
+}
+
+/// `dump` gets each stage's name and code as soon as it exists, so also when the next step fails.
+pub(crate) fn translate(
+    mut vertex: Preprocessed,
+    mut fragment: Preprocessed,
+    draw_buffers: usize,
+    dump: &mut dyn FnMut(&str, &str),
+) -> Result<Translated, Fault> {
+    name_legacy_varyings(&mut vertex.tokens, ShaderStage::Vertex);
+    name_legacy_varyings(&mut fragment.tokens, ShaderStage::Fragment);
+    let vertex_reader = Reader {
+        stage: ShaderStage::Vertex,
+        tokens: &vertex.tokens,
+        files: &vertex.files,
+    };
+    let fragment_reader = Reader {
+        stage: ShaderStage::Fragment,
+        tokens: &fragment.tokens,
+        files: &fragment.files,
+    };
+    vertex_reader.check_nesting()?;
+    fragment_reader.check_nesting()?;
+    let vertex_items = vertex_reader.items()?;
+    let fragment_items = fragment_reader.items()?;
+    let mut warnings = Vec::new();
+    let links = link(
+        (&vertex_reader, &vertex_items),
+        (&fragment_reader, &fragment_items),
+        &mut warnings,
+    )?;
+    let vertex_stage = rewrite_stage(vertex_reader, &vertex_items, &links, 0)?;
+    dump("vsh.glsl", &vertex_stage.glsl);
+    let fragment_stage = rewrite_stage(fragment_reader, &fragment_items, &links, draw_buffers)?;
+    dump("fsh.glsl", &fragment_stage.glsl);
+    let vertex_wgsl = to_wgsl(&vertex_stage, ShaderStage::Vertex, &vertex.files)?;
+    dump("vsh.wgsl", &vertex_wgsl);
+    let fragment_wgsl = to_wgsl(&fragment_stage, ShaderStage::Fragment, &fragment.files)?;
+    dump("fsh.wgsl", &fragment_wgsl);
+    let textures = vertex_stage.textures.union(&fragment_stage.textures);
+    let textures: BTreeSet<u32> = textures.map(|texture| texture.binding).collect();
+    warnings.extend(vertex_stage.warnings);
+    warnings.extend(fragment_stage.warnings);
+    Ok(Translated {
+        vertex_wgsl,
+        fragment_wgsl,
+        outputs: fragment_stage.outputs,
+        vertex_inputs: vertex_stage.attributes,
+        textures: textures.into_iter().collect(),
+        warnings,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::files::PackFiles;
+    use crate::preprocess::preprocess;
+
+    struct Built {
+        translated: Translated,
+        draw_buffers: Vec<u8>,
+        settings: BTreeMap<u8, BufferSettings>,
+        glsl: String,
+    }
+
+    fn build(vertex: &str, fragment: &str) -> Result<Built, String> {
+        let files = PackFiles::from_texts(&[("a.vsh", vertex), ("a.fsh", fragment)]);
+        let mut glsl = String::new();
+        let mut run = || -> Result<Built, Fault> {
+            let vertex = preprocess(&files, "a.vsh", &BTreeMap::new())?;
+            let fragment = preprocess(&files, "a.fsh", &BTreeMap::new())?;
+            let found = directives(&fragment)?;
+            let mut dump = |name: &str, text: &str| {
+                if name.ends_with("glsl") {
+                    glsl += text;
+                }
+            };
+            let translated = translate(vertex, fragment, found.draw_buffers.len(), &mut dump)?;
+            Ok(Built {
+                translated,
+                draw_buffers: found.draw_buffers,
+                settings: found.settings,
+                glsl: String::new(),
+            })
+        };
+        let result = run();
+        let mut built = result.map_err(|fault| {
+            let line = fault.line.unwrap_or(0);
+            format!("{}:{line}: {}\n{glsl}", fault.file, fault.message)
+        })?;
+        built.glsl = glsl;
+        for wgsl in [
+            &built.translated.vertex_wgsl,
+            &built.translated.fragment_wgsl,
+        ] {
+            let module =
+                naga::front::wgsl::parse_str(wgsl).map_err(|error| error.emit_to_string(wgsl))?;
+            naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::empty(),
+            )
+            .validate(&module)
+            .map_err(|error| error.emit_to_string(wgsl))?;
+        }
+        Ok(built)
+    }
+
+    fn fragment(source: &str) -> Result<Built, String> {
+        build(DEFAULT_VERTEX, source)
+    }
+
+    /// The error without the code after it.
+    fn failure(result: Result<Built, String>) -> String {
+        let error = result.err().unwrap_or_default();
+        error.lines().next().unwrap_or_default().to_owned()
+    }
+
+    #[test]
+    fn a_legacy_program_becomes_wgsl() -> Result<(), String> {
+        let built = build(
+            "#version 120
+attribute vec3 mc_Entity;
+varying vec2 uv; varying vec4 tint; varying float id; varying mat3 tbn; varying vec3 unused;
+void main() {
+    gl_Position = ftransform();
+    uv = (gl_TextureMatrix[0] * gl_MultiTexCoord0).st;
+    tint = gl_Color; id = mc_Entity.x; unused = gl_Normal;
+    tbn = mat3(gl_NormalMatrix * gl_Normal, vec3(0.0), vec3(1.0));
+    if (id > 5.0) return;
+}",
+            "#version 120
+uniform sampler2D texture; uniform sampler2D gaux1; uniform sampler2D depthtex1;
+varying mat3 tbn; varying vec4 tint; varying vec2 uv; varying float id;
+void main() {
+/* RENDERTARGETS: 0,3 */
+    gl_FragData[0] = texture2D(texture, uv) * tint + texture2DLod(gaux1, uv, 1.0);
+    gl_FragData[1] = vec4(tbn * vec3(id), texture2D(depthtex1, gl_FragCoord.xy).r);
+}",
+        )?;
+        let Built {
+            translated,
+            draw_buffers,
+            ..
+        } = built;
+        assert_eq!(draw_buffers, [0, 3]);
+        assert_eq!(translated.outputs, [0, 1]);
+        assert_eq!(translated.vertex_inputs, [0, 1, 2, 3, 5]);
+        let bindings = [4, layout::DEPTHTEX0_BINDING + 1, layout::TEXTURE_BINDING];
+        assert_eq!(translated.textures, bindings);
+        assert!(translated.vertex_wgsl.contains("fn vs_main("));
+        assert!(translated.fragment_wgsl.contains("fn fs_main("));
+        for binding in [4, 9, 11, 14, 15] {
+            let text = format!("@group(1) @binding({binding})");
+            assert!(translated.fragment_wgsl.contains(&text), "{text}");
+        }
+        assert!(translated.warnings.is_empty(), "{:?}", translated.warnings);
+        Ok(())
+    }
+
+    #[test]
+    fn every_uniform_and_texture_translates() -> Result<(), String> {
+        let mut declared = String::new();
+        let mut used = String::new();
+        for (name, ty, _) in UNIFORMS {
+            if !name.starts_with("gl_") {
+                declared += &format!("uniform {ty} {name};\n");
+            }
+            used += &match ty {
+                "vec3" => format!("x += {name}.x;\n"),
+                "ivec2" => format!("x += float({name}.x);\n"),
+                "mat3" | "mat4" => format!("x += {name}[0][0];\n"),
+                "mat4[]" => format!("x += {name}[1][0][0];\n"),
+                _ => format!("x += float({name});\n"),
+            };
+        }
+        let names = "colortex0 colortex1 colortex2 colortex3 colortex4 colortex5 colortex6 colortex7 \
+            depthtex0 depthtex1 depthtex2 gtexture lightmap noisetex gcolor gdepth gnormal composite \
+            gaux1 gaux2 gaux3 gaux4 texture";
+        for name in names.split_whitespace() {
+            declared += &format!("uniform sampler2D {name};\n");
+            used += &format!("x += texture2D({name}, vec2(x)).x;\n");
+        }
+        let built = fragment(&format!(
+            "{declared}void main() {{ float x = 0.0;\n{used}gl_FragColor = vec4(x); }}"
+        ))?;
+        assert_eq!(built.translated.textures, (0..14).collect::<Vec<_>>());
+        assert!(built.translated.warnings.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn locals_hide_uniforms() -> Result<(), String> {
+        let built = fragment(
+            "uniform float far; uniform vec3 fogColor; uniform int worldTime; uniform float hideGUI;
+struct Light { float far; };
+float half_of(float far) { return far * 0.5; }
+void main() {
+    Light sample; sample.far = far;
+    vec3 fogColor = normalize(fogColor), other = fogColor;
+    { float far = 1.0, worldTime = far; far += worldTime; }
+    gl_FragColor = vec4(fogColor + other, half_of(sample.far) + far + float(worldTime) + hideGUI);
+}",
+        )?;
+        let glsl = &built.glsl;
+        assert!(
+            glsl.contains("vec3 fogColor = normalize( mako_u_fogColor), other = fogColor;"),
+            "{glsl}"
+        );
+        assert!(
+            glsl.contains("float far = 1.0, worldTime = far; far += worldTime;"),
+            "{glsl}"
+        );
+        assert!(
+            glsl.contains("float half_of(float far) { return far * 0.5; }"),
+            "{glsl}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn target_reads_flip_and_samplers_can_be_parameters() -> Result<(), String> {
+        let built = fragment(
+            "#version 130
+uniform sampler2D colortex1; uniform sampler2D lightmap; uniform sampler2D shadowtex0;
+in vec2 texcoord; out vec4 color;
+vec4 blur(sampler2D tex, vec2 uv) { return texture2D(tex, uv) + textureLod(tex, uv, 0); }
+void main() {
+    color = blur(colortex1, texcoord) + blur(lightmap, texcoord);
+    color += texture(colortex1, texture(colortex1, texcoord).xy, 1.0);
+    color += texelFetch(colortex1, ivec2(gl_FragCoord.xy), 0);
+    color += textureOffset(colortex1, texcoord, ivec2(1, 0)) + texture2DProj(lightmap, vec3(texcoord, 1.0));
+    color += textureGrad(colortex1, texcoord, dFdx(texcoord), dFdy(texcoord));
+    color.xy += vec2(textureSize(colortex1, 0));
+}",
+        )?;
+        let glsl = &built.glsl;
+        assert!(
+            glsl.contains("mako_tex_colortex1, mako_linear_sampler, 1.0"),
+            "{glsl}"
+        );
+        assert!(
+            glsl.contains("mako_tex_lightmap, mako_linear_sampler, 0.0"),
+            "{glsl}"
+        );
+        assert!(glsl.contains("-dFdy"), "{glsl}");
+        Ok(())
+    }
+
+    #[test]
+    fn integers_are_flat_and_arrays_pass() -> Result<(), String> {
+        let built = build(
+            "#version 330 compatibility
+out vec2 taps[3]; flat out int kind; out vec4 extra;
+void main() {
+    gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;
+    for (int i = 0; i < 3; i++) { taps[i] = gl_MultiTexCoord0.xy * float(i); }
+    kind = 3; extra = gl_Color;
+}",
+            "#version 330 compatibility
+in vec2 taps[3]; in int kind; in vec3 missing;
+layout(location = 0) out vec3 color;
+void main() { color = vec3(taps[0] + taps[2], float(kind)) + missing; }",
+        )?;
+        assert!(
+            built
+                .glsl
+                .contains("layout(location = 3) flat out int kind;")
+        );
+        assert!(
+            built
+                .glsl
+                .contains("layout(location = 3) flat in int kind;")
+        );
+        assert!(!built.glsl.contains("out vec4 extra"));
+        assert_eq!(built.translated.warnings.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn draw_buffers_and_settings() -> Result<(), String> {
+        let main = "void main() { gl_FragColor = vec4(1.0); }";
+        let plain = fragment(main)?;
+        assert_eq!(
+            (plain.draw_buffers, plain.translated.outputs),
+            (vec![0], vec![0])
+        );
+        let built = fragment(&format!(
+            "/*\nconst int colortex1Format = RGBA16F;\nconst int gaux1Format = R11F_G11F_B10F;\n*/
+const bool colortex1Clear = false;
+const vec4 colortex2ClearColor = vec4(0.5, -1.0, 0.0, 1.0);
+#ifdef NEVER
+/* DRAWBUFFERS:7 */
+#else
+/* DRAWBUFFERS:12 */
+#endif
+// /* DRAWBUFFERS:3 */
+{main}"
+        ))?;
+        assert_eq!(built.draw_buffers, [1, 2]);
+        // gl_FragColor goes to all of them.
+        assert_eq!(built.translated.outputs, [0, 1]);
+        let one = &built.settings[&1];
+        assert_eq!(
+            (one.format.as_deref(), one.clear),
+            (Some("RGBA16F"), Some(false))
+        );
+        assert_eq!(built.settings[&4].format.as_deref(), Some("R11F_G11F_B10F"));
+        assert_eq!(built.settings[&2].clear_color, Some([0.5, -1.0, 0.0, 1.0]));
+        let extra =
+            fragment("void main() { gl_FragData[0] = vec4(1.0); gl_FragData[2] = vec4(1.0); }")?;
+        assert_eq!(extra.translated.outputs, [0]);
+        for bad in ["DRAWBUFFERS:9", "RENDERTARGETS: 1,1", "RENDERTARGETS: 8"] {
+            let error = failure(fragment(&format!("\n/* {bad} */\n{main}")));
+            assert!(error.starts_with("a.fsh:2: cannot draw"), "{error}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn errors_point_at_the_packs_own_line() {
+        let main = |code: &str| {
+            failure(fragment(&format!(
+                "uniform float far;\nuniform sampler2D shadowtex0;\nvoid main() {{\n{code}\n}}"
+            )))
+        };
+        for code in [
+            "float x = missing;",
+            "float x = 1.0 float y;",
+            "vec3 x = vec4(1.0) * mat3(far);",
+            "float x = far + vec3(1.0).w;",
+            "gl_FragColor = texture2D(shadowtex0, vec2(0.0));",
+            "gl_FragColor = texture2D(far, vec2(0.0));",
+        ] {
+            let error = main(code);
+            assert!(error.starts_with("a.fsh:4: "), "{code}: {error}");
+        }
+        let error = failure(fragment(
+            "uniform sampler2D far;\nvarying vec3 texcoord;\nvoid main() { gl_FragColor = texcoord.xyzz; }",
+        ));
+        assert!(error.starts_with("a.fsh:2: "), "{error}");
+        let deep = format!("float x = {}1.0{};", "(".repeat(9999), ")".repeat(9999));
+        assert!(main(&deep).contains("nested"));
+        for code in [
+            "",
+            "float x",
+            "uniform",
+            "uniform float",
+            "void main(",
+            "}",
+            "void f() {}",
+            "int[",
+            "#",
+        ] {
+            assert!(fragment(code).is_err(), "{code}");
+        }
+    }
+}

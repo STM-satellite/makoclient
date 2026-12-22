@@ -35,7 +35,9 @@ mod profiles;
 mod shop;
 pub use profiles::ClipboardRequest;
 mod settings_search;
+mod shaders;
 mod theme_share;
+pub(crate) use shaders::shader_packs_dir;
 use theme_share::ThemeHit;
 pub(crate) use theme_share::themes_dir;
 
@@ -200,6 +202,8 @@ enum Item {
     Setting(usize),
     Scale,
     NickText,
+    ShaderPack,
+    ShaderStatus,
 }
 
 fn rgb_to_hsv(rgb: u32) -> [f32; 3] {
@@ -772,6 +776,8 @@ enum Hit {
     NickField,
     Profile(profiles::ProfileHit),
     ThemeShare(theme_share::ThemeHit),
+    ShaderPack(i8),
+    ShaderReload,
     Flag(Flag),
     Cycle(Cycle, i8),
     Section(usize),
@@ -931,6 +937,8 @@ impl Hit {
                 | Self::CrosshairTab(_)
                 | Self::NickField
                 | Self::ThemeShare(_)
+                | Self::ShaderPack(_)
+                | Self::ShaderReload
                 | Self::Flag(_)
                 | Self::Cycle(..)
                 | Self::Section(_)
@@ -1213,6 +1221,7 @@ pub struct ModMenu {
     nick_edit: Option<Field>,
     profiles: profiles::Profiles,
     theme_share: theme_share::ThemeShare,
+    shaders: shaders::ShaderPanel,
     from_editor: bool,
     importer: Option<Importer>,
 }
@@ -1874,6 +1883,13 @@ fn mod_icon(ui: &mut Ui, id: &str, (cx, cy): (f32, f32), r: f32, color: Color) {
                 ui.stroke(kx, ky, key * r, key * r, color, r * 0.12, w);
             }
         }
+        mako_mods::SHADERS => {
+            ring(ui, (cx, cy), 0.42 * r, w, 0.0, TAU, color);
+            for step in 0..8 {
+                let (s, c) = (step as f32 * PI / 4.0).sin_cos();
+                ui.line(p(0.66 * c, 0.66 * s), p(0.92 * c, 0.92 * s), w, color);
+            }
+        }
         mako_mods::CPS => {
             let (x, y) = p(-0.5, -0.82);
             ui.stroke(x, y, r, 1.64 * r, color, 0.5 * r, w);
@@ -2221,6 +2237,8 @@ fn setting_text(info: &ModInfo, slot: usize, mods: &Mods) -> String {
                 || info.id == mako_mods::CUSTOM_SKY
             {
                 format!("{v:.0}%")
+            } else if info.id == mako_mods::SHADERS {
+                format!("{:.0}%", v * 100.0)
             } else {
                 format!("{v:.1}")
             }
@@ -2404,6 +2422,7 @@ impl ModMenu {
             nick_edit: None,
             profiles: profiles::Profiles::default(),
             theme_share: theme_share::ThemeShare::default(),
+            shaders: shaders::ShaderPanel::default(),
             from_editor: false,
             importer: None,
         }
@@ -4132,6 +4151,8 @@ impl ModMenu {
                 );
             }
             Hit::ThemeShare(action) => self.theme_action(action, mods),
+            Hit::ShaderPack(step) => self.cycle_shader_pack(step * delta, mods),
+            Hit::ShaderReload => self.reload_shaders(),
             Hit::NickField => {
                 let text = codes_to_ampersand(mods.config.nick_text());
                 self.nick_edit = Some(Field::new(&text, MAX_NICK_CHARS));
@@ -6268,6 +6289,9 @@ impl ModMenu {
         let mut items = Vec::new();
         if !general.is_empty() {
             items.push(Item::Section("Options"));
+            if info.id == mako_mods::SHADERS {
+                items.extend([Item::ShaderPack, Item::ShaderStatus]);
+            }
             items.extend(general.into_iter().map(Item::Setting));
             if info.id == NICK_HIDER {
                 items.push(Item::NickText);
@@ -6286,7 +6310,11 @@ impl ModMenu {
     fn item_height(item: Item) -> f32 {
         match item {
             Item::Section(_) => SECTION_H,
-            Item::Setting(_) | Item::Scale | Item::NickText => ROW_H + ROW_GAP,
+            Item::Setting(_)
+            | Item::Scale
+            | Item::NickText
+            | Item::ShaderPack
+            | Item::ShaderStatus => ROW_H + ROW_GAP,
         }
     }
 
@@ -6392,6 +6420,9 @@ impl ModMenu {
                 return None;
             }
         }
+        if info.id == mako_mods::SHADERS {
+            self.shader_sync(mods);
+        }
         let column = (body.w * 0.58).floor();
         let list = Rect::new(body.x, y, column, body.y + body.h - y);
         let items = Self::mod_items(info);
@@ -6425,6 +6456,8 @@ impl ModMenu {
                 Item::Section(title) => self.section(ui, (row.x, row_y), row.w, title),
                 Item::Setting(slot) => self.draw_setting(ui, row, index, slot, mods),
                 Item::NickText => self.nick_row(ui, row, mods),
+                Item::ShaderPack => self.shader_pack_row(ui, row, mods),
+                Item::ShaderStatus => self.shader_status_row(ui, row, mods),
                 Item::Scale => {
                     self.setting_row(ui, row, "Scale", None);
                     let track = Self::right_control(row, SLIDER_W, SLIDER_H);

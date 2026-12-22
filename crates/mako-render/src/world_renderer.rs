@@ -54,7 +54,7 @@ const fn id_attribute(location: u32) -> [wgpu::VertexAttribute; 1] {
 }
 
 const SECTION_ID: [wgpu::VertexAttribute; 1] = id_attribute(1);
-const SECTION_ID_LAYOUT: wgpu::VertexBufferLayout<'static> = id_layout(&SECTION_ID);
+pub(crate) const SECTION_ID_LAYOUT: wgpu::VertexBufferLayout<'static> = id_layout(&SECTION_ID);
 
 fn instance_ids(device: &wgpu::Device, count: u32) -> wgpu::Buffer {
     let ids: Vec<u32> = (0..count).collect();
@@ -206,7 +206,45 @@ pub struct WorldStats {
 
 struct Page {
     buffer: wgpu::Buffer,
+    /// Four bytes per vertex: which block it is from. Only there while a shader pack asks for it.
+    entities: Option<wgpu::Buffer>,
     free: FreeList,
+}
+
+/// How a shader pack draws one kind of terrain. Its own bind groups have to be set already.
+pub(crate) struct PackTerrain<'a> {
+    pub pipeline: &'a wgpu::RenderPipeline,
+    /// Where the pipeline has the terrain's own bind group.
+    pub group: u32,
+    /// Whether it reads the block of each vertex, from vertex buffer 2.
+    pub entities: bool,
+}
+
+/// What `mc_Entity` is per block state: `(id << 4) | meta`, with an id from the pack or the block's own.
+pub(crate) type EntityTable = Box<[i32]>;
+
+/// `mc_Entity` where the block is not known.
+const NO_ENTITY: i32 = -16;
+
+const ENTITY_SIZE: u64 = std::mem::size_of::<i32>() as u64;
+
+fn entity_buffer(device: &wgpu::Device, vertices: u32) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("section blocks"),
+        size: u64::from(vertices) * ENTITY_SIZE,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// The entity stream of a section with `len` vertices.
+fn entity_stream(table: &[i32], blocks: &[u16], len: u32, out: &mut Vec<i32>) {
+    out.clear();
+    for block in blocks {
+        let entity = table.get(usize::from(*block)).copied();
+        out.extend_from_slice(&[entity.unwrap_or(NO_ENTITY); 4]);
+    }
+    out.resize(len as usize, NO_ENTITY);
 }
 
 #[derive(Clone, Copy)]
@@ -332,6 +370,10 @@ pub struct WorldRenderer {
     culling_now: bool,
     translucent: Vec<u32>,
     translucent_at: Vec<u32>,
+    /// By slot, the block state of each quad.
+    blocks: Vec<Box<[u16]>>,
+    entity_table: Option<EntityTable>,
+    entity_scratch: Vec<i32>,
 }
 
 fn section_origin(pos: SectionPos, tint_base: u32) -> [u32; 4] {
@@ -818,6 +860,94 @@ impl WorldRenderer {
             culling_now: false,
             translucent: Vec::new(),
             translucent_at: Vec::new(),
+            blocks: Vec::new(),
+            entity_table: None,
+            entity_scratch: Vec::new(),
+        }
+    }
+
+    pub(crate) fn layout(&self) -> &wgpu::BindGroupLayout {
+        &self.layout
+    }
+
+    /// Starts (or stops) keeping the block of each vertex on the GPU.
+    pub(crate) fn set_entity_table(&mut self, table: Option<EntityTable>) {
+        self.entity_table = table;
+        let Some(table) = &self.entity_table else {
+            for page in &mut self.pages {
+                page.entities = None;
+            }
+            return;
+        };
+        for page in &mut self.pages {
+            page.entities
+                .get_or_insert_with(|| entity_buffer(&self.device, self.page_vertices));
+        }
+        for (slot, section) in self.slots.iter().enumerate() {
+            let Some(section) = section else { continue };
+            let blocks = self.blocks.get(slot).map_or(&[][..], |blocks| blocks);
+            entity_stream(table, blocks, section.len, &mut self.entity_scratch);
+            if let Some(buffer) = &self.pages[section.page as usize].entities {
+                self.queue.write_buffer(
+                    buffer,
+                    u64::from(section.offset) * ENTITY_SIZE,
+                    bytemuck::cast_slice(&self.entity_scratch),
+                );
+            }
+        }
+    }
+
+    fn keep_blocks(&mut self, slot: u32, mesh: &SectionMesh, page: usize, offset: u32) {
+        let slot = slot as usize;
+        if self.blocks.len() <= slot {
+            self.blocks.resize_with(slot + 1, Box::default);
+        }
+        self.blocks[slot] = mesh.blocks.as_slice().into();
+        if let (Some(table), Some(buffer)) = (&self.entity_table, &self.pages[page].entities) {
+            let len = mesh.vertices.len() as u32;
+            entity_stream(table, &mesh.blocks, len, &mut self.entity_scratch);
+            self.queue.write_buffer(
+                buffer,
+                u64::from(offset) * ENTITY_SIZE,
+                bytemuck::cast_slice(&self.entity_scratch),
+            );
+        }
+    }
+
+    /// Draws one kind of terrain (0 opaque, 1 cutout, 2 translucent), with a shader pack's pipeline if there is
+    /// one. `late` is the second half of two-phase culling.
+    pub(crate) fn draw_kind(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        kind: usize,
+        late: bool,
+        look: Option<&PackTerrain<'_>>,
+    ) {
+        let kinds = kind..kind + 1;
+        if self.culling_now && kind != TRANSLUCENT {
+            self.draw_culled_with(pass, kinds, u32::from(late), look);
+        } else if !late {
+            let batched = self.multi_draw && kind != TRANSLUCENT;
+            self.draw_kinds_with(pass, kinds, batched, look);
+        }
+    }
+
+    fn set_look(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        kind: usize,
+        look: Option<&PackTerrain<'_>>,
+    ) {
+        pass.set_pipeline(look.map_or(&self.pipelines[kind], |look| look.pipeline));
+    }
+
+    fn set_page(&self, pass: &mut wgpu::RenderPass<'_>, page: u32, look: Option<&PackTerrain<'_>>) {
+        let page = &self.pages[page as usize];
+        pass.set_vertex_buffer(0, page.buffer.slice(..));
+        if look.is_some_and(|look| look.entities)
+            && let Some(entities) = &page.entities
+        {
+            pass.set_vertex_buffer(2, entities.slice(..));
         }
     }
 
@@ -959,6 +1089,7 @@ impl WorldRenderer {
             u64::from(tint_base) * 4,
             bytemuck::cast_slice(tints),
         );
+        self.keep_blocks(slot, mesh, page, offset);
         self.resident_vertices += u64::from(len);
         self.slots[slot as usize] = Some(GpuSection {
             pos,
@@ -1296,16 +1427,26 @@ impl WorldRenderer {
         kinds: std::ops::Range<usize>,
         phase: u32,
     ) {
+        self.draw_culled_with(pass, kinds, phase, None);
+    }
+
+    fn draw_culled_with(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        kinds: std::ops::Range<usize>,
+        phase: u32,
+        look: Option<&PackTerrain<'_>>,
+    ) {
         let Some(cull) = &self.cull else {
             return;
         };
-        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_bind_group(look.map_or(0, |look| look.group), &self.bind_group, &[]);
         pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         pass.set_vertex_buffer(1, self.section_ids.slice(..));
         for kind in kinds {
-            pass.set_pipeline(&self.pipelines[kind]);
+            self.set_look(pass, kind, look);
             for (page, command, count, room) in cull.draws(kind, phase) {
-                pass.set_vertex_buffer(0, self.pages[page as usize].buffer.slice(..));
+                self.set_page(pass, page, look);
                 pass.multi_draw_indexed_indirect_count(
                     &cull.commands,
                     command,
@@ -1323,6 +1464,9 @@ impl WorldRenderer {
         };
         self.release_allocation(slot);
         self.slots[slot as usize] = None;
+        if let Some(blocks) = self.blocks.get_mut(slot as usize) {
+            *blocks = Box::default();
+        }
         self.free_slots.push(slot);
         if let Some(cull) = &self.cull {
             cull.write_record(&self.queue, slot, &Record::default());
@@ -1362,7 +1506,12 @@ impl WorldRenderer {
                 let buffer = self.take_page_buffer();
                 let mut free = FreeList::new(self.page_vertices);
                 let offset = free.alloc(len)?;
-                self.pages.push(Page { buffer, free });
+                let entities = self.entity_table.is_some();
+                self.pages.push(Page {
+                    buffer,
+                    entities: entities.then(|| entity_buffer(&self.device, self.page_vertices)),
+                    free,
+                });
                 Some((self.pages.len() - 1, offset))
             }
             None => None,
@@ -1757,10 +1906,20 @@ impl WorldRenderer {
         kinds: std::ops::Range<usize>,
         batched: bool,
     ) {
+        self.draw_kinds_with(pass, kinds, batched, None);
+    }
+
+    fn draw_kinds_with(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        kinds: std::ops::Range<usize>,
+        batched: bool,
+        look: Option<&PackTerrain<'_>>,
+    ) {
         if self.visible.is_empty() {
             return;
         }
-        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_bind_group(look.map_or(0, |look| look.group), &self.bind_group, &[]);
         pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         pass.set_vertex_buffer(1, self.section_ids.slice(..));
         if batched {
@@ -1768,19 +1927,19 @@ impl WorldRenderer {
                 return;
             };
             for kind in kinds {
-                pass.set_pipeline(&self.pipelines[kind]);
+                self.set_look(pass, kind, look);
                 for group in &self.draw_groups[kind] {
                     if group.count == 0 {
                         continue;
                     }
-                    pass.set_vertex_buffer(0, self.pages[group.page as usize].buffer.slice(..));
+                    self.set_page(pass, group.page, look);
                     pass.multi_draw_indexed_indirect(indirect, group.offset, group.count);
                 }
             }
             return;
         }
         for kind in kinds {
-            pass.set_pipeline(&self.pipelines[kind]);
+            self.set_look(pass, kind, look);
             let mut page = u32::MAX;
             let mut draw = |v: &Visible| {
                 let Some(s) = &self.slots[v.slot as usize] else {
@@ -1791,7 +1950,7 @@ impl WorldRenderer {
                 }
                 if page != s.page {
                     page = s.page;
-                    pass.set_vertex_buffer(0, self.pages[page as usize].buffer.slice(..));
+                    self.set_page(pass, page, look);
                 }
                 let pass_start: u32 = s.counts[..kind].iter().sum();
                 let mask = layout_mask(kind, v.mask(kind));
@@ -1969,6 +2128,7 @@ mod tests {
                 connectivity: Connectivity::OPEN,
                 tints: [0xFF_FFFF; crate::mesher::PALETTE_SIZE],
                 bounds: crate::mesher::SECTION_BOUNDS,
+                blocks: vec![1 << 4],
             },
         );
         assert_eq!(r.section_count(), 1);
@@ -1992,6 +2152,7 @@ mod tests {
             connectivity: Connectivity::OPEN,
             tints: [0xFF_FFFF; crate::mesher::PALETTE_SIZE],
             bounds: crate::mesher::SECTION_BOUNDS,
+            blocks: vec![2 << 4],
         }
     }
 

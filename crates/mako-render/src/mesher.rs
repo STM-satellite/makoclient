@@ -466,6 +466,9 @@ pub struct SectionMesh {
     pub connectivity: Connectivity,
     pub tints: [u32; PALETTE_SIZE],
     pub bounds: [[i8; 3]; 2],
+    /// The 1.8.9 block state (`(id << 4) | meta`) of each quad, for shader packs. Empty if there are none to
+    /// give, as in a 1.21.11 world.
+    pub blocks: Vec<u16>,
 }
 
 pub const SECTION_BOUNDS: [[i8; 3]; 2] = [[0; 3], [16; 3]];
@@ -479,6 +482,7 @@ impl Default for SectionMesh {
             connectivity: Connectivity::OPEN,
             tints: [WHITE_TINT; PALETTE_SIZE],
             bounds: SECTION_BOUNDS,
+            blocks: Vec::new(),
         }
     }
 }
@@ -712,6 +716,8 @@ pub struct Mesher {
     padded: Box<[BlockState; PAD_VOLUME]>,
     light: Box<[u8; PAD_VOLUME]>,
     lists: [[Vec<PackedVertex>; FACE_SLOTS]; 3],
+    /// The block state of each quad in `lists`.
+    blocks: [[Vec<u16>; FACE_SLOTS]; 3],
     tables: &'static RenderTables,
     flags: &'static [u32],
     flood_stack: Vec<u16>,
@@ -737,6 +743,7 @@ impl Mesher {
             padded: Box::new([BlockState::AIR; PAD_VOLUME]),
             light: Box::new([0; PAD_VOLUME]),
             lists: Default::default(),
+            blocks: Default::default(),
             tables: render_tables(),
             flags: neighbour_flags(),
             flood_stack: Vec::new(),
@@ -780,6 +787,9 @@ impl Mesher {
         self.pots.clear();
         self.pots.extend_from_slice(&snap.pots);
         for list in self.lists.iter_mut().flatten() {
+            list.clear();
+        }
+        for list in self.blocks.iter_mut().flatten() {
             list.clear();
         }
         let connectivity = self.connectivity();
@@ -826,6 +836,7 @@ impl Mesher {
         let padded = cells.padded;
         let models = self.models.or_else(block_models::installed);
         let lists = &mut self.lists;
+        let blocks = &mut self.blocks;
         let pots = &self.pots;
         let tinter = &mut self.tinter;
         for y in 0..SECTION_SIZE {
@@ -880,6 +891,7 @@ impl Mesher {
                                     origin,
                                     (tinter, model_state::dynamic_tint(state)),
                                 );
+                                name_quads(&mut blocks[pass], &lists[pass], FACE_CROSS, state);
                             }
                         }
                         continue;
@@ -895,6 +907,7 @@ impl Mesher {
                     };
                     let origin = [x as u32, y as u32, z as u32];
                     let lists = &mut lists[pass];
+                    let blocks = &mut blocks[pass];
                     if info.kind == RenderKind::Cross {
                         let (tile, kind) = cross_look(tables, padded, i, info);
                         let tint = tinter.slot(kind, origin);
@@ -913,6 +926,7 @@ impl Mesher {
                             VertexLight::flat(cells.cell_light(i)),
                             &mut lists[FACE_CROSS as usize],
                         );
+                        name_quads(blocks, lists, FACE_CROSS, state);
                         continue;
                     }
                     let top_rotation =
@@ -972,6 +986,7 @@ impl Mesher {
                                 &lights,
                                 (tint, flow::flow_angle(flow)),
                             );
+                            name_quads(blocks, lists, FACE_CROSS, state);
                             continue;
                         }
                         let slot = if shared_leaf_face {
@@ -988,6 +1003,7 @@ impl Mesher {
                             &lights,
                             (rotation, tint),
                         );
+                        name_quads(blocks, lists, slot as u32, state);
                     }
                 }
             }
@@ -1008,8 +1024,31 @@ impl Mesher {
             face_counts,
             connectivity,
             tints: self.tinter.palette,
+            blocks: pack_blocks(&self.blocks),
         }
     }
+}
+
+/// Notes that the quads added to a list since the last call are from `state`.
+fn name_quads(
+    blocks: &mut [Vec<u16>; FACE_SLOTS],
+    lists: &[Vec<PackedVertex>; FACE_SLOTS],
+    slot: u32,
+    state: BlockState,
+) {
+    let slot = slot as usize;
+    blocks[slot].resize(lists[slot].len() / 4, state.0);
+}
+
+/// In the order of [`pack_lists`].
+fn pack_blocks(blocks: &[[Vec<u16>; FACE_SLOTS]; 3]) -> Vec<u16> {
+    let mut packed = Vec::with_capacity(blocks.iter().flatten().map(Vec::len).sum());
+    for (blocks, order) in blocks.iter().zip(PASS_SLOT_ORDER) {
+        for slot in order {
+            packed.extend_from_slice(&blocks[slot]);
+        }
+    }
+    packed
 }
 
 pub(crate) type PackedLists = (Vec<PackedVertex>, [u32; 3], [[u32; FACE_SLOTS]; 3]);
@@ -1435,6 +1474,28 @@ mod tests {
         let w = world();
         assert!(mesh(&w, 0, 0, 0).is_empty());
         assert!(mesh(&w, 5, 5, 5).is_empty());
+    }
+
+    #[test]
+    fn every_quad_knows_its_block() {
+        let mut w = world();
+        let stone = BlockState::new(1, 0);
+        let water = BlockState::new(9, 0);
+        let flower = BlockState::new(37, 0);
+        w.set_block(1, 1, 1, stone);
+        w.set_block(5, 1, 5, water);
+        w.set_block(9, 1, 9, flower);
+        let m = mesh(&w, 0, 0, 0);
+        assert_eq!(m.blocks.len(), m.quad_count());
+        let [opaque, cutout, _] = m.counts.map(|count| count as usize / 4);
+        assert!(m.blocks[..opaque].iter().all(|b| *b == stone.0));
+        assert!(
+            m.blocks[opaque..opaque + cutout]
+                .iter()
+                .all(|b| *b == flower.0)
+        );
+        assert!(m.blocks[opaque + cutout..].iter().all(|b| *b == water.0));
+        assert_eq!((opaque, cutout, m.blocks.len()), (6, 2, 14));
     }
 
     #[test]

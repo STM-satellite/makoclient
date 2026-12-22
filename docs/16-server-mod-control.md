@@ -110,6 +110,7 @@ Sent once, right after the client's `REGISTER`:
 | `nametag` | Nametag | No. It changes only how the client draws name tags: the dark box, a text shadow and the size. Name tag text, range and who gets a tag stay vanilla, and nothing is sent. Off by default. |
 | `glint_color` | Glint color | No. It only changes the color and scroll speed of the drawn enchantment glint and, with "Shiny potions", draws it on potions. |
 | `motion_blur` | Motion blur | No. It blends the drawn frames. Off by default. |
+| `shaders` | Shaders | No. It runs a shader pack over the drawn world, before the HUD. It sends nothing. Off by default. |
 | `particle_changer` | Particle changer | No. It draws crit and sharpness particles 1 to 5 times and at another size. "Always show on your hits" draws your own crits once from the local hit, using the same vanilla conditions the client already checks (falling, not on the ground, ladder or water, no blindness, enchanted weapon), and skips the server's echo of that hit. It never shows a crit vanilla would not show. Off by default. |
 | `environment` | Fog, time and weather | No. It changes only the drawn time of day (preset or a custom tick), weather (for example always clear), fog start and clouds. It sends nothing; the server's time and weather are untouched. Off by default. |
 | `menu_blur` | Menu blur | No. It blurs the drawn game behind menus, inventories and screens and sets its saturation. Off by default. |

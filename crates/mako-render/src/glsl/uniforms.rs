@@ -1,0 +1,405 @@
+//! The uniforms of OptiFine packs.
+
+use std::f32::consts::TAU;
+
+use glam::{DVec3, IVec3, Mat3, Mat4, Vec3, Vec4};
+use mako_shaderpack::layout::MakoPackGlobals;
+use mako_world::Medium;
+
+use crate::daylight::{Environment, FogShape, UNLIMITED_FOG_CHUNKS};
+use crate::shader_pipeline::{COUNTER_WRAP, DAY_TICKS, FRAME_WRAP, POSITION_WRAP, ease_wetness};
+
+/// How long OptiFine's sun, moon and up vectors are.
+const DIRECTION_LENGTH: f32 = 100.0;
+const EYE_BRIGHTNESS_HALF_LIFE: f32 = 0.5;
+const BLINDNESS_FADE_TICKS: f32 = 20.0;
+const NEAR: f32 = 0.05;
+/// Where the sky is in the depth buffer, as in `sky.wgsl`.
+const SKY_DEPTH: f32 = 0.999_999_5;
+/// OpenGL's clip space depth from ours.
+const TO_GL: Mat4 = Mat4::from_cols(
+    Vec4::X,
+    Vec4::Y,
+    Vec4::new(0.0, 0.0, 2.0, 0.0),
+    Vec4::new(0.0, 0.0, -1.0, 1.0),
+);
+
+/// What only OptiFine packs want to know about the player.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShaderPlayer {
+    /// The 1.8.9 id of the item in the hand, -1 for none.
+    pub held_item: i32,
+    /// The light level of that item as a block.
+    pub held_light: u8,
+    /// Block and sky light level at the eyes, 0 to 15.
+    pub eye_light: [u8; 2],
+    pub hide_gui: bool,
+}
+
+impl Default for ShaderPlayer {
+    fn default() -> Self {
+        Self {
+            held_item: -1,
+            held_light: 0,
+            eye_light: [0, 15],
+            hide_gui: false,
+        }
+    }
+}
+
+/// Everything a frame needs, in Mako's own terms.
+pub(crate) struct GlslFrame<'a> {
+    /// Maps positions relative to `origin`.
+    pub view: Mat4,
+    pub proj: Mat4,
+    pub hand_view: Mat4,
+    pub hand_proj: Mat4,
+    pub feet: DVec3,
+    pub origin: IVec3,
+    /// The eye relative to `origin`.
+    pub eye: Vec3,
+    pub seconds: f64,
+    pub world_time: f64,
+    pub environment: &'a Environment,
+    pub medium: Medium,
+    pub night_vision: f32,
+    pub blindness: i32,
+    pub render_chunks: Option<u32>,
+    pub strength: f32,
+    pub debug_view: bool,
+    pub player: ShaderPlayer,
+}
+
+/// What is drawn: each has its own matrices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Space {
+    /// Positions relative to the render origin.
+    World,
+    /// Positions relative to the eye, at the back of the depth range.
+    Sky,
+    /// Positions relative to the eye.
+    Clouds,
+    Hand,
+    /// Positions from (0, 0) at the bottom left to (1, 1).
+    Screen,
+}
+
+pub(super) const SPACES: [Space; 5] = [
+    Space::World,
+    Space::Sky,
+    Space::Clouds,
+    Space::Hand,
+    Space::Screen,
+];
+
+/// What carries over from one frame to the next.
+#[derive(Debug, Default)]
+pub(super) struct History {
+    frame: u32,
+    last: Option<Last>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Last {
+    seconds: f64,
+    feet: DVec3,
+    wetness: f32,
+    eye_brightness: [f32; 2],
+}
+
+fn wrap(position: DVec3) -> Vec3 {
+    DVec3::new(
+        position.x % POSITION_WRAP,
+        position.y,
+        position.z % POSITION_WRAP,
+    )
+    .as_vec3()
+}
+
+fn normal_matrix(model_view: Mat4) -> Mat4 {
+    let part = Mat3::from_mat4(model_view);
+    let normal = part.inverse().transpose();
+    Mat4::from_mat3(if normal.is_finite() { normal } else { part })
+}
+
+impl GlslFrame<'_> {
+    /// The projection for `space` (with our depth range) and what goes before it.
+    fn matrices(&self, space: Space) -> (Mat4, Mat4) {
+        let from_eye = self.view * Mat4::from_translation(self.eye);
+        match space {
+            Space::World => (self.proj, self.view),
+            Space::Clouds => (self.proj, from_eye),
+            Space::Sky => {
+                let mut rows = self.proj.transpose();
+                rows.z_axis = rows.w_axis * SKY_DEPTH;
+                (rows.transpose(), from_eye)
+            }
+            Space::Hand => (self.hand_proj, self.hand_view),
+            Space::Screen => (
+                Mat4::orthographic_rh(0.0, 1.0, 0.0, 1.0, -1.0, 1.0),
+                Mat4::IDENTITY,
+            ),
+        }
+    }
+
+    /// The uniform block for each of [`SPACES`].
+    pub(super) fn globals(
+        &self,
+        size: (u32, u32),
+        history: &mut History,
+    ) -> [MakoPackGlobals; SPACES.len()] {
+        let env = self.environment;
+        let light = self.player.eye_light;
+        let eye_brightness = light.map(|level| f32::from(level.min(15)) * 16.0);
+        let last = history.last.unwrap_or(Last {
+            seconds: self.seconds,
+            feet: self.feet,
+            wetness: env.weather.rain,
+            eye_brightness,
+        });
+        let passed = (self.seconds - last.seconds).max(0.0) as f32;
+        let wetness = ease_wetness(last.wetness, env.weather.rain, passed);
+        let keep = 0.5_f32.powf(passed / EYE_BRIGHTNESS_HALF_LIFE);
+        let [block, sky] = eye_brightness;
+        let smooth = [
+            block + (last.eye_brightness[0] - block) * keep,
+            sky + (last.eye_brightness[1] - sky) * keep,
+        ];
+        let frame = history.frame;
+        *history = History {
+            frame: (frame + 1) % FRAME_WRAP,
+            last: Some(Last {
+                seconds: self.seconds,
+                feet: self.feet,
+                wetness,
+                eye_brightness: smooth,
+            }),
+        };
+
+        // `view` is relative to the origin, but a pack's gbufferModelView is relative to cameraPosition.
+        let view =
+            self.view * Mat4::from_translation((self.feet - self.origin.as_dvec3()).as_vec3());
+        let camera = wrap(self.feet);
+        // The step since the last frame stays right where the position wraps.
+        let previous = camera - (self.feet - last.feet).as_vec3();
+        let toward = |direction: Vec3| {
+            let turned = view.transform_vector3(direction).normalize_or_zero();
+            (turned * DIRECTION_LENGTH).extend(0.0).to_array()
+        };
+        let sun_angle = (env.angle + 0.25).rem_euclid(1.0);
+        let (sin, cos) = (TAU * env.angle).sin_cos();
+        let sun = Vec3::new(-sin, cos, 0.0);
+        let shadow_light = if sun_angle < 0.5 { sun } else { -sun };
+        let far = self.render_chunks.unwrap_or(UNLIMITED_FOG_CHUNKS) as f32 * 16.0;
+        let (fog_start, fog_end, fog_density) = match env.shape {
+            FogShape::Distance => (env.far * env.fog_start, env.far, 0.0),
+            FogShape::Linear { start, end } => (start, end, 0.0),
+            FogShape::Exponential(density) => (env.far * env.fog_start, env.far, density),
+        };
+        let medium = match self.medium {
+            Medium::Air => 0.0,
+            Medium::Water => 1.0,
+            Medium::Lava => 2.0,
+        };
+        let flag = |on: bool| f32::from(u8::from(on));
+        let (width, height) = (size.0 as f32, size.1 as f32);
+        let base = MakoPackGlobals {
+            view: view.to_cols_array_2d(),
+            view_inv: view.inverse().to_cols_array_2d(),
+            proj: self.proj.to_cols_array_2d(),
+            proj_inv: self.proj.inverse().to_cols_array_2d(),
+            camera_pos: camera.extend(0.0).to_array(),
+            render_origin: camera.extend(0.0).to_array(),
+            screen_size: [width, height, 1.0 / width, 1.0 / height],
+            time: [
+                (self.seconds % COUNTER_WRAP) as f32,
+                self.world_time.rem_euclid(DAY_TICKS) as f32,
+                frame as f32,
+                sun_angle,
+            ],
+            fog_color: Vec3::from(env.fog).extend(1.0).to_array(),
+            env: [
+                env.weather.rain,
+                wetness,
+                self.strength,
+                flag(self.debug_view),
+            ],
+            prev_camera_pos: previous.extend(0.0).to_array(),
+            sun_pos: toward(sun),
+            moon_pos: toward(-sun),
+            shadow_light_pos: toward(shadow_light),
+            up_pos: toward(Vec3::Y),
+            sky_color: Vec3::from(env.sky).extend(1.0).to_array(),
+            fog_params: [fog_start, fog_end, fog_density, medium],
+            eye_params: [block, sky, smooth[0], smooth[1]],
+            vision_params: [
+                self.night_vision,
+                (self.blindness as f32 / BLINDNESS_FADE_TICKS).clamp(0.0, 1.0),
+                NEAR,
+                far,
+            ],
+            misc_params: [
+                width / height,
+                self.player.held_item as f32,
+                f32::from(self.player.held_light),
+                flag(self.player.hide_gui),
+            ],
+            model_view: Mat4::IDENTITY.to_cols_array_2d(),
+            projection: Mat4::IDENTITY.to_cols_array_2d(),
+            model_view_proj: Mat4::IDENTITY.to_cols_array_2d(),
+            normal_mat: Mat4::IDENTITY.to_cols_array_2d(),
+            texture_mat: Mat4::IDENTITY.to_cols_array_2d(),
+        };
+        SPACES.map(|space| {
+            let (proj, model_view) = self.matrices(space);
+            let projection = TO_GL * proj;
+            MakoPackGlobals {
+                model_view: model_view.to_cols_array_2d(),
+                projection: projection.to_cols_array_2d(),
+                model_view_proj: (projection * model_view).to_cols_array_2d(),
+                normal_mat: normal_matrix(model_view).to_cols_array_2d(),
+                ..base
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::mem::offset_of;
+
+    use super::*;
+    use crate::daylight::{SkyState, WeatherView};
+    use crate::shader_pipeline::MakoPackGlobals as Native;
+
+    fn environment(time: f64) -> Environment {
+        let state = SkyState {
+            time,
+            ..SkyState::default()
+        };
+        Environment::with_weather(state, Some(8), WeatherView::default())
+    }
+
+    fn frame(environment: &Environment) -> GlslFrame<'_> {
+        let eye = Vec3::new(0.5, 0.62, 0.25);
+        GlslFrame {
+            view: Mat4::from_rotation_x(0.3)
+                * Mat4::from_rotation_y(0.7)
+                * Mat4::from_translation(-eye),
+            proj: Mat4::perspective_rh(1.2, 1.5, 0.05, 1000.0),
+            hand_view: Mat4::IDENTITY,
+            hand_proj: Mat4::perspective_rh(1.2, 1.5, 0.05, 10.0),
+            feet: DVec3::new(1_000_025.5, 64.0, -1_000_026.75),
+            origin: IVec3::new(1_000_025, 65, -1_000_027),
+            eye,
+            seconds: 10.0,
+            world_time: 6000.0,
+            environment,
+            medium: Medium::Water,
+            night_vision: 0.5,
+            blindness: 10,
+            render_chunks: Some(8),
+            strength: 1.0,
+            debug_view: false,
+            player: ShaderPlayer {
+                held_item: 276,
+                held_light: 14,
+                eye_light: [3, 15],
+                hide_gui: true,
+            },
+        }
+    }
+
+    fn point(matrix: [[f32; 4]; 4], at: Vec3) -> Vec3 {
+        Mat4::from_cols_array_2d(&matrix).project_point3(at)
+    }
+
+    #[test]
+    fn the_first_352_bytes_are_the_block_wgsl_packs_get() {
+        assert_eq!(size_of::<Native>(), 352);
+        assert_eq!(offset_of!(MakoPackGlobals, prev_camera_pos), 352);
+        macro_rules! same {
+            ($($field:ident)*) => {
+                $(assert_eq!(offset_of!(MakoPackGlobals, $field), offset_of!(Native, $field));)*
+            };
+        }
+        same!(view view_inv proj proj_inv camera_pos render_origin screen_size time fog_color env);
+        // Not only the offsets: the bytes of one, read as the other, are the same fields.
+        let env = environment(6000.0);
+        let glsl = frame(&env).globals((640, 480), &mut History::default())[0];
+        let bytes = &bytemuck::bytes_of(&glsl)[..352];
+        let native: Native = bytemuck::pod_read_unaligned(bytes);
+        assert_eq!(bytemuck::bytes_of(&native), bytes);
+        assert_eq!(native.env, glsl.env);
+        assert_eq!(native.view, glsl.view);
+    }
+
+    #[test]
+    fn world_positions_agree_through_every_matrix() {
+        let env = environment(6000.0);
+        let input = frame(&env);
+        let [world, sky, clouds, _, screen] = input.globals((640, 480), &mut History::default());
+        // A vertex relative to the origin, and the same place relative to cameraPosition.
+        let vertex = Vec3::new(3.0, -1.0, -7.0);
+        let relative = vertex - (input.feet - input.origin.as_dvec3()).as_vec3();
+        let in_view = point(world.model_view, vertex);
+        assert!(in_view.abs_diff_eq(point(world.view, relative), 1e-4));
+        assert!(point(world.view_inv, in_view).abs_diff_eq(relative, 1e-4));
+        // OpenGL's depth from -1 to 1, ours from 0 to 1.
+        let gl = point(world.model_view_proj, vertex);
+        let ours = input.proj.project_point3(in_view);
+        assert!((gl.z - (ours.z * 2.0 - 1.0)).abs() < 1e-5);
+        assert_eq!(world.proj, input.proj.to_cols_array_2d());
+        // The eye is where the clouds and the sky are measured from.
+        assert!(point(clouds.model_view, Vec3::ZERO).abs_diff_eq(Vec3::ZERO, 1e-5));
+        let ahead = input.view.inverse().transform_vector3(Vec3::NEG_Z);
+        let depth = point(sky.model_view_proj, ahead * 16.0).z;
+        assert!((depth * 0.5 + 0.5 - SKY_DEPTH).abs() < 1e-6, "{depth}");
+        // (0, 0) is the bottom left of the screen.
+        let corner = point(screen.model_view_proj, Vec3::ZERO);
+        assert!(corner.truncate().abs_diff_eq(glam::Vec2::NEG_ONE, 1e-6));
+        assert_eq!(screen.texture_mat, Mat4::IDENTITY.to_cols_array_2d());
+    }
+
+    #[test]
+    fn every_uniform_has_its_value() {
+        let env = environment(6000.0);
+        let input = frame(&env);
+        let mut history = History::default();
+        let first = input.globals((640, 480), &mut history)[0];
+        assert_eq!(first.camera_pos, [1.5, 64.0, -2.75, 0.0]);
+        assert_eq!(first.camera_pos, first.prev_camera_pos);
+        assert_eq!(first.render_origin, first.camera_pos);
+        assert_eq!(first.eye_params, [48.0, 240.0, 48.0, 240.0]);
+        assert_eq!(first.vision_params, [0.5, 0.5, 0.05, 128.0]);
+        assert_eq!(first.misc_params, [640.0 / 480.0, 276.0, 14.0, 1.0]);
+        assert_eq!(first.fog_params[3], 1.0);
+        assert!((first.time[3] - 0.25).abs() < 1e-3);
+        // Noon: the sun is straight up, and it is what casts shadows.
+        for axis in 0..3 {
+            assert!((first.sun_pos[axis] - first.up_pos[axis]).abs() < 0.5);
+            assert_eq!(first.sun_pos[axis], -first.moon_pos[axis]);
+        }
+        assert_eq!(first.shadow_light_pos, first.sun_pos);
+        assert!((Vec4::from(first.up_pos).length() - 100.0).abs() < 1e-3);
+
+        // Crossing the wrap keeps the step between the frames.
+        let mut next = frame(&env);
+        next.feet.x += POSITION_WRAP - 1.0;
+        next.seconds += 0.5;
+        next.player.eye_light = [3, 0];
+        let mut before = History::default();
+        let mut close = frame(&env);
+        close.feet.x = next.feet.x - 2.0;
+        close.globals((640, 480), &mut before);
+        let second = next.globals((640, 480), &mut before)[0];
+        assert!((second.camera_pos[0] - second.prev_camera_pos[0] - 2.0).abs() < 1e-3);
+        assert_eq!(second.time[2], 1.0);
+        assert!((second.eye_params[3] - 120.0).abs() < 1e-3);
+
+        let night = environment(18_000.0);
+        let night = frame(&night).globals((640, 480), &mut history)[0];
+        assert_eq!(night.shadow_light_pos, night.moon_pos);
+        assert!(night.time[3] > 0.5);
+    }
+}

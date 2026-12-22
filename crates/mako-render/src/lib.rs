@@ -18,6 +18,7 @@ pub mod first_person;
 pub mod frame_arena;
 pub mod frame_uniforms;
 pub mod frustum;
+mod glsl;
 pub mod gpu;
 pub mod gpu_timing;
 pub mod hearts;
@@ -43,6 +44,7 @@ mod quad_indices;
 pub mod queue_gate;
 mod render_scale;
 pub mod screen_overlay;
+mod shader_pipeline;
 pub mod shadows;
 pub mod skin_mesh;
 pub mod sky;
@@ -72,6 +74,7 @@ pub use entities::{
     skull_gui_uv_shift,
 };
 pub use frustum::{Frustum, OriginFrustum};
+pub use glsl::ShaderPlayer;
 pub use gpu::{
     OpenedGpu, Presented, RenderError, RenderTimings, Renderer, Screenshot, backend_candidates,
     backend_candidates_preferring, gpu_timing_requested, instance_flags, request_gpu_timing,
@@ -97,6 +100,7 @@ pub use player_model::{
     ARMOUR_SLOTS, ArmPose, CAPE_SEGMENTS, CapeShape, CapeSwing, INVENTORY_MODEL_SCALE, PlayerPose,
     name_tag_anchor,
 };
+pub use shader_pipeline::ShaderFrame;
 pub use shadows::{ShadowCaster, ShadowRenderer, Shadows};
 pub use tile_mesh::{StaticMesh, TileBuilder, TileVertex};
 pub use ui::{Color, Particle, TextStyle, Ui, Weight, mc_factor, rgb, rgba};

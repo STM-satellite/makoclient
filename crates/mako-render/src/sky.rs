@@ -347,6 +347,51 @@ struct Pipelines {
     layers: [wgpu::RenderPipeline; Blend::COUNT],
 }
 
+/// The vertices the sky pipelines take.
+pub(crate) const SKY_VERTICES: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: VERTEX_SIZE,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4],
+};
+
+/// The parts of the sky, in the order they are drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SkyPart {
+    /// The sky itself and the glow at the horizon.
+    Base,
+    /// The Custom sky mod.
+    Layers,
+    Stars,
+    Sun,
+    Moon,
+}
+
+impl SkyPart {
+    pub(crate) const ALL: [Self; 5] =
+        [Self::Base, Self::Layers, Self::Stars, Self::Sun, Self::Moon];
+}
+
+/// Half the width of the two sky planes a shader pack gets, and of one of their tiles.
+const PACK_PLANE_HALF: i32 = 384;
+const PACK_PLANE_TILE: i32 = 64;
+
+/// The planes above (y = 1) and below (y = -1) the eye. The shader moves them to their heights.
+fn pack_plane_vertices() -> Vec<SkyVertex> {
+    let mut out = Vec::new();
+    let tiles = PACK_PLANE_HALF / PACK_PLANE_TILE;
+    for y in [1.0, -1.0] {
+        for (x, z) in (-tiles..tiles).flat_map(|x| (-tiles..tiles).map(move |z| (x, z))) {
+            let corner = |dx: i32, dz: i32| {
+                let at = |tile: i32| (tile * PACK_PLANE_TILE) as f32;
+                [at(x + dx), y, at(z + dz)]
+            };
+            let points = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)];
+            out.extend_from_slice(&quad(points, [[0.0; 2]; 4], [1.0; 4]));
+        }
+    }
+    out
+}
+
 pub struct SkyRenderer {
     device: wgpu::Device,
     queue: GatedQueue,
@@ -354,6 +399,9 @@ pub struct SkyRenderer {
     sampler: wgpu::Sampler,
     uniform: wgpu::Buffer,
     vertices: wgpu::Buffer,
+    /// Made when a shader pack first draws the sky.
+    pack_planes: Option<(wgpu::Buffer, u32)>,
+    body_views: [wgpu::TextureView; 2],
     sun_group: wgpu::BindGroup,
     moon_group: wgpu::BindGroup,
     preview_uniform: wgpu::Buffer,
@@ -539,13 +587,7 @@ impl SkyRenderer {
                     module: &shader,
                     entry_point: Some(vertex),
                     compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_SIZE,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x3, 1 => Float32x2, 2 => Float32x4
-                        ],
-                    })],
+                    buffers: &[Some(SKY_VERTICES)],
                 },
                 primitive: Default::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
@@ -631,6 +673,8 @@ impl SkyRenderer {
             sampler,
             uniform,
             vertices,
+            pack_planes: None,
+            body_views: [blank_view.clone(), blank_view],
             sun_group,
             moon_group,
             preview_uniform,
@@ -747,6 +791,7 @@ impl SkyRenderer {
             &self.sampler,
             &moon_view,
         );
+        self.body_views = [sun_view, moon_view];
         self.has_bodies = true;
         self.moon_phase_uploaded = None;
         self.preview_moon_phase = None;
@@ -1116,47 +1161,141 @@ impl SkyRenderer {
     }
 
     fn draw_with(&self, pipelines: &Pipelines, pass: &mut wgpu::RenderPass<'_>) {
-        if !self.active {
+        for part in SkyPart::ALL {
+            self.draw_part_with(pipelines, part, pass);
+        }
+    }
+
+    /// Whether there is anything of this part to draw.
+    pub(crate) fn shows(&self, part: SkyPart) -> bool {
+        self.active
+            && match part {
+                SkyPart::Base => true,
+                SkyPart::Layers => self.draw_count > 0,
+                SkyPart::Stars => self.has_stars,
+                SkyPart::Sun => self.has_bodies && self.show_sun,
+                SkyPart::Moon => self.has_bodies && self.show_moon,
+            }
+    }
+
+    /// One part of `draw_behind`.
+    pub(crate) fn draw_part(&self, part: SkyPart, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_part_with(&self.behind, part, pass);
+    }
+
+    fn draw_part_with(
+        &self,
+        pipelines: &Pipelines,
+        part: SkyPart,
+        pass: &mut wgpu::RenderPass<'_>,
+    ) {
+        if !self.shows(part) {
             return;
         }
         pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.set_bind_group(0, &self.sun_group, &[]);
-        pass.set_pipeline(&pipelines.plane);
-        pass.draw(Self::range(PLANE_START, PLANE_VERTICES), 0..1);
-        if self.has_glow {
-            pass.set_pipeline(&pipelines.glow);
-            pass.draw(Self::range(GLOW_START, GLOW_VERTICES), 0..1);
+        if part != SkyPart::Layers {
+            let moon = part == SkyPart::Moon;
+            let group = if moon {
+                &self.moon_group
+            } else {
+                &self.sun_group
+            };
+            pass.set_bind_group(0, group, &[]);
         }
-        if self.draw_count > 0 {
-            for (slot, &(index, blend)) in self.draws[..self.draw_count].iter().enumerate() {
-                let group = if index == BUILTIN {
-                    self.builtin.as_ref().map(|(_, group)| group)
-                } else {
-                    self.pack.get(index).map(|layer| &layer.group)
-                };
-                let Some(group) = group else {
-                    continue;
-                };
-                pass.set_pipeline(&pipelines.layers[blend.index()]);
-                pass.set_bind_group(0, group, &[]);
-                pass.set_bind_group(1, &self.layer_groups[slot], &[]);
+        match part {
+            SkyPart::Base => {
+                pass.set_pipeline(&pipelines.plane);
                 pass.draw(Self::range(PLANE_START, PLANE_VERTICES), 0..1);
+                if self.has_glow {
+                    pass.set_pipeline(&pipelines.glow);
+                    pass.draw(Self::range(GLOW_START, GLOW_VERTICES), 0..1);
+                }
             }
-            pass.set_bind_group(0, &self.sun_group, &[]);
-        }
-        if self.has_stars {
-            pass.set_pipeline(&pipelines.stars);
-            pass.draw(Self::range(STAR_START, STAR_VERTICES), 0..1);
-        }
-        if self.has_bodies {
-            pass.set_pipeline(&pipelines.body);
-            if self.show_sun {
+            SkyPart::Layers => {
+                for (slot, &(index, blend)) in self.draws[..self.draw_count].iter().enumerate() {
+                    let group = if index == BUILTIN {
+                        self.builtin.as_ref().map(|(_, group)| group)
+                    } else {
+                        self.pack.get(index).map(|layer| &layer.group)
+                    };
+                    let Some(group) = group else {
+                        continue;
+                    };
+                    pass.set_pipeline(&pipelines.layers[blend.index()]);
+                    pass.set_bind_group(0, group, &[]);
+                    pass.set_bind_group(1, &self.layer_groups[slot], &[]);
+                    pass.draw(Self::range(PLANE_START, PLANE_VERTICES), 0..1);
+                }
+            }
+            SkyPart::Stars => {
+                pass.set_pipeline(&pipelines.stars);
+                pass.draw(Self::range(STAR_START, STAR_VERTICES), 0..1);
+            }
+            SkyPart::Sun => {
+                pass.set_pipeline(&pipelines.body);
                 pass.draw(Self::range(SUN_START, 6), 0..1);
             }
-            if self.show_moon {
-                pass.set_bind_group(0, &self.moon_group, &[]);
+            SkyPart::Moon => {
+                pass.set_pipeline(&pipelines.body);
                 pass.draw(Self::range(MOON_START, 6), 0..1);
             }
+        }
+    }
+
+    pub(crate) fn layout(&self) -> &wgpu::BindGroupLayout {
+        &self.layout
+    }
+
+    /// The textures of the sun and the moon.
+    pub(crate) fn body_views(&self) -> &[wgpu::TextureView; 2] {
+        &self.body_views
+    }
+
+    pub(crate) fn prepare_pack(&mut self) {
+        self.pack_planes.get_or_insert_with(|| {
+            let vertices = pack_plane_vertices();
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("sky planes"),
+                size: vertices.len() as u64 * VERTEX_SIZE,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.queue
+                .write_buffer(&buffer, 0, bytemuck::cast_slice(&vertices));
+            (buffer, vertices.len() as u32)
+        });
+    }
+
+    /// Sets the sky's own bind group and vertices for a shader pack's pipelines.
+    pub(crate) fn bind_pack(&self, pass: &mut wgpu::RenderPass<'_>, group: u32) {
+        pass.set_bind_group(group, &self.sun_group, &[]);
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+    }
+
+    /// The two sky planes; the caller sets the pipeline. Call before `bind_pack` or call that again after it.
+    pub(crate) fn draw_pack_planes(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if let Some((buffer, count)) = &self.pack_planes {
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..*count, 0..1);
+        }
+    }
+
+    pub(crate) fn draw_pack_glow(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if self.has_glow {
+            pass.draw(Self::range(GLOW_START, GLOW_VERTICES), 0..1);
+        }
+    }
+
+    /// The stars, the sun or the moon; the caller sets the pipeline.
+    pub(crate) fn draw_pack_part(&self, part: SkyPart, pass: &mut wgpu::RenderPass<'_>) {
+        let range = match part {
+            SkyPart::Stars => Self::range(STAR_START, STAR_VERTICES),
+            SkyPart::Sun => Self::range(SUN_START, 6),
+            SkyPart::Moon => Self::range(MOON_START, 6),
+            SkyPart::Base | SkyPart::Layers => return,
+        };
+        if self.shows(part) {
+            pass.draw(range, 0..1);
         }
     }
 }

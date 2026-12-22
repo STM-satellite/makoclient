@@ -1928,7 +1928,57 @@ struct Range {
     count: u32,
 }
 
+/// Batches 0 and 1 are the entities themselves; the others are labels, glint and such.
+const BODY_LAYERS: usize = 2;
+
+/// Where shader packs find white in the sheet, for quads without a texture. No skin or cape is there.
+const WHITE_ORIGIN: (u32, u32) = (SHEET_WIDTH - WHITE_SIZE, HD_CAPE_TOP);
+const WHITE_SIZE: u32 = 4;
+const _: () = assert!(HD_CAPES as u32 * HD_CAPE_WIDTH <= SHEET_WIDTH - WHITE_SIZE);
+
+/// The middle of the white spot, as a texture coordinate.
+pub(crate) fn white_uv() -> [f32; 2] {
+    let middle = WHITE_SIZE as f32 / 2.0;
+    [
+        (WHITE_ORIGIN.0 as f32 + middle) / SHEET_WIDTH as f32,
+        (WHITE_ORIGIN.1 as f32 + middle) / SHEET_HEIGHT as f32,
+    ]
+}
+
+/// The vertices the entity pipelines take.
+pub(crate) const ENTITY_VERTICES: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: VERTEX_SIZE as u64,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![
+        0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2
+    ],
+};
+
+/// The normals that go with [`ENTITY_VERTICES`] for shader packs.
+pub(crate) const ENTITY_NORMALS: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: 4,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![4 => Snorm8x4],
+};
+
+/// How a shader pack draws entities or the hand. Its own bind groups have to be set already.
+pub(crate) struct PackEntities<'a> {
+    /// For the solid and the translucent quads.
+    pub pipelines: &'a [wgpu::RenderPipeline; BODY_LAYERS],
+    /// Where the pipelines have the entities' own bind group.
+    pub group: u32,
+}
+
+/// The outward normal of a quad, as the index order winds it.
+fn quad_normal(quad: &[EntityVertex; 4]) -> [i8; 4] {
+    let [a, b, c, d] = quad.each_ref().map(|v| Vec3::from(v.pos));
+    // Across both diagonals, so that a quad with two equal corners still has one.
+    let normal = (d - b).cross(c - a).normalize_or(Vec3::Y) * 127.0;
+    [normal.x as i8, normal.y as i8, normal.z as i8, 0]
+}
+
 struct Stream {
+    normals: Option<ArenaSlice>,
     bind_group: wgpu::BindGroup,
     slot: Slot,
     fog: wgpu::Buffer,
@@ -1974,6 +2024,7 @@ impl Stream {
             ],
         });
         Self {
+            normals: None,
             bind_group,
             slot,
             fog,
@@ -1992,8 +2043,9 @@ impl Stream {
         arena: &mut FrameArena,
         (view_proj, origin): (&Mat4, Vec3),
         mesh: &EntityMesh,
-        glint_time: f32,
+        (glint_time, with_normals): (f32, bool),
     ) -> u32 {
+        self.normals = None;
         self.ranges = [Range::default(); LAYERS];
         self.vertices = None;
         if mesh.is_empty() {
@@ -2028,7 +2080,40 @@ impl Stream {
             vertex_at += batch.vertices.len();
         }
         self.vertices = Some(vertices);
+        if with_normals {
+            // Batches lie one after another, so these normals line up with the first vertices.
+            let mut normals: Vec<[i8; 4]> = Vec::with_capacity(vertex_count);
+            for batch in &mesh.batches[..BODY_LAYERS] {
+                for quad in batch.vertices.as_chunks::<4>().0 {
+                    normals.extend_from_slice(&[quad_normal(quad); 4]);
+                }
+            }
+            if !normals.is_empty() {
+                self.normals = arena.upload(bytemuck::cast_slice(&normals));
+            }
+        }
         max_quads
+    }
+
+    fn draw_pack(
+        &self,
+        look: &PackEntities<'_>,
+        indices: &wgpu::Buffer,
+        pass: &mut wgpu::RenderPass<'_>,
+    ) {
+        let (Some(vertices), Some(normals)) = (&self.vertices, &self.normals) else {
+            return;
+        };
+        pass.set_bind_group(look.group, &self.bind_group, &[]);
+        pass.set_vertex_buffer(0, vertices.slice());
+        pass.set_vertex_buffer(1, normals.slice());
+        pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+        for (pipeline, range) in look.pipelines.iter().zip(&self.ranges) {
+            if range.count > 0 {
+                pass.set_pipeline(pipeline);
+                pass.draw_indexed(0..range.count, range.base_vertex, 0..1);
+            }
+        }
     }
 
     fn draw(
@@ -2036,6 +2121,7 @@ impl Stream {
         pipelines: &[wgpu::RenderPipeline; LAYERS],
         indices: &wgpu::Buffer,
         pass: &mut wgpu::RenderPass<'_>,
+        first: usize,
     ) {
         if self.is_empty() {
             return;
@@ -2046,7 +2132,7 @@ impl Stream {
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_vertex_buffer(0, vertices.slice());
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-        for (pipeline, range) in pipelines.iter().zip(&self.ranges) {
+        for (pipeline, range) in pipelines.iter().zip(&self.ranges).skip(first) {
             if range.count == 0 {
                 continue;
             }
@@ -2057,6 +2143,10 @@ impl Stream {
 }
 
 pub struct EntityRenderer {
+    layout: wgpu::BindGroupLayout,
+    sheet_view: wgpu::TextureView,
+    /// Whether a shader pack draws the bodies, which takes normals.
+    with_normals: bool,
     pipelines: [wgpu::RenderPipeline; LAYERS],
     depth_reset: wgpu::RenderPipeline,
     sheet: wgpu::Texture,
@@ -2185,13 +2275,7 @@ impl EntityRenderer {
                         module: &shader,
                         entry_point: Some("vs_main"),
                         compilation_options: Default::default(),
-                        buffers: &[Some(wgpu::VertexBufferLayout {
-                            array_stride: VERTEX_SIZE as u64,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &wgpu::vertex_attr_array![
-                                0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2
-                            ],
-                        })],
+                        buffers: &[Some(ENTITY_VERTICES)],
                     },
                     primitive: wgpu::PrimitiveState {
                         cull_mode: cull,
@@ -2338,6 +2422,9 @@ impl EntityRenderer {
             ENTITY_QUAD_WINDING,
         );
         Self {
+            layout,
+            sheet_view: view,
+            with_normals: false,
             pipelines,
             depth_reset,
             sheet,
@@ -2597,9 +2684,10 @@ impl EntityRenderer {
         mesh: &EntityMesh,
     ) {
         let origin = uniforms.offset(mesh.origin());
+        let look = (self.glint_time, self.with_normals);
         let quads = self
             .world
-            .prepare(uniforms, arena, (view_proj, origin), mesh, self.glint_time);
+            .prepare(uniforms, arena, (view_proj, origin), mesh, look);
         if quads > 0 {
             self.quad_indices.ensure(device, quads);
         }
@@ -2618,7 +2706,7 @@ impl EntityRenderer {
             arena,
             (projection, Vec3::ZERO),
             mesh,
-            self.glint_time,
+            (self.glint_time, false),
         );
         if quads > 0 {
             self.quad_indices.ensure(device, quads);
@@ -2638,7 +2726,7 @@ impl EntityRenderer {
             arena,
             (projection, Vec3::ZERO),
             mesh,
-            self.glint_time,
+            (self.glint_time, self.with_normals),
         );
         if quads > 0 {
             self.quad_indices.ensure(device, quads);
@@ -2656,7 +2744,45 @@ impl EntityRenderer {
 
     pub fn draw_hand(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.hand
-            .draw(&self.pipelines, self.quad_indices.buffer(), pass);
+            .draw(&self.pipelines, self.quad_indices.buffer(), pass, 0);
+    }
+
+    pub(crate) fn layout(&self) -> &wgpu::BindGroupLayout {
+        &self.layout
+    }
+
+    /// The view shader packs read; unlike `sheet_view()` it stays the same.
+    pub(crate) fn pack_sheet(&self) -> &wgpu::TextureView {
+        &self.sheet_view
+    }
+
+    /// Call before the `prepare` functions: whether `draw_pack` and `draw_pack_hand` will be used.
+    pub(crate) fn set_pack(&mut self, queue: &GatedQueue, active: bool) {
+        if active && !self.with_normals {
+            let white = [255; (WHITE_SIZE * WHITE_SIZE * 4) as usize];
+            let layout = Region::image(WHITE_SIZE, WHITE_SIZE);
+            self.write_region(queue, &white, WHITE_ORIGIN, layout);
+        }
+        self.with_normals = active;
+    }
+
+    pub(crate) fn draw_pack(&self, pass: &mut wgpu::RenderPass<'_>, look: &PackEntities<'_>) {
+        self.world.draw_pack(look, self.quad_indices.buffer(), pass);
+    }
+
+    pub(crate) fn draw_pack_hand(&self, pass: &mut wgpu::RenderPass<'_>, look: &PackEntities<'_>) {
+        self.hand.draw_pack(look, self.quad_indices.buffer(), pass);
+    }
+
+    /// What `draw_pack` leaves out: labels, glint, glowing eyes and the world border.
+    pub(crate) fn draw_extras(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let indices = self.quad_indices.buffer();
+        self.world.draw(&self.pipelines, indices, pass, BODY_LAYERS);
+    }
+
+    pub(crate) fn draw_hand_extras(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let indices = self.quad_indices.buffer();
+        self.hand.draw(&self.pipelines, indices, pass, BODY_LAYERS);
     }
 
     pub fn has_gui(&self) -> bool {
@@ -2665,12 +2791,12 @@ impl EntityRenderer {
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.world
-            .draw(&self.pipelines, self.quad_indices.buffer(), pass);
+            .draw(&self.pipelines, self.quad_indices.buffer(), pass, 0);
     }
 
     pub fn draw_gui(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.gui
-            .draw(&self.pipelines, self.quad_indices.buffer(), pass);
+            .draw(&self.pipelines, self.quad_indices.buffer(), pass, 0);
     }
 }
 

@@ -82,7 +82,8 @@ impl Search {
                     }
                     Item::Scale => ("Scale", "Size of the HUD widget"),
                     Item::NickText => ("Name text", "Name to show when Nick hider is on"),
-                    Item::Section(_) => continue,
+                    Item::ShaderPack => ("Shader pack", "The shader pack to run"),
+                    Item::Section(_) | Item::ShaderStatus => continue,
                 };
                 self.add(
                     Target::Mod(index, Some(item)),

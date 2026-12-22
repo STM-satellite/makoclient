@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use glam::{Mat4, Vec3};
 use mako_assets::{BlockAtlas, Image};
+use mako_mods::shader_pack::ProgramSet;
 
 use crate::blur::{BackgroundBlur, BlurLook};
 use crate::boxes::{BoxRenderer, Boxes};
@@ -23,6 +24,7 @@ use crate::first_person::{
 };
 use crate::frame_arena::FrameArena;
 use crate::frame_uniforms::FrameUniforms;
+use crate::glsl::{GlslFrame, GlslPipeline, Parts, Sources, StockLayouts};
 use crate::gpu_timing::{GpuFrame, GpuTimer, GpuTimings, Readback, Section, TimingMode};
 use crate::lod::{LodRenderer, LodStats};
 use crate::lod_layout::{FarDetail, LodConfig, lod_cull_projection, lod_projection};
@@ -40,7 +42,9 @@ pub const POST_PANORAMA: u8 = 2;
 pub const POST_MENU_BLUR: u8 = 4;
 pub const POST_HUD_BLUR: u8 = 8;
 pub const POST_RENDER_SCALE: u8 = 16;
+pub const POST_SHADERS: u8 = 32;
 use crate::screen_overlay::{OverlayView, ScreenOverlay};
+use crate::shader_pipeline::{FrameState, ShaderFrame, ShaderPipeline};
 use crate::shadows::{ShadowRenderer, Shadows};
 use crate::sky::SkyRenderer;
 use crate::tile_mesh::TileVertex;
@@ -156,6 +160,12 @@ pub struct Renderer {
     background_blur: Option<BackgroundBlur>,
     motion_weight: Option<f32>,
     motion_blur: Option<MotionBlur>,
+    shader_frame: Option<ShaderFrame>,
+    shaders: Option<ShaderPipeline>,
+    /// The same for OptiFine packs; at most one of the two is there.
+    glsl: Option<GlslPipeline>,
+    /// The pack that did not build, so it is not tried again, and why.
+    shader_failure: Option<(Arc<ProgramSet>, String)>,
     boxes: Boxes,
     box_renderer: BoxRenderer,
     entities: EntityMesh,
@@ -641,12 +651,19 @@ fn timing_features() -> wgpu::Features {
 async fn open_device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Queue), RenderError> {
     let optional = (wgpu::Features::INDIRECT_FIRST_INSTANCE
         | wgpu::Features::MULTI_DRAW_INDIRECT_COUNT
+        | wgpu::Features::RG11B10UFLOAT_RENDERABLE
         | timing_features())
         & adapter.features();
+    let mut limits = wgpu::Limits::default();
+    // Shader packs draw to several float targets at once.
+    limits.max_color_attachment_bytes_per_sample = limits
+        .max_color_attachment_bytes_per_sample
+        .max(adapter.limits().max_color_attachment_bytes_per_sample);
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("mako"),
             required_features: optional,
+            required_limits: limits,
             memory_hints: wgpu::MemoryHints::Manual {
                 suballocated_device_memory_block_size: 4 * MIB..32 * MIB,
             },
@@ -991,6 +1008,10 @@ impl Renderer {
             background_blur: None,
             motion_weight: None,
             motion_blur: None,
+            shader_frame: None,
+            shaders: None,
+            glsl: None,
+            shader_failure: None,
             boxes: Boxes::default(),
             box_renderer,
             entities: EntityMesh::default(),
@@ -1313,6 +1334,26 @@ impl Renderer {
 
     pub fn set_motion_blur(&mut self, weight: Option<f32>) {
         self.motion_weight = weight;
+    }
+
+    /// The shader pack to run over the world; `None` draws without one and frees its targets.
+    pub fn set_shaders(&mut self, frame: Option<ShaderFrame>) {
+        let same = match (&self.shader_frame, &frame) {
+            (None, None) => true,
+            (Some(old), Some(new)) => Arc::ptr_eq(&old.programs, &new.programs),
+            _ => false,
+        };
+        self.shader_frame = frame;
+        if !same {
+            self.gate.wait_idle();
+            self.queue.flush_deferred();
+            self.rebuild_scene_targets();
+        }
+    }
+
+    /// Why the pack of the last `set_shaders` does not run.
+    pub fn shader_error(&self) -> Option<&str> {
+        self.shader_failure.as_ref().map(|(_, error)| &**error)
     }
 
     pub fn set_background_blur(&mut self, enabled: bool) {
@@ -1860,6 +1901,9 @@ impl Renderer {
         if self.render_scale < render_scale::FULL_PERCENT {
             parts |= POST_RENDER_SCALE;
         }
+        if (self.shaders.is_some() || self.glsl.is_some()) && !self.panorama_active {
+            parts |= POST_SHADERS;
+        }
         parts
     }
 
@@ -1892,6 +1936,71 @@ impl Renderer {
             .as_ref()
             .map_or(&self.depth_view, |scaled| &scaled.depth);
         self.world.set_depth(depth, width, height);
+        self.rebuild_shaders((width, height));
+    }
+
+    fn rebuild_shaders(&mut self, size: (u32, u32)) {
+        let programs = self.shader_frame.as_ref().map(|frame| &frame.programs);
+        let kept = match programs {
+            Some(programs) => {
+                if let Some(shaders) = self.shaders.as_mut().filter(|s| s.runs(programs)) {
+                    shaders.resize(&self.device, size);
+                    return;
+                }
+                let running = self.glsl.as_mut().filter(|glsl| glsl.runs(programs));
+                running.map(|glsl| glsl.resize(&self.device, size))
+            }
+            None => None,
+        };
+        if matches!(kept, Some(Ok(()))) {
+            return;
+        }
+        self.shaders = None;
+        if self.glsl.take().is_some() {
+            self.world.set_entity_table(None);
+            self.entity_renderer.set_pack(&self.queue, false);
+        }
+        let Some(programs) = programs else {
+            self.shader_failure = None;
+            return;
+        };
+        if matches!(&self.shader_failure, Some((failed, _)) if Arc::ptr_eq(failed, programs)) {
+            return;
+        }
+        self.shader_failure = None;
+        let format = self.config.format;
+        let built = match (kept, &programs.glsl) {
+            (Some(Err(error)), _) => Err(error),
+            (_, Some(pack)) => GlslPipeline::new(
+                (&self.device, &self.queue),
+                format,
+                size,
+                (programs, pack),
+                &StockLayouts {
+                    world: self.world.layout(),
+                    entities: self.entity_renderer.layout(),
+                    sky: self.sky.layout(),
+                    clouds: self.clouds.layout(),
+                },
+            )
+            .map(|glsl| {
+                if let Some(table) = glsl.entity_table() {
+                    self.world.set_entity_table(Some(table));
+                }
+                self.entity_renderer
+                    .set_pack(&self.queue, glsl.draws_entities());
+                if glsl.draws_sky() {
+                    self.sky.prepare_pack();
+                }
+                self.glsl = Some(glsl);
+            }),
+            (_, None) => ShaderPipeline::new(&self.device, format, size, programs.clone())
+                .map(|shaders| self.shaders = Some(shaders)),
+        };
+        if let Err(error) = built {
+            log::error!("shader pack {} does not build: {error}", programs.name);
+            self.shader_failure = Some((programs.clone(), error));
+        }
     }
 
     fn draw_frame(
@@ -1958,10 +2067,17 @@ impl Renderer {
         };
         let scaled = self.scaled.as_ref();
         let scene_size = scaled.map_or((self.config.width, self.config.height), ScaledScene::size);
-        let (world_view, world_depth) = match scaled {
+        let (unshaded_view, world_depth) = match scaled {
             Some(scaled) => (&scaled.color, &scaled.depth),
             None => (scene_view, &self.depth_view),
         };
+        let shader_scene = self
+            .shaders
+            .as_ref()
+            .filter(|_| !self.panorama_active)
+            .map(|shaders| shaders.scene_color().clone());
+        let world_view = shader_scene.as_ref().unwrap_or(unshaded_view);
+        let run_glsl = self.glsl.is_some() && !self.panorama_active;
         let aspect = self.config.width as f32 / self.config.height as f32;
         let bob = view_roll(self.view_roll)
             * camera_bob(self.view_bobbing, self.view_bob)
@@ -1976,7 +2092,8 @@ impl Renderer {
             origin,
             eye: camera.eye_offset(),
         }));
-        let far_chunks = (self.sky_state.dimension == Dimension::Overworld)
+        // Far terrain has a depth range of its own, which packs could make no sense of.
+        let far_chunks = (self.sky_state.dimension == Dimension::Overworld && !run_glsl)
             .then(|| self.lod.active_chunks())
             .flatten();
         let sky_state = SkyState {
@@ -1998,6 +2115,63 @@ impl Renderer {
             environment.weather,
             self.sky_state.modern_water_fog,
         );
+        if let (Some(shaders), Some(frame), Some(_)) =
+            (&mut self.shaders, &self.shader_frame, &shader_scene)
+        {
+            let (view, proj) = camera.relative_view_and_proj(aspect, bob, far);
+            shaders.prepare(
+                &self.queue,
+                &FrameState {
+                    view,
+                    proj,
+                    feet: frame.feet,
+                    origin,
+                    seconds: self.started.elapsed().as_secs_f64(),
+                    world_time: self.sky_state.time,
+                    celestial_angle: environment.angle,
+                    fog: environment.fog,
+                    rain: environment.weather.rain,
+                    strength: frame.strength,
+                    debug_view: frame.debug_view,
+                },
+            );
+        }
+        if let (Some(glsl), Some(frame), true) = (&mut self.glsl, &self.shader_frame, run_glsl) {
+            let (view, proj) = camera.relative_view_and_proj(aspect, bob, far);
+            let [sun, moon] = self.sky.body_views().clone();
+            glsl.prepare(
+                &self.device,
+                &self.queue,
+                &GlslFrame {
+                    view,
+                    proj,
+                    hand_view: view_roll(self.view_roll)
+                        * self.hand_offset
+                        * hand_bob_correction(self.view_bobbing, self.view_bob),
+                    hand_proj: hand_projection_fov(aspect, HAND_FOV_DEGREES * self.hand_fov_scale),
+                    feet: frame.feet,
+                    origin,
+                    eye: camera.eye_offset(),
+                    seconds: self.started.elapsed().as_secs_f64(),
+                    world_time: self.sky_state.time,
+                    environment: &environment,
+                    medium: self.sky_state.medium,
+                    night_vision: self.sky_state.night_vision,
+                    blindness: self.sky_state.blindness,
+                    render_chunks: self.world.render_distance(),
+                    strength: frame.strength,
+                    debug_view: frame.debug_view,
+                    player: frame.player,
+                },
+                &self.world.lighting(),
+                Sources {
+                    atlas: self.world.atlas_view().clone(),
+                    sheet: self.entity_renderer.pack_sheet().clone(),
+                    sun,
+                    moon,
+                },
+            );
+        }
         // The fog eye is relative to the render origin, like every world
         // position the shaders compare it with.
         let fog_eye = camera.eye_offset();
@@ -2189,6 +2363,8 @@ impl Renderer {
         let merge_overlay = blur.is_none()
             && motion.is_none()
             && scaled.is_none()
+            && shader_scene.is_none()
+            && !run_glsl
             // The panorama is a post pass: without one it was never drawn.
             && !self.panorama_active;
         self.ui_renderer.prepare(
@@ -2211,13 +2387,45 @@ impl Renderer {
             b: f64::from(environment.fog[2]),
             a: 1.0,
         };
+        let world_depth_end = if shader_scene.is_some() {
+            wgpu::StoreOp::Store
+        } else {
+            wgpu::StoreOp::Discard
+        };
         let gpu_culled = self.world.culls_on_gpu();
         let split = self.world.culls_this_frame() && self.world.cull_splits();
         if self.world.culls_this_frame() {
             self.cull_readback = self.world.cull_early(&mut encoder);
             timer.mark_encoder(&mut encoder, Section::Cull);
         }
-        {
+        let mut glsl = self.glsl.as_mut().filter(|_| run_glsl);
+        if let Some(glsl) = &mut glsl {
+            let late = glsl.draw_world(
+                &mut encoder,
+                &mut Parts {
+                    world: &mut self.world,
+                    sky: &self.sky,
+                    boxes: &self.box_renderer,
+                    shadows: self.entity_shadows.then_some(&self.shadow_renderer),
+                    entities: &self.entity_renderer,
+                    entities_v774: &self.entities_v774_renderer,
+                    tiles: &self.tiles,
+                    cracks: self.cracks.as_ref(),
+                    outline: &self.outline,
+                    weather: &self.weather_renderer,
+                    clouds: &self.clouds,
+                    particles: &self.particles,
+                    water_overlay: &self.water_overlay,
+                    screen_overlay: &self.screen_overlay,
+                    timer,
+                },
+                world_depth,
+                environment.fog,
+            );
+            if split {
+                self.cull_readback = late;
+            }
+        } else {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("world"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2236,7 +2444,7 @@ impl Renderer {
                         store: if split {
                             wgpu::StoreOp::Store
                         } else {
-                            wgpu::StoreOp::Discard
+                            world_depth_end
                         },
                     }),
                     stencil_ops: None,
@@ -2278,7 +2486,7 @@ impl Renderer {
                         view: world_depth,
                         depth_ops: Some(wgpu::Operations {
                             load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Discard,
+                            store: world_depth_end,
                         }),
                         stencil_ops: None,
                     }),
@@ -2344,10 +2552,15 @@ impl Renderer {
         if merge_overlay {
             return encoder;
         }
-        if self.entity_renderer.has_hand()
-            || self.entities_v774_renderer.has_hand()
-            || self.water_overlay.is_active()
-            || self.screen_overlay.is_active()
+        let mut shaders = self.shaders.as_mut().filter(|_| shader_scene.is_some());
+        if let Some(shaders) = &mut shaders {
+            shaders.keep_depth(&mut encoder, world_depth);
+        }
+        if glsl.is_none()
+            && (self.entity_renderer.has_hand()
+                || self.entities_v774_renderer.has_hand()
+                || self.water_overlay.is_active()
+                || self.screen_overlay.is_active())
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("hand"),
@@ -2379,6 +2592,13 @@ impl Renderer {
             self.screen_overlay.draw(&mut pass);
             timer.mark(&mut pass, Section::Hand);
         }
+        let shaded = shaders.is_some() || glsl.is_some();
+        if let Some(shaders) = shaders {
+            shaders.draw(&mut encoder, unshaded_view);
+        }
+        if let Some(glsl) = glsl {
+            glsl.draw(&mut encoder, unshaded_view);
+        }
         let motion_reads_scaled = motion.is_some()
             && self
                 .motion_blur
@@ -2408,7 +2628,11 @@ impl Renderer {
             });
             self.ui_renderer.draw_under_blur(&mut pass);
         }
-        let post = motion.is_some() || self.panorama_active || blur.is_some() || scaled.is_some();
+        let post = shaded
+            || motion.is_some()
+            || self.panorama_active
+            || blur.is_some()
+            || scaled.is_some();
         if let (Some(motion), Some(weight)) = (&mut self.motion_blur, motion) {
             motion.draw(&mut encoder, &self.queue, view, weight);
         }
@@ -2844,7 +3068,9 @@ fn create_depth_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Te
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         })
         .create_view(&Default::default())
@@ -2881,6 +3107,8 @@ mod tests {
     }
 
     use super::*;
+    use crate::shader_pipeline::fixtures;
+    use mako_mods::shader_pack::Pass;
     use wgpu::Backend;
     use wgpu::PresentMode::{Fifo, FifoRelaxed, Immediate, Mailbox};
 
@@ -3042,6 +3270,416 @@ mod tests {
         stamps.push(second);
         assert_eq!(take_inputs(&mut stamps, true), [first, second]);
         assert!(stamps.is_empty());
+    }
+
+    fn test_renderer(backends: wgpu::Backends) -> Option<Renderer> {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends,
+            backend_options: wgpu::BackendOptions {
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let atlas = crate::checker_atlas();
+        pollster::block_on(Renderer::offscreen(&instance, (64, 48), &atlas)).ok()
+    }
+
+    fn shader_frame(programs: Arc<ProgramSet>) -> Option<ShaderFrame> {
+        Some(ShaderFrame {
+            programs,
+            strength: 1.0,
+            debug_view: false,
+            feet: glam::DVec3::new(0.0, 64.0, 0.0),
+            player: Default::default(),
+        })
+    }
+
+    #[test]
+    fn a_shader_pack_draws_with_every_other_post_pass() {
+        let Some(mut renderer) = test_renderer(wgpu::Backends::NOOP) else {
+            panic!("no noop renderer");
+        };
+        let camera = Camera::new(Vec3::new(0.0, 65.6, 0.0), 0.3, 0.1);
+        let pack = fixtures::set(&[
+            (Pass::Composite(0), fixtures::PLAIN),
+            (Pass::Composite(1), fixtures::PLAIN),
+            (Pass::Composite(2), fixtures::PLAIN),
+            (Pass::Final, fixtures::PLAIN),
+        ]);
+        renderer.set_shaders(shader_frame(pack));
+        assert_eq!(renderer.shader_error(), None);
+        for (scale, motion, blur) in [
+            (100, false, false),
+            (100, true, false),
+            (100, false, true),
+            (50, false, false),
+            (50, true, false),
+            (50, false, true),
+        ] {
+            renderer.set_render_scale(scale);
+            renderer.set_motion_blur(motion.then_some(0.5));
+            renderer.set_background_blur(blur);
+            assert!(renderer.capture(&camera).is_ok());
+            assert!(renderer.shaders.is_some());
+        }
+        renderer.resize(80, 40);
+        assert!(renderer.capture(&camera).is_ok());
+        renderer.set_shaders(None);
+        assert!(renderer.shaders.is_none());
+        assert!(renderer.capture(&camera).is_ok());
+    }
+
+    #[test]
+    fn a_broken_shader_pack_falls_back_to_the_stock_picture() {
+        let Some(mut renderer) = test_renderer(wgpu::Backends::NOOP) else {
+            panic!("no noop renderer");
+        };
+        let camera = Camera::new(Vec3::new(0.0, 65.6, 0.0), 0.3, 0.1);
+        let broken = fixtures::set(&[(Pass::Final, "fn fs_main(")]);
+        renderer.set_shaders(shader_frame(broken));
+        assert!(renderer.shaders.is_none());
+        assert!(
+            renderer
+                .shader_error()
+                .is_some_and(|e| e.starts_with("final: "))
+        );
+        renderer.resize(80, 40);
+        assert!(renderer.shader_error().is_some());
+        assert!(renderer.capture(&camera).is_ok());
+        let fixed = fixtures::set(&[(Pass::Final, fixtures::PLAIN)]);
+        renderer.set_shaders(shader_frame(fixed));
+        assert_eq!(renderer.shader_error(), None);
+        assert!(renderer.shaders.is_some());
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn a_shader_pack_shows_real_pixels() {
+        let Some(mut renderer) = test_renderer(wgpu::Backends::VULKAN) else {
+            panic!("no Vulkan adapter");
+        };
+        let camera = Camera::new(Vec3::new(0.0, 65.6, 0.0), 0.3, 0.1);
+        let mut shot = |frame| {
+            renderer.set_shaders(frame);
+            match renderer.capture(&camera) {
+                Ok(image) => image.rgba,
+                Err(error) => panic!("{error}"),
+            }
+        };
+        let stock = shot(None);
+        let plain = fixtures::set(&[
+            (Pass::Composite(0), fixtures::PLAIN),
+            (Pass::Final, fixtures::PLAIN),
+        ]);
+        let shown = shot(shader_frame(plain));
+        let off = stock.iter().zip(&shown).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(off.is_some_and(|off| off <= 1), "{off:?}");
+        let corners = fixtures::set(&[(
+            Pass::Final,
+            "@fragment fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+                let near = textureSample(depthtex1, nearest_sampler, uv);
+                return vec4<f32>(uv, near, 1.0);
+            }",
+        )]);
+        let shown = shot(shader_frame(corners));
+        let (first, last) = (&shown[..3], &shown[shown.len() - 4..shown.len() - 1]);
+        assert!(first[0] < 8 && first[1] < 8 && first[2] == 255, "{first:?}");
+        assert!(last[0] > 247 && last[1] > 247, "{last:?}");
+        assert_eq!(shot(None), stock);
+    }
+
+    const VARYINGS: &str = "#version 120
+varying vec2 uv; varying vec2 lm; varying vec4 tint; varying vec3 normal; varying float block;
+";
+    const VERTEX: &str = "#version 120
+attribute vec4 mc_Entity;
+varying vec2 uv; varying vec2 lm; varying vec4 tint; varying vec3 normal; varying float block;
+void main() {
+    gl_Position = ftransform();
+    uv = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
+    lm = (gl_TextureMatrix[1] * gl_MultiTexCoord1).xy;
+    tint = gl_Color;
+    normal = gl_NormalMatrix * gl_Normal;
+    block = mc_Entity.x;
+}";
+    const LIT: &str =
+        "uniform sampler2D texture; uniform sampler2D lightmap; uniform sampler2D noisetex;
+void main() {
+    vec4 color = texture2D(texture, uv) * tint;
+    color.rgb *= texture2D(lightmap, lm).rgb;
+    color.r += texture2D(noisetex, uv).r * 0.00001;
+";
+    const SCREEN_VERTEX: &str = "#version 120
+varying vec2 uv;
+void main() { gl_Position = ftransform(); uv = gl_MultiTexCoord0.xy; }";
+    const FINAL: &str = "#version 120
+varying vec2 uv; uniform sampler2D colortex0;
+void main() { gl_FragColor = texture2D(colortex0, uv); }";
+
+    fn final_only() -> Result<Arc<ProgramSet>, String> {
+        let files = [("final.vsh", SCREEN_VERTEX), ("final.fsh", FINAL)];
+        crate::glsl::fixtures::load("final-only", &files)
+    }
+
+    /// Draws everything it can and changes nothing. `extra` goes before the main function of the lit program and
+    /// `outputs` to its end.
+    fn plain_glsl(
+        name: &str,
+        extra: &str,
+        outputs: &str,
+        more: &[(&str, &str)],
+    ) -> Result<Arc<ProgramSet>, String> {
+        let lit = format!("{VARYINGS}{extra}{LIT}{outputs}\n}}");
+        let mut files = vec![
+            ("gbuffers_basic.vsh", VERTEX),
+            (
+                "gbuffers_basic.fsh",
+                "#version 120\nvarying vec4 tint; void main() { gl_FragColor = tint; }",
+            ),
+            ("gbuffers_textured_lit.vsh", VERTEX),
+            ("gbuffers_textured_lit.fsh", &lit),
+            ("final.vsh", SCREEN_VERTEX),
+            ("final.fsh", FINAL),
+        ];
+        files.extend_from_slice(more);
+        crate::glsl::fixtures::load(name, &files)
+    }
+
+    /// Grass, glass, water and a flower in front of the camera, a player, and an arm.
+    fn furnish(renderer: &mut Renderer) -> Camera {
+        use mako_world::{BlockState, Column, ColumnPos, SectionPos, World};
+        let mut world = World::new();
+        for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+            world.insert_column(ColumnPos { x, z }, Column::empty());
+        }
+        for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
+            world.set_block(x, 63, z, BlockState::new(2, 0));
+        }
+        for (x, y, id) in [
+            (7, 64, 2),
+            (8, 63, 9),
+            (9, 63, 9),
+            (8, 64, 20),
+            (9, 64, 38),
+            (10, 64, 50),
+        ] {
+            world.set_block(x, y, 9, BlockState::new(id, 0));
+        }
+        let mut mesher = crate::mesher::Mesher::new();
+        for y in 3..=4 {
+            let pos = SectionPos { x: 0, y, z: 0 };
+            let mesh = mesher.mesh_section(&world, pos);
+            renderer.world_mut().update_section(pos, mesh);
+        }
+        let camera = Camera::new(Vec3::new(8.5, 65.6, 13.5), 0.0, -0.35);
+        let entities = renderer.entities_mut();
+        entities.set_origin(camera.render_origin());
+        let arm = crate::entities::HandArm {
+            model: mako_world::SkinModel::Classic,
+            skin: None,
+            textured: false,
+            sleeve: false,
+            light: glam::Mat3::IDENTITY,
+        };
+        entities.hand_arm(Mat4::from_translation(Vec3::new(-2.0, 0.0, -5.0)), &arm);
+        renderer
+            .hand_entities_mut()
+            .hand_arm(Mat4::from_translation(Vec3::new(0.8, -0.6, -1.5)), &arm);
+        renderer.set_render_distance(Some(8));
+        let image = |side: u32, texel: [u8; 4]| Image {
+            width: side,
+            height: side,
+            rgba: texel.repeat((side * side) as usize),
+        };
+        let mut clouds = image(256, [255; 4]);
+        for (n, texel) in clouds.rgba.chunks_exact_mut(4).enumerate() {
+            texel[3] = if (n / 4 + n / 1024) % 2 == 0 { 255 } else { 0 };
+        }
+        assert!(renderer.set_cloud_texture(&clouds));
+        let moon = Image {
+            height: 64,
+            rgba: [200, 200, 220, 255].repeat(128 * 64),
+            ..image(128, [0; 4])
+        };
+        assert!(renderer.set_sky_textures(&image(32, [255, 240, 80, 255]), &moon));
+        renderer.set_sky_state(SkyState {
+            time: 3000.0,
+            ..SkyState::default()
+        });
+        camera
+    }
+
+    #[test]
+    fn a_glsl_pack_draws_everything_with_every_other_post_pass() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?;
+        let camera = furnish(&mut renderer);
+        let composite = "#version 120
+varying vec2 uv;
+uniform sampler2D colortex0; uniform sampler2D colortex1; uniform sampler2D colortex3;
+uniform sampler2D depthtex0; uniform sampler2D depthtex1; uniform sampler2D depthtex2;
+void main() {
+    float depth = texture2D(depthtex0, uv).r + texture2D(depthtex1, uv).r + texture2D(depthtex2, uv).r;
+    /* DRAWBUFFERS:03 */
+    gl_FragData[0] = texture2D(colortex0, uv) + texture2D(colortex1, uv) * depth;
+    gl_FragData[1] = texture2D(colortex3, uv);
+}";
+        let settings = "const int colortex0Format = R11F_G11F_B10F;
+const int colortex1Format = RGBA16F;
+const int colortex2Format = RGB8;
+const bool colortex3Clear = false;
+";
+        let outputs = "/* DRAWBUFFERS:012 */
+    gl_FragData[0] = color;
+    gl_FragData[1] = vec4(normal * 0.5 + 0.5, block);";
+        let more = [
+            ("composite.vsh", SCREEN_VERTEX),
+            ("composite.fsh", composite),
+            ("composite2.vsh", SCREEN_VERTEX),
+            ("composite2.fsh", composite),
+            ("block.properties", "block.100=grass"),
+        ];
+        let plain = "gl_FragColor = color;";
+        for pack in [
+            plain_glsl("everything", settings, outputs, &more)?,
+            plain_glsl("plain", "", plain, &[])?,
+            final_only()?,
+        ] {
+            // The pack's id for grass, the block's own, or none where Mako draws the terrain.
+            let grass = match pack.name.as_str() {
+                "everything" => Some(100 << 4),
+                "plain" => Some(2 << 4),
+                _ => None,
+            };
+            renderer.set_shaders(shader_frame(pack));
+            assert_eq!(renderer.shader_error(), None);
+            for (scale, motion, blur) in [
+                (100, false, false),
+                (50, true, false),
+                (50, false, true),
+                (100, false, false),
+            ] {
+                renderer.set_render_scale(scale);
+                renderer.set_motion_blur(motion.then_some(0.5));
+                renderer.set_background_blur(blur);
+                assert!(renderer.capture(&camera).is_ok());
+                assert!(renderer.glsl.is_some() && renderer.shaders.is_none());
+            }
+            assert_eq!(renderer.post_parts() & POST_SHADERS, POST_SHADERS);
+            let table = renderer.glsl.as_ref().and_then(GlslPipeline::entity_table);
+            assert_eq!(table.map(|table| table[2 << 4]), grass);
+            renderer.set_panorama(true, 0.0);
+            assert!(renderer.capture(&camera).is_ok());
+            renderer.set_panorama(false, 0.0);
+            renderer.resize(80, 40);
+            assert!(renderer.capture(&camera).is_ok());
+            renderer.resize(64, 48);
+        }
+        // WGSL packs still take their own way.
+        renderer.set_shaders(shader_frame(fixtures::set(&[(
+            Pass::Final,
+            fixtures::PLAIN,
+        )])));
+        assert!(renderer.glsl.is_none() && renderer.shaders.is_some());
+        assert!(renderer.capture(&camera).is_ok());
+        renderer.set_shaders(None);
+        assert!(renderer.capture(&camera).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn a_glsl_pack_that_does_not_build_falls_back_to_the_stock_picture() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?;
+        let camera = furnish(&mut renderer);
+        let good = plain_glsl("good", "", "gl_FragColor = color;", &[])?;
+        let mut broken = mako_shaderpack::CompiledPack::clone(good.glsl.as_ref().ok_or("no GLSL")?);
+        for program in &mut broken.programs {
+            if program.program == mako_shaderpack::Program::Final {
+                program.fragment_wgsl += "\nfn broken() -> f32 { return 1u; }\n";
+            }
+        }
+        let broken = Arc::new(ProgramSet {
+            glsl: Some(mako_mods::shader_pack::GlslPack::new(broken)),
+            ..ProgramSet::clone(&good)
+        });
+        renderer.set_shaders(shader_frame(broken));
+        assert!(renderer.glsl.is_none() && renderer.shaders.is_none());
+        let error = renderer.shader_error().ok_or("no error")?;
+        assert!(error.starts_with("final: "), "{error}");
+        assert!(renderer.capture(&camera).is_ok());
+        renderer.set_shaders(shader_frame(good));
+        assert_eq!(renderer.shader_error(), None);
+        assert!(renderer.glsl.is_some());
+        Ok(())
+    }
+
+    /// The average difference of a color channel between two pictures, leaving out the topmost part of them.
+    fn difference(a: &Image, b: &Image, skipped: f32) -> f32 {
+        let start = (a.height as f32 * skipped) as usize * a.width as usize * 4;
+        let channels = a.rgba.iter().zip(&b.rgba).skip(start);
+        let sum: u32 = channels.map(|(a, b)| u32::from(a.abs_diff(*b))).sum();
+        sum as f32 / (a.rgba.len() - start) as f32
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn a_plain_glsl_pack_looks_like_the_stock_picture() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        renderer.resize(320, 240);
+        let camera = furnish(&mut renderer);
+        let mut up = camera.clone();
+        (up.yaw, up.pitch) = (-std::f32::consts::FRAC_PI_2, 0.7);
+        let mut shot = |name: &str, frame| {
+            let camera = if name.starts_with("up") { &up } else { &camera };
+            renderer.set_shaders(frame);
+            if let Some(error) = renderer.shader_error() {
+                return Err(error.to_owned());
+            }
+            // The first frame of two-phase culling draws everything late.
+            renderer
+                .capture(camera)
+                .map_err(|error| error.to_string())?;
+            let image = renderer
+                .capture(camera)
+                .map_err(|error| error.to_string())?;
+            if let Some(dir) = std::env::var_os("MAKO_TEST_SHOTS") {
+                let mut out = format!("P6 {} {} 255\n", image.width, image.height).into_bytes();
+                out.extend(image.rgba.chunks(4).flat_map(|texel| texel[..3].to_vec()));
+                let path = std::path::Path::new(&dir).join(format!("{name}.ppm"));
+                std::fs::write(path, out).map_err(|error| error.to_string())?;
+            }
+            Ok(image)
+        };
+        let stock = shot("stock", None)?;
+        let final_only = final_only()?;
+        let passed = shot("final-only", shader_frame(final_only))?;
+        assert!(difference(&stock, &passed, 0.0) < 0.1);
+        let hdr = "const int colortex0Format = RGBA16F;\n";
+        let plain = "gl_FragColor = color;";
+        for (name, extra) in [("plain", ""), ("hdr", hdr)] {
+            let shown = shot(name, shader_frame(plain_glsl(name, extra, plain, &[])?))?;
+            // The sky has no fog in this pack, so only what is below it is the same.
+            let off = difference(&stock, &shown, 0.4);
+            assert!(off < 1.0, "{name}: {off}");
+        }
+        // Upwards, to the sun and the clouds.
+        let above = shot("up-stock", None)?;
+        let shown = shot("up-plain", shader_frame(plain_glsl("up", "", plain, &[])?))?;
+        let off = difference(&above, &shown, 0.0);
+        assert!(off < 20.0, "{off}");
+        if let Some(dir) = std::env::var_os("MAKO_TEST_PACKS") {
+            let dir = std::path::Path::new(&dir);
+            let names = std::env::var("MAKO_TEST_PACK_NAMES").unwrap_or_default();
+            for name in names.split(',') {
+                let set = crate::glsl::fixtures::load_from(dir, name)?;
+                shot(name, shader_frame(set))?;
+            }
+        }
+        assert_eq!(shot("stock-again", None)?.rgba, stock.rgba);
+        Ok(())
     }
 
     #[test]

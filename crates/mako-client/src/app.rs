@@ -424,6 +424,7 @@ pub struct App {
     theme_file_path: Option<(String, Option<std::path::PathBuf>)>,
     /// The theme load whose in-game colours are in `mods.config.hud_theme` (`launcher_look` generation).
     hud_theme_generation: u64,
+    shader_packs: crate::shader_packs::ShaderPacks,
     panorama_loaded: bool,
     fps: u32,
     fps_shown: u32,
@@ -1653,6 +1654,7 @@ impl App {
             system_dark: None,
             theme_file_path: None,
             hud_theme_generation: 0,
+            shader_packs: crate::shader_packs::ShaderPacks::default(),
             panorama_loaded: false,
             fps: 0,
             fps_shown: 0,
@@ -3755,7 +3757,7 @@ impl App {
         let kills = &mut self.mods.kills;
         let cooldowns = &mut self.mods.cooldowns;
         let particles = &mut self.particles;
-        let visual = self.mods.visual;
+        let visual = &self.mods.visual;
         particles.hit_style = visual.hit_particles;
         let fov_ease = &mut self.fov_ease;
         let hand = &mut self.hand;
@@ -3789,7 +3791,7 @@ impl App {
                         .use_ticks()
                         .filter(|_| world.inventory.held().is_some_and(|s| s.item == ITEM_BOW))
                         .map(|ticks| ticks.max - ticks.remaining);
-                    fov_ease.tick(fov::player_target(player, bow_ticks, &visual));
+                    fov_ease.tick(fov::player_target(player, bow_ticks, visual));
                     world.effects.tick();
                     portal.tick(
                         touches_portal([player.x, player.y, player.z], |x, y, z| {
@@ -9181,6 +9183,36 @@ impl App {
                 .filter(|_| self.in_game)
                 .map(|strength| mako_mods::blend_weight(strength, dt)),
         );
+        if self.mod_menu.take_shader_reload() {
+            self.shader_packs.reload();
+        }
+        let shaders = self.mods.visual.shaders.as_ref();
+        let programs = self
+            .shader_packs
+            .select(shaders.and_then(|shaders| shaders.pack.as_deref()), || {
+                crate::mod_menu::shader_packs_dir(&self.mods)
+            });
+        let feet = if physics_active && self.camera_entity.is_none() {
+            glam::DVec3::from(self.sim.player.interpolated_position(self.sim.alpha()))
+        } else {
+            render_camera.eye() - glam::DVec3::Y * f64::from(PLAYER_EYE_HEIGHT)
+        };
+        let shader_player = shader_player(&self.world, render_camera.eye(), self.hud.hidden);
+        gfx.renderer
+            .set_shaders(shaders.zip(programs).filter(|_| self.in_game).map(
+                |(shaders, programs)| mako_render::ShaderFrame {
+                    programs: programs.clone(),
+                    strength: shaders.strength,
+                    debug_view: shaders.debug_view,
+                    feet,
+                    player: shader_player,
+                },
+            ));
+        self.mod_menu.set_shader_error(
+            self.shader_packs
+                .error()
+                .or_else(|| gfx.renderer.shader_error()),
+        );
         self.particles.set_option(self.game_options.particles as u8);
         gfx.renderer.particle_batch_mut().origin = origin;
         self.particles
@@ -10562,6 +10594,24 @@ const SHADOW_MIN_LIGHT: u8 = 4;
 struct ShadowLight {
     sky_dim: u8,
     ambient: f32,
+}
+
+/// What OptiFine shader packs are told about the player.
+fn shader_player(world: &World, eye: DVec3, hide_gui: bool) -> mako_render::ShaderPlayer {
+    let [x, y, z] = eye.floor().as_ivec3().to_array();
+    let (sky, block) = world.entity_light(x, y, z);
+    let item = world.inventory.held().map(|stack| stack.item);
+    // Only the first 256 item ids are blocks; a block without a light level gives none.
+    let held = item.filter(|item| *item < 256);
+    let held_light = held.map_or(0, |item| {
+        mako_world::light::light_tables().emission(mako_world::BlockState::new(item, 0))
+    });
+    mako_render::ShaderPlayer {
+        held_item: item.map_or(-1, i32::from),
+        held_light,
+        eye_light: [block, sky],
+        hide_gui,
+    }
 }
 
 /// Adds the shadow of something standing at `exact`, relative to the

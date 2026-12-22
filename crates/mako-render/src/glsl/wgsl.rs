@@ -1,0 +1,406 @@
+//! Puts Mako's vertices into the translated programs of a pack.
+//!
+//! A translated `vs_main` takes plain floats, but Mako's vertex buffers are packed. So that entry point becomes
+//! an ordinary function, and a new `vs_main` unpacks the vertex with an adapter (the `.wgsl` files here) and
+//! calls it. The fragment shader gets what OpenGL did after it, the alpha test, in the same way.
+
+use std::ops::Range;
+
+use mako_shaderpack::CompiledProgram;
+use mako_shaderpack::layout::{FRAGMENT_ENTRY, TEXTURES_GROUP, VERTEX_ENTRY, vertex};
+
+use super::{REPEAT_SAMPLER_BINDING, SMOOTH_SAMPLER_BINDING};
+
+const COMMON: &str = include_str!("common.wgsl");
+const PACK_VERTEX: &str = "mako_adapter_pack_vertex";
+const PACK_FRAGMENT: &str = "mako_adapter_pack_fragment";
+/// What WebGPU guarantees to pass from the vertex to the fragment shader, less one for the facing.
+const MAX_LOCATIONS: u32 = 15;
+const ENTITY_INPUT: &str = "    @location(5) entity: i32,\n";
+
+/// Which vertices go into a program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Adapter {
+    Fullscreen,
+    Terrain,
+    /// The second layer of terrain faces that have one.
+    TerrainOverlay,
+    Entity,
+    SkyPlane,
+    SkyGlow,
+    SkyStar,
+    SkyBody,
+    Cloud,
+}
+
+impl Adapter {
+    fn source(self) -> (&'static str, &'static str) {
+        const TERRAIN: &str = include_str!("terrain.wgsl");
+        const SKY: &str = include_str!("sky.wgsl");
+        match self {
+            Self::Fullscreen => (include_str!("fullscreen.wgsl"), "mako_adapter_fullscreen"),
+            Self::Terrain => (TERRAIN, "mako_adapter_base"),
+            Self::TerrainOverlay => (TERRAIN, "mako_adapter_overlay"),
+            Self::Entity => (include_str!("entities.wgsl"), "mako_adapter_entity"),
+            Self::SkyPlane => (SKY, "mako_adapter_plane"),
+            Self::SkyGlow => (SKY, "mako_adapter_glow"),
+            Self::SkyStar => (SKY, "mako_adapter_star"),
+            Self::SkyBody => (SKY, "mako_adapter_body"),
+            Self::Cloud => (include_str!("clouds.wgsl"), "mako_adapter_cloud"),
+        }
+    }
+}
+
+/// What to add to the pack's own code.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Extras {
+    pub adapter: Adapter,
+    /// Drop fragments with an alpha of 0.1 or less in the first output, as Minecraft lets OpenGL do.
+    pub alpha_test: bool,
+    /// Hide the backs of faces that the adapter marks as one-sided.
+    pub one_sided: bool,
+}
+
+/// Whether the terrain pipelines for `program` need the block of each vertex.
+pub(super) fn reads_entity(program: &CompiledProgram) -> bool {
+    program.vertex_inputs.contains(&vertex::ENTITY)
+}
+
+/// `@location(0) name: type`, as a parameter or as a struct member.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Field<'a> {
+    whole: &'a str,
+    name: &'a str,
+    /// `name: type`
+    plain: &'a str,
+    location: Option<u32>,
+    builtin: Option<&'a str>,
+}
+
+/// The parts of `text` between the commas that are not in brackets.
+fn split_list(text: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let (mut depth, mut start) = (0_usize, 0);
+    for (at, c) in text.char_indices() {
+        match c {
+            '(' | '<' | '[' => depth += 1,
+            ')' | '>' | ']' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                parts.extend(text.get(start..at));
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.extend(text.get(start..));
+    parts
+        .into_iter()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+fn field(whole: &str) -> Option<Field<'_>> {
+    let (mut plain, mut location, mut builtin) = (whole, None, None);
+    while let Some(rest) = plain.strip_prefix('@') {
+        let open = rest.find(['(', ' '])?;
+        let (name, rest) = rest.split_at(open);
+        let mut after = rest;
+        if let Some(inner) = rest.strip_prefix('(') {
+            let (value, rest) = inner.split_once(')')?;
+            match name {
+                "location" => location = value.trim().parse().ok(),
+                "builtin" => builtin = Some(value.trim()),
+                _ => {}
+            }
+            after = rest;
+        }
+        plain = after.trim_start();
+    }
+    let (name, _) = plain.split_once(':')?;
+    Some(Field {
+        whole,
+        name: name.trim(),
+        plain,
+        location,
+        builtin,
+    })
+}
+
+fn fields(text: &str) -> Option<Vec<Field<'_>>> {
+    split_list(text).into_iter().map(field).collect()
+}
+
+/// The entry point of a translated module.
+struct Entry<'a> {
+    source: &'a str,
+    /// From `@vertex` or `@fragment` to the opening brace, without it.
+    head: Range<usize>,
+    params: Vec<Field<'a>>,
+    /// The struct it returns, and its members.
+    output: Option<(&'a str, Vec<Field<'a>>)>,
+}
+
+impl<'a> Entry<'a> {
+    fn find(source: &'a str, stage: &str, name: &str) -> Option<Self> {
+        let start = source.find(stage)?;
+        let end = start + source.get(start..)?.find('{')?;
+        let head = source.get(start..end)?;
+        let call = format!("fn {name}(");
+        let params = head.get(head.find(&call)? + call.len()..)?;
+        let mut depth = 1_usize;
+        let close = params.char_indices().find_map(|(at, c)| {
+            match c {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ => {}
+            }
+            (depth == 0).then_some(at)
+        })?;
+        let (params, rest) = params.split_at(close);
+        let output = match rest.split_once("->") {
+            Some((_, ty)) => {
+                let ty = ty.trim();
+                let open = format!("struct {ty} {{");
+                let body = source.get(source.find(&open)? + open.len()..)?;
+                let (body, _) = body.split_once('}')?;
+                Some((ty, fields(body)?))
+            }
+            None => None,
+        };
+        Some(Self {
+            source,
+            head: start..end,
+            params: fields(params)?,
+            output,
+        })
+    }
+
+    /// The module with the entry point as the ordinary function `name`.
+    fn demoted(&self, name: &str) -> String {
+        let params: Vec<&str> = self.params.iter().map(|param| param.plain).collect();
+        let output = match &self.output {
+            Some((ty, _)) => format!("-> {ty} "),
+            None => String::new(),
+        };
+        let before = self.source.get(..self.head.start).unwrap_or_default();
+        let after = self.source.get(self.head.end..).unwrap_or_default();
+        format!("{before}fn {name}({}) {output}{after}", params.join(", "))
+    }
+}
+
+/// The lightmap and the noise need other samplers than the rest: the terrain atlas has to stay sharp, but light
+/// is smooth, and noise repeats.
+fn own_samplers(source: &str) -> String {
+    let mut out = source.to_owned();
+    for (texture, sampler, binding) in [
+        (
+            "mako_tex_lightmap",
+            "mako_adapter_smooth",
+            SMOOTH_SAMPLER_BINDING,
+        ),
+        (
+            "mako_tex_noisetex",
+            "mako_adapter_repeat",
+            REPEAT_SAMPLER_BINDING,
+        ),
+    ] {
+        let used = format!("{texture}, mako_linear_sampler");
+        if out.contains(&used) {
+            out = out.replace(&used, &format!("{texture}, {sampler}"));
+            out += &format!(
+                "\n@group({TEXTURES_GROUP}) @binding({binding}) var {sampler}: sampler;\n"
+            );
+        }
+    }
+    out
+}
+
+/// The first location after those the vertex shader writes.
+fn free_location(members: &[Field<'_>]) -> u32 {
+    let used = members.iter().filter_map(|member| member.location).max();
+    used.map_or(0, |used| used + 1)
+}
+
+/// The vertex and the fragment module of `program`, ready for a pipeline.
+pub(super) fn modules(
+    program: &CompiledProgram,
+    extras: Extras,
+) -> Result<(String, String), String> {
+    let unexpected = |stage| format!("the translated {stage} shader has an unexpected form");
+    let source = own_samplers(&program.vertex_wgsl);
+    let entry =
+        Entry::find(&source, "@vertex", VERTEX_ENTRY).ok_or_else(|| unexpected("vertex"))?;
+    let (_, members) = entry.output.as_ref().ok_or_else(|| unexpected("vertex"))?;
+    let free = free_location(members);
+    let one_sided = extras.one_sided && free < MAX_LOCATIONS;
+
+    let mut args = Vec::with_capacity(entry.params.len());
+    for param in &entry.params {
+        args.push(match (param.builtin, param.location) {
+            (Some("vertex_index"), _) => "in.index",
+            (Some("instance_index"), _) => "in.instance",
+            (None, Some(vertex::POSITION)) => "v.position",
+            (None, Some(vertex::COLOR)) => "v.color",
+            (None, Some(vertex::NORMAL)) => "v.normal",
+            (None, Some(vertex::TEX_COORD)) => "v.tex_coord",
+            (None, Some(vertex::LIGHT_COORD)) => "v.light_coord",
+            (None, Some(vertex::ENTITY)) => "v.entity",
+            (None, Some(vertex::MID_TEX_COORD)) => "v.mid_tex_coord",
+            (None, Some(vertex::TANGENT)) => "v.tangent",
+            _ => return Err(unexpected("vertex")),
+        });
+    }
+    let mut outputs: Vec<String> = members.iter().map(|m| m.whole.to_owned()).collect();
+    let mut values: Vec<String> = members
+        .iter()
+        .map(|member| match member.builtin {
+            Some("position") => "position".to_owned(),
+            _ => format!("out.{}", member.name),
+        })
+        .collect();
+    let position = members
+        .iter()
+        .find(|member| member.builtin == Some("position"))
+        .ok_or_else(|| unexpected("vertex"))?;
+    if one_sided {
+        outputs.push(format!(
+            "@location({free}) @interpolate(flat) mako_adapter_one_sided: f32"
+        ));
+        values.push("v.one_sided".to_owned());
+    }
+    let (adapter, function) = extras.adapter.source();
+    let [u, v] = crate::entities::white_uv();
+    let mut adapter = adapter.replace("MAKO_ADAPTER_WHITE", &format!("{u:?}, {v:?}"));
+    if !reads_entity(program) {
+        adapter = adapter
+            .replace(ENTITY_INPUT, "")
+            .replace("in.entity", "(-16)");
+    }
+    let vertex = format!(
+        "{}\n{COMMON}\n{adapter}
+struct MakoAdapterOutput {{
+    {},
+}}
+
+@vertex
+fn {VERTEX_ENTRY}(in: MakoAdapterInput) -> MakoAdapterOutput {{
+    let v = {function}(in);
+    let out = {PACK_VERTEX}({});
+    // A face whose corners are all in one place outside the screen is not drawn.
+    let position = select(out.{}, vec4<f32>(2.0, 2.0, 2.0, 1.0), v.hidden);
+    return MakoAdapterOutput({});
+}}
+",
+        entry.demoted(PACK_VERTEX),
+        outputs.join(",\n    "),
+        args.join(", "),
+        position.name,
+        values.join(", "),
+    );
+
+    let source = own_samplers(&program.fragment_wgsl);
+    let fragment = fragment_module(&source, extras.alpha_test, one_sided.then_some(free))
+        .ok_or_else(|| unexpected("fragment"))?;
+    Ok((vertex, fragment))
+}
+
+fn fragment_module(source: &str, alpha_test: bool, one_sided: Option<u32>) -> Option<String> {
+    let entry = Entry::find(source, "@fragment", FRAGMENT_ENTRY)?;
+    let mut params: Vec<String> = entry.params.iter().map(|p| p.whole.to_owned()).collect();
+    let mut before = String::new();
+    if let Some(location) = one_sided {
+        let facing = entry
+            .params
+            .iter()
+            .find(|param| param.builtin == Some("front_facing"));
+        let front = facing.map_or("mako_adapter_front", |param| param.name);
+        if facing.is_none() {
+            params.push(format!("@builtin(front_facing) {front}: bool"));
+        }
+        params.push(format!(
+            "@location({location}) @interpolate(flat) mako_adapter_one_sided: f32"
+        ));
+        before = format!(
+            "    if !{front} && mako_adapter_one_sided > 0.5 {{\n        discard;\n    }}\n"
+        );
+    }
+    let args: Vec<&str> = entry.params.iter().map(|param| param.name).collect();
+    let call = format!("{PACK_FRAGMENT}({})", args.join(", "));
+    let (output, body) = match &entry.output {
+        Some((ty, members)) => {
+            let first = members.iter().find(|member| member.location == Some(0));
+            let test = match first.filter(|_| alpha_test) {
+                Some(first) => {
+                    let name = first.name;
+                    format!("    if out.{name}.a <= 0.1 {{\n        discard;\n    }}\n")
+                }
+                None => String::new(),
+            };
+            let body = format!("    let out = {call};\n{test}    return out;\n");
+            (format!("-> {ty} "), body)
+        }
+        None => (String::new(), format!("    {call};\n")),
+    };
+    Some(format!(
+        "{}\n@fragment\nfn {FRAGMENT_ENTRY}({}) {output}{{\n{before}{body}}}\n",
+        entry.demoted(PACK_FRAGMENT),
+        params.join(", "),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fields_are_read_with_all_their_attributes() -> Result<(), &'static str> {
+        let text = "@location(0) @interpolate(flat, either) id: i32, @builtin(position) at: vec4<f32>, \
+                    list: array<f32, 4>,";
+        let found = fields(text).ok_or("not read")?;
+        let names: Vec<_> = found
+            .iter()
+            .map(|f| (f.name, f.plain, f.location, f.builtin))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("id", "id: i32", Some(0), None),
+                ("at", "at: vec4<f32>", None, Some("position")),
+                ("list", "list: array<f32, 4>", None, None),
+            ]
+        );
+        assert_eq!(free_location(&found), 1);
+        assert_eq!(free_location(&[]), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn fragment_shaders_keep_their_facing_and_get_the_alpha_test() -> Result<(), &'static str> {
+        let source = "struct FragmentOutput {\n    @location(0) mako_out0_: vec4<f32>,\n}\n
+@fragment \nfn fs_main(@location(0) uv: vec2<f32>, @builtin(front_facing) facing: bool) -> FragmentOutput {\n}";
+        let made = fragment_module(source, true, Some(3)).ok_or("not read")?;
+        assert!(made.contains(
+            "fn mako_adapter_pack_fragment(uv: vec2<f32>, facing: bool) -> FragmentOutput {"
+        ));
+        assert!(made.contains("if !facing && mako_adapter_one_sided > 0.5"));
+        assert!(made.contains("let out = mako_adapter_pack_fragment(uv, facing);"));
+        assert!(made.contains("if out.mako_out0_.a <= 0.1"));
+        assert_eq!(made.matches("@fragment").count(), 1);
+        assert_eq!(made.matches("front_facing").count(), 1);
+        let plain = fragment_module(source, false, None).ok_or("not read")?;
+        assert!(!plain.contains("discard"));
+        assert!(fragment_module("fn main() {}", true, None).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn the_lightmap_and_the_noise_get_their_own_samplers() {
+        let source = "textureSample(mako_tex_lightmap, mako_linear_sampler, uv) + \
+                      textureSample(mako_tex_texture, mako_linear_sampler, uv)";
+        let made = own_samplers(source);
+        assert!(made.contains("(mako_tex_lightmap, mako_adapter_smooth, uv)"));
+        assert!(made.contains("(mako_tex_texture, mako_linear_sampler, uv)"));
+        assert!(!made.contains("mako_adapter_repeat"));
+    }
+}
