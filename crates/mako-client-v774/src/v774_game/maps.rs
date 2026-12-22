@@ -24,11 +24,11 @@ const MAX_ICONS: usize = 256;
 const DECORATION_SIZE: u32 = 8;
 const DECORATION_COLUMNS: u32 = 16;
 const BACKGROUND_PATH: &str = "assets/minecraft/textures/map/map_background.png";
-const DECORATION_DIR: &str = "assets/minecraft/textures/map/decorations/";
+pub const DECORATION_DIR: &str = "assets/minecraft/textures/map/decorations/";
 
 /// Texture names of the decoration types by their id in Map Data (Minecraft Wiki, Java Edition
 /// protocol, Map Data).
-const DECORATIONS: [&str; 35] = [
+pub const DECORATIONS: [&str; 35] = [
     "player",
     "frame",
     "red_marker",
@@ -183,10 +183,59 @@ impl MapEntry {
         }
     }
 
+    /// The picture with its markers on it, as the cartography table shows it. `markers` are
+    /// the decoration sprites by type.
+    pub fn preview(&self, markers: &[Option<Image>]) -> Image {
+        let mut picture = self.image();
+        for icon in &self.icons {
+            let Some(Some(sprite)) = markers.get(usize::from(icon.kind)) else {
+                continue;
+            };
+            stamp(&mut picture, sprite, icon);
+        }
+        picture
+    }
+
     fn write_rgba(&self, out: &mut [u8]) {
         let (pixels, _) = out.as_chunks_mut::<4>();
         for (code, pixel) in self.colours.iter().zip(pixels) {
             *pixel = colour_rgba(*code);
+        }
+    }
+}
+
+/// Draws one marker onto a map picture, turned the way the held map turns it.
+fn stamp(picture: &mut Image, sprite: &Image, icon: &Icon) {
+    let side = DECORATION_SIZE as f32;
+    let (sin, cos) = (f32::from(icon.rotation) * std::f32::consts::TAU / 16.0).sin_cos();
+    let centre = (
+        f32::from(icon.x) / 2.0 + 64.0,
+        f32::from(icon.z) / 2.0 + 64.0,
+    );
+    // Wide enough for the sprite at any turn.
+    let reach = side * std::f32::consts::FRAC_1_SQRT_2 + 1.0;
+    let span = |middle: f32| {
+        let from = (middle - reach).max(0.0) as usize;
+        let to = (middle + reach).clamp(0.0, MAP_SIZE as f32) as usize;
+        from..to
+    };
+    for y in span(centre.1) {
+        for x in span(centre.0) {
+            let (dx, dy) = (x as f32 + 0.5 - centre.0, y as f32 + 0.5 - centre.1);
+            let u = dx * cos + dy * sin + side / 2.0;
+            let v = dy * cos - dx * sin + side / 2.0;
+            if !(0.0..side).contains(&u) || !(0.0..side).contains(&v) {
+                continue;
+            }
+            let from = (v as usize * DECORATION_SIZE as usize + u as usize) * 4;
+            let to = (y * MAP_SIZE + x) * 4;
+            if let (Some(texel), Some(pixel)) = (
+                sprite.rgba.get(from..from + 4),
+                picture.rgba.get_mut(to..to + 4),
+            ) && texel[3] > 0
+            {
+                pixel.copy_from_slice(texel);
+            }
         }
     }
 }
@@ -273,9 +322,10 @@ impl MapStore {
 /// (about 0.94 and 0.96; `1.21.11-map-shots` run 50494032577).
 pub const HELD_LIGHT: f32 = 0.94;
 
-/// The first cell of the map pictures, after the banners and the off hand's item cell.
+/// The first cell of the map pictures, after the passive mobs' cells (which reach past the
+/// banners and the off hand's item cell).
 pub fn map_start() -> u16 {
-    super::entities::offhand_item_slot() + 1
+    super::entities::passive_end().max(super::entities::offhand_item_slot() + 1)
 }
 
 fn background_cell() -> u16 {
@@ -695,5 +745,35 @@ mod tests {
             draw.draw(&store, id, place(Mount::Framed), &mut mesh, &mut |_| None);
         }
         assert_eq!(mesh.quad_count(), RING_SLOTS);
+    }
+
+    #[test]
+    fn the_preview_picture_carries_the_markers() {
+        let mut store = MapStore::default();
+        store.apply(&MapItemData {
+            map_id: 1,
+            scale: 0,
+            locked: false,
+            icons: Some(vec![MapIcon {
+                kind: 4,
+                x: 20,
+                z: -20,
+                direction: 0,
+                name: None,
+            }]),
+            patch: None,
+        });
+        let sprite = Image {
+            width: 8,
+            height: 8,
+            rgba: [1, 2, 3, 255].repeat(64),
+        };
+        let mut markers = vec![None; DECORATIONS.len()];
+        markers[4] = Some(sprite);
+        let picture = store.get(1).unwrap().preview(&markers);
+        let at = |x: usize, y: usize| picture.rgba[(y * MAP_SIZE + x) * 4 + 3];
+        // Centred on (74, 54), 8 pixels wide.
+        assert_eq!((at(70, 50), at(77, 57)), (255, 255));
+        assert_eq!((at(69, 54), at(78, 54)), (0, 0));
     }
 }

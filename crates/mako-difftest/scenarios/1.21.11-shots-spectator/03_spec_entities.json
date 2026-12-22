@@ -1,0 +1,127 @@
+{
+ "name": "spec_entities",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    6
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "entities": [
+  {
+   "type": "mob",
+   "name": "minecraft:cow",
+   "x": 0.5,
+   "y": 4.0,
+   "z": 2.5
+  },
+  {
+   "type": "object",
+   "name": "minecraft:armor_stand",
+   "x": -1.5,
+   "y": 4.0,
+   "z": 2.5
+  },
+  {
+   "type": "object",
+   "name": "minecraft:chest_minecart",
+   "x": -1.5,
+   "y": 4.0,
+   "z": 0.5
+  },
+  {
+   "type": "mob",
+   "name": "minecraft:villager",
+   "x": -1.5,
+   "y": 4.0,
+   "z": -1.5
+  },
+  {
+   "type": "object",
+   "name": "minecraft:oak_boat",
+   "x": 0.5,
+   "y": 4.0,
+   "z": -1.5
+  },
+  {
+   "type": "object",
+   "name": "minecraft:end_crystal",
+   "x": 2.5,
+   "y": 4.0,
+   "z": -1.5
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "gamemode": "spectator"
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @p",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 19.8,
+   "screenshot": "cow"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 8.4,
+   "screenshot": "armor_stand"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 32.4,
+   "screenshot": "chest_minecart"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 135.0,
+   "pitch": 8.4,
+   "screenshot": "villager"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 33.4,
+   "screenshot": "oak_boat"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": -135.0,
+   "pitch": 12.4,
+   "screenshot": "end_crystal"
+  }
+ ]
+}

@@ -190,6 +190,7 @@ impl Launcher {
                 download::GameFiles::Own(dir) => Some(dir),
                 _ => None,
             },
+            exit_note_dir: crash::client_dir().map(|dir| dir.join("telemetry")),
         })
     }
 }

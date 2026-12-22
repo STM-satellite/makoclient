@@ -1,0 +1,104 @@
+{
+ "name": "03_breed",
+ "received_wire": true,
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    6,
+    12
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "fill -2 4 3 2 5 3 minecraft:glass",
+    "fill -2 4 1 -2 5 2 minecraft:glass",
+    "fill 2 4 1 2 5 2 minecraft:glass",
+    "fill -1 4 0 1 5 0 minecraft:air",
+    "summon minecraft:cow -0.3 4 2.3",
+    "summon minecraft:cow 1.3 4 2.3"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -25.0
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 25.0
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 160,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:wheat",
+   "count": 8
+  }
+ ],
+ "selected": 0
+}

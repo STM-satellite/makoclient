@@ -82,10 +82,13 @@ fn block_registry() -> Result<BlockRegistry> {
         "minecraft:stone": {"states": [{"id": 7, "default": true}]},
         "minecraft:water": {"states": [{"id": 8, "default": true, "properties": {"level": "0"}}]},
         "minecraft:bedrock": {"states": [{"id": 9, "default": true}]},
-        "minecraft:oak_trapdoor": {"states": [{"id": 10, "default": true}]},
-        "minecraft:oak_door": {"states": [{"id": 11, "default": true}]},
+        "minecraft:oak_trapdoor": {"states": [{"id": 10, "default": true,
+            "properties": {"facing": "north", "half": "bottom", "open": "false"}}]},
+        "minecraft:oak_door": {"states": [{"id": 11, "default": true,
+            "properties": {"facing": "north", "hinge": "left", "open": "false", "half": "lower"}}]},
         "minecraft:oak_fence": {"states": [{"id": 12, "default": true}]},
-        "minecraft:iron_trapdoor": {"states": [{"id": 13, "default": true}]},
+        "minecraft:iron_trapdoor": {"states": [{"id": 13, "default": true,
+            "properties": {"facing": "north", "half": "bottom", "open": "false"}}]},
     });
     Ok(BlockRegistry::from_blocks_report(
         report.to_string().as_bytes(),
@@ -207,6 +210,7 @@ impl OracleWorld {
             let state_name = b["state"].as_str().ok_or("state")?;
             let state = registry
                 .state_by_name(state_name)
+                .or_else(|| registry.default_state(state_name))
                 .ok_or_else(|| format!("unknown test block state {state_name}"))?;
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
                 for y in from[1].min(to[1])..=from[1].max(to[1]) {

@@ -1,0 +1,60 @@
+{
+ "name": "left_bow",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:bow"
+  }
+ ],
+ "inventory": [
+  {
+   "slot": 0,
+   "item": "minecraft:arrow",
+   "count": 8
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "base"
+  },
+  {
+   "ticks": 10,
+   "keys": "U",
+   "screenshot": "draw10"
+  },
+  {
+   "ticks": 12,
+   "keys": "U",
+   "screenshot": "draw22"
+  }
+ ],
+ "options": {
+  "chatVisibility": 0,
+  "mainHand": 0
+ },
+ "harness_tick_clock": true
+}

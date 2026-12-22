@@ -33,6 +33,11 @@ pub fn region_start() -> u16 {
     (banner_start() + BANNER_SLOTS as u16).div_ceil(COLUMNS) * COLUMNS
 }
 
+/// The first cell after the region.
+pub fn region_end() -> u16 {
+    region_start() + REGION_SLOTS
+}
+
 /// Whether the region fits in the sheet (it is switched off when other cells grew into it).
 pub fn region_fits() -> bool {
     usize::from(region_start() + REGION_SLOTS) <= usize::from(SHEET_SLOTS)
@@ -761,28 +766,17 @@ impl EntitiesV774Client {
             } else {
                 model.shadow
             };
-            let centre = position + Vec3::Y * 0.01;
-            let (x, z) = (Vec3::X * radius, Vec3::Z * radius);
-            let quad = MobQuad {
-                corners: [
-                    centre + x + z,
-                    centre - x + z,
-                    centre - x - z,
-                    centre + x - z,
-                ],
-                uvs: [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
-                normal: Vec3::Y,
-                part: "shadow",
-                overlay: false,
-                translucent: false,
+            let shadow = super::Shadow {
+                feet: position.as_dvec3() + scene.camera.render_origin().as_dvec3(),
+                radius,
+                strength: 1.0,
             };
-            mesh.push(
-                &[quad],
-                false,
-                super::shadow_slot(),
-                [super::SHADOW_SIZE, super::SHADOW_SIZE],
-                1.0,
-                false,
+            super::push_shadow(
+                shadow,
+                scene.camera,
+                scene.water.as_ref(),
+                &mut self.shadow_boxes,
+                mesh,
             );
         }
     }

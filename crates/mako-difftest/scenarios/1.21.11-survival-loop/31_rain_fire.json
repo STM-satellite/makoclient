@@ -1,0 +1,80 @@
+{
+ "name": "31_rain_fire",
+ "received_wire": true,
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    6,
+    12
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect clear @p minecraft:fire_resistance",
+    "weather rain 100000"
+   ]
+  },
+  {
+   "tick": 130,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     0
+    ],
+    "state": "minecraft:fire"
+   }
+  },
+  {
+   "tick": 131,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     0
+    ],
+    "state": "minecraft:air"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 220,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "weather clear 1000000"
+ ]
+}

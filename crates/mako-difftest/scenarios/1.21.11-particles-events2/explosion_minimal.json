@@ -1,0 +1,50 @@
+{
+ "name": "explosion_minimal",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:tnt 0.5 4 9.5 {fuse:10}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "fill -24 4 -10 24 12 40 minecraft:air",
+  "kill @e[type=!player]"
+ ],
+ "options": {
+  "particles": 2
+ }
+}

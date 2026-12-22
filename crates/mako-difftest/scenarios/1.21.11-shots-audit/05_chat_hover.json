@@ -1,0 +1,50 @@
+{
+ "name": "chat_hover",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tellraw @a {\"text\":\"[Item]\",\"hover_event\":{\"action\":\"show_item\",\"id\":\"minecraft:diamond_sword\",\"components\":{\"minecraft:enchantments\":{\"minecraft:sharpness\":5},\"minecraft:lore\":[{\"text\":\"Lore line\"}]}}}"
+   ]
+  },
+  {
+   "tick": 15,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -205.0,
+    "y": 196.0
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "chat": true,
+   "screenshot": "item"
+  }
+ ]
+}

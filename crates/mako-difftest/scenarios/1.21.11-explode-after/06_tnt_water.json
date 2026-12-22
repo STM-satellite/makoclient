@@ -24,6 +24,58 @@
   },
   {
    "from": [
+    -5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
+    6,
+    -5
+   ],
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    7
+   ],
+   "to": [
+    5,
+    6,
+    7
+   ],
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -4
+   ],
+   "to": [
+    -5,
+    6,
+    6
+   ],
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
+    5,
+    4,
+    -4
+   ],
+   "to": [
+    5,
+    6,
+    6
+   ],
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
     -4,
     4,
     -4
@@ -67,6 +119,5 @@
   "kill @e[type=minecraft:wind_charge]",
   "kill @e[type=minecraft:item]"
  ],
- "attrs": true,
- "proven_ticks": 8
+ "attrs": true
 }

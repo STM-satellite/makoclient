@@ -1,0 +1,53 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "name": "42_dialog_lines_14",
+ "events": [
+  {
+   "tick": 2,
+   "harness_dialog": {
+    "type": "minecraft:notice",
+    "title": "Lines 14",
+    "body": [
+     {
+      "type": "minecraft:plain_message",
+      "contents": "Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8\nLine 9\nLine 10\nLine 11\nLine 12\nLine 13\nLine 14"
+     }
+    ],
+    "action": {
+     "label": "OK"
+    }
+   },
+   "commands": [
+    "dialog show @a {type:\"minecraft:notice\",title:\"Lines 14\",body:[{type:\"minecraft:plain_message\",contents:\"Line 1\\nLine 2\\nLine 3\\nLine 4\\nLine 5\\nLine 6\\nLine 7\\nLine 8\\nLine 9\\nLine 10\\nLine 11\\nLine 12\\nLine 13\\nLine 14\"}],action:{label:\"OK\"}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "d"
+  }
+ ]
+}

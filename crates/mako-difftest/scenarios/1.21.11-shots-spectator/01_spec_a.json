@@ -1,0 +1,306 @@
+{
+ "name": "spec_a",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:crafting_table"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    3
+   ],
+   "to": [
+    -3,
+    4,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    3
+   ],
+   "to": [
+    -3,
+    5,
+    3
+   ],
+   "state": "minecraft:furnace"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    0
+   ],
+   "to": [
+    -3,
+    4,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    0
+   ],
+   "to": [
+    -3,
+    5,
+    0
+   ],
+   "state": "minecraft:enchanting_table"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -3
+   ],
+   "to": [
+    -3,
+    4,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    -3
+   ],
+   "to": [
+    -3,
+    5,
+    -3
+   ],
+   "state": "minecraft:anvil"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -3
+   ],
+   "to": [
+    0,
+    4,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    -3
+   ],
+   "to": [
+    0,
+    5,
+    -3
+   ],
+   "state": "minecraft:brewing_stand"
+  },
+  {
+   "from": [
+    3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    4,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    5,
+    -3
+   ],
+   "to": [
+    3,
+    5,
+    -3
+   ],
+   "state": "minecraft:barrel"
+  },
+  {
+   "from": [
+    3,
+    4,
+    0
+   ],
+   "to": [
+    3,
+    4,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    5,
+    0
+   ],
+   "to": [
+    3,
+    5,
+    0
+   ],
+   "state": "minecraft:note_block"
+  },
+  {
+   "from": [
+    3,
+    4,
+    3
+   ],
+   "to": [
+    3,
+    4,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    5,
+    3
+   ],
+   "to": [
+    3,
+    5,
+    3
+   ],
+   "state": "minecraft:jukebox"
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "gamemode": "spectator"
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @p",
+  "fill -4 4 -4 4 6 4 minecraft:air",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "crafting_table"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0,
+   "screenshot": "furnace"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "enchanting_table"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 135.0,
+   "pitch": 0.0,
+   "screenshot": "anvil"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 0.0,
+   "screenshot": "brewing_stand"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": -135.0,
+   "pitch": 0.0,
+   "screenshot": "barrel"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "note_block"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": -45.0,
+   "pitch": 0.0,
+   "screenshot": "jukebox"
+  }
+ ]
+}

@@ -1,0 +1,1 @@
+{"display":{"icon":{"id":"minecraft:stick"},"title":{"text":"Kid"},"description":{"text":"A description that is long enough to need a few lines in the box under or over the title"},"frame":"task","show_toast":false,"announce_to_chat":false,"hidden":false},"criteria":{"x":{"trigger":"minecraft:impossible"}},"parent":"mako:star/root"}

@@ -26,7 +26,7 @@ use crate::text_field::blink;
 use crate::v774_chat::{FlatSpan, flatten_in, wrap_spans};
 use crate::v774_chat_events::{ClickEvent, SpanEvents};
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_dim};
-use crate::v774_options::{draw_button, draw_button_centred_up};
+use crate::v774_options::draw_button;
 use crate::v774_server_hud::draw_spans;
 use crate::widgets::Rect;
 
@@ -539,7 +539,7 @@ impl BookScreen {
                 rgb(BLACK),
             );
             let (finalize, cancel) = (second, first);
-            draw_button_centred_up(
+            draw_button(
                 ui,
                 finalize,
                 &tr("book.finalizeButton", "Sign and Close"),
@@ -547,7 +547,7 @@ impl BookScreen {
                 finalize.contains(cursor),
                 0xffffff,
             );
-            draw_button_centred_up(
+            draw_button(
                 ui,
                 cancel,
                 &tr("gui.cancel", "Cancel"),

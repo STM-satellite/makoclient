@@ -6,7 +6,8 @@ use rustc_hash::FxHashMap;
 use serde_json::Value;
 
 use crate::{
-    DecodedBlocks, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, Image, Result, VersionJar,
+    Blockstate, DecodedBlocks, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, Image, Result,
+    VersionJar, bake_variants, blockstate_path,
 };
 
 pub const ICON: u32 = 16;
@@ -946,6 +947,16 @@ pub struct HeldSprite {
     pub atlas: Image,
     /// The model's own first-person left-hand display, when it has one (`firstperson_lefthand`).
     pub first_person_left: Option<ItemDisplay>,
+    pub contexts: Box<ContextDisplays>,
+}
+
+/// The model's `ground`, `fixed`, `gui` and `thirdperson_lefthand` displays, for item displays.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ContextDisplays {
+    pub ground: ItemDisplay,
+    pub fixed: ItemDisplay,
+    pub gui: ItemDisplay,
+    pub third_person_left: Option<ItemDisplay>,
 }
 
 /// An item drawn by a special renderer: what it draws and its display transforms for the contexts
@@ -1016,8 +1027,31 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
     if matches!(item, "shield" | "shield_blocking") {
         return bake_shield(read, item == "shield_blocking");
     }
-    // The stage models of a drawn bow: the bow's item definition picks them by use duration.
-    if matches!(item, "bow_pulling_0" | "bow_pulling_1" | "bow_pulling_2") {
+    // A trident in the hand is a model of its own, not the flat sprite of the slot.
+    if matches!(item, "trident_in_hand" | "trident_throwing") {
+        return bake_held_trident(read, item);
+    }
+    // A spear is a large sprite of its own in the hand and the usual flat one everywhere else,
+    // which its definition lists as its fallback.
+    if item.ends_with("_spear") || item.ends_with("_spear_in_hand") {
+        return bake_model_v774(read, &format!("item/{item}"));
+    }
+    // The models an item definition picks while its item is in use or loaded.
+    if matches!(
+        item,
+        "bow_pulling_0"
+            | "bow_pulling_1"
+            | "bow_pulling_2"
+            | "crossbow_pulling_0"
+            | "crossbow_pulling_1"
+            | "crossbow_pulling_2"
+            | "crossbow_arrow"
+            | "crossbow_firework"
+            | "brush_brushing_0"
+            | "brush_brushing_1"
+            | "brush_brushing_2"
+            | "tooting_goat_horn"
+    ) {
         return bake_model_v774(read, &format!("item/{item}"));
     }
     let definition: Value =
@@ -1026,7 +1060,99 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
         return Some(sprite);
     }
     let model = without_namespace(definition_model(&definition, 0)?).to_string();
-    bake_model_v774(read, &model)
+    let mut sprite = bake_model_v774(read, &model)?;
+    tint_map_layers(&mut sprite.atlas, &definition);
+    Some(sprite)
+}
+
+/// A filled map's markings layer is grey in the jar: the item definition gives its map colour.
+/// Layer `n` of a flat item sits in atlas cell `n`.
+fn tint_map_layers(atlas: &mut Image, definition: &Value) {
+    let tints = definition
+        .pointer("/model/tints")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    for (layer, tint) in (0..HELD_COLUMNS * HELD_COLUMNS).zip(tints) {
+        let kind = tint.get("type").and_then(Value::as_str);
+        let Some(colour) = tint.get("default").and_then(Value::as_i64) else {
+            continue;
+        };
+        if kind.map(without_namespace) != Some("map_color") {
+            continue;
+        }
+        let (x0, y0) = (layer % HELD_COLUMNS * CELL, layer / HELD_COLUMNS * CELL);
+        let [_, red, green, blue] = (colour as u32).to_be_bytes();
+        for y in y0..y0 + CELL {
+            for x in x0..x0 + CELL {
+                let at = (y * atlas.width + x) as usize * 4;
+                let Some(pixel) = atlas.rgba.get_mut(at..at + 3) else {
+                    continue;
+                };
+                for (channel, by) in pixel.iter_mut().zip([red, green, blue]) {
+                    *channel = (u32::from(*channel) * u32::from(by) / 255) as u8;
+                }
+            }
+        }
+    }
+}
+
+/// The held trident: the display transforms of `item/trident_in_hand` or `item/trident_throwing`
+/// and the trident's own texture at the corner of the sheet.
+fn bake_held_trident(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    model: &str,
+) -> Option<HeldSprite> {
+    let model: Value = serde_json::from_slice(&read(&format!(
+        "assets/minecraft/models/item/{model}.json"
+    ))?)
+    .ok()?;
+    let texture = crate::decode_png(&read("assets/minecraft/textures/entity/trident.png")?).ok()?;
+    if texture.width > HELD_ATLAS || texture.height > HELD_ATLAS {
+        return None;
+    }
+    let mut rgba = vec![0u8; (HELD_ATLAS * HELD_ATLAS * 4) as usize];
+    let row = texture.width as usize * 4;
+    for (y, from) in texture.rgba.chunks_exact(row).enumerate() {
+        let at = y * HELD_ATLAS as usize * 4;
+        rgba[at..at + row].copy_from_slice(from);
+    }
+    let display =
+        |key: &str| ItemDisplay::from_json(model.get("display").and_then(|table| table.get(key)));
+    Some(HeldSprite {
+        model: HeldModel {
+            quads: Vec::new(),
+            block: false,
+            frame_turned: false,
+            third_person: display("thirdperson_righthand"),
+            first_person: display("firstperson_righthand"),
+            head: display("head"),
+        },
+        special: Some(SpecialItem {
+            kind: "trident".to_string(),
+            ground: display("ground"),
+            fixed: display("fixed"),
+            gui: display("gui"),
+        }),
+        atlas: Image {
+            width: HELD_ATLAS,
+            height: HELD_ATLAS,
+            rgba,
+        },
+        first_person_left: model
+            .get("display")
+            .and_then(|table| table.get("firstperson_lefthand"))
+            .map(|value| ItemDisplay::from_json(Some(value))),
+        contexts: Box::new(ContextDisplays {
+            ground: display("ground"),
+            fixed: display("fixed"),
+            gui: display("gui"),
+            third_person_left: model
+                .get("display")
+                .and_then(|table| table.get("thirdperson_lefthand"))
+                .map(|value| ItemDisplay::from_json(Some(value))),
+        }),
+    })
 }
 
 /// A skull item (`type: special` with a `head` or `player_head` model): no quads, the display
@@ -1086,6 +1212,7 @@ fn bake_special_head(
             rgba: vec![0; (HELD_ATLAS * HELD_ATLAS * 4) as usize],
         },
         first_person_left: None,
+        contexts: Box::default(),
     })
 }
 
@@ -1171,10 +1298,18 @@ fn bake_model_v774(
         };
         let x0 = (index as u32 % HELD_COLUMNS) * CELL;
         let y0 = (index as u32 / HELD_COLUMNS) * CELL;
-        blit_padded(&mut rgba, HELD_ATLAS, &image, x0, y0);
+        // The spears' in-hand textures are twice the usual size. Only they keep it: whoever
+        // reads an item's icon from the sheet takes 16 by 16.
+        let large = elements.is_none() && wanted.len() == 1 && model.ends_with("_spear_in_hand");
+        let span = if large {
+            image.width.clamp(ICON, 2 * ICON)
+        } else {
+            ICON
+        };
+        blit_padded_sized(&mut rgba, HELD_ATLAS, &image, x0, y0, span);
         icons.insert(
             (*name).to_string(),
-            [(x0 + 1) as f32, (y0 + 1) as f32, ICON as f32],
+            [(x0 + 1) as f32, (y0 + 1) as f32, span as f32],
         );
     }
     let mut quads = Vec::new();
@@ -1201,7 +1336,17 @@ fn bake_model_v774(
             keys.iter().find_map(|key| table.get(key))
         }))
     };
+    let contexts = Box::new(ContextDisplays {
+        ground: display(["ground", "ground"]),
+        fixed: display(["fixed", "fixed"]),
+        gui: display(["gui", "gui"]),
+        third_person_left: chain
+            .iter()
+            .find_map(|m| m.get("display")?.get("thirdperson_lefthand"))
+            .map(|value| ItemDisplay::from_json(Some(value))),
+    });
     Some(HeldSprite {
+        contexts,
         model: HeldModel {
             quads,
             block: elements.is_some(),
@@ -1220,6 +1365,125 @@ fn bake_model_v774(
             .iter()
             .find_map(|m| m.get("display")?.get("firstperson_lefthand"))
             .map(|value| ItemDisplay::from_json(Some(value))),
+    })
+}
+
+/// A block state (`blockstates/<name>.json`, its variants or parts picked by `properties`) baked
+/// like a held item, with the turns the block state gives its models.
+fn bake_state_v774(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    block: &str,
+    properties: &[(&str, &str)],
+) -> Option<HeldSprite> {
+    let block = without_namespace(block);
+    if !safe_name(block) {
+        return None;
+    }
+    let state = Blockstate::parse(&read(&blockstate_path(block))?)?;
+    let baked = bake_variants(read, &state.resolve(properties))?;
+    let tint = default_block_tint(block, properties);
+    let mut wanted: Vec<(&str, bool)> = Vec::new();
+    for quad in &baked.quads {
+        let key = (quad.texture.as_str(), quad.tint_index >= 0);
+        if !wanted.contains(&key) {
+            wanted.push(key);
+        }
+    }
+    if wanted.is_empty() || wanted.len() > (HELD_COLUMNS * HELD_COLUMNS) as usize {
+        return None;
+    }
+    let mut rgba = vec![0u8; (HELD_ATLAS * HELD_ATLAS * 4) as usize];
+    let mut icons = Vec::with_capacity(wanted.len());
+    for (index, &(name, tinted)) in wanted.iter().enumerate() {
+        let image = safe_name(name)
+            .then(|| read(&format!("assets/minecraft/textures/block/{name}.png")))
+            .flatten()
+            .and_then(|bytes| crate::decode_png(&bytes).ok())
+            .filter(|image| image.width > 0 && image.height >= image.width);
+        let Some(mut image) = image else {
+            icons.push(None);
+            continue;
+        };
+        if let Some(colour) = tint.filter(|_| tinted) {
+            for texel in image.rgba.as_chunks_mut::<4>().0 {
+                for (channel, factor) in texel.iter_mut().zip(colour) {
+                    *channel = (u16::from(*channel) * u16::from(factor) / 255) as u8;
+                }
+            }
+        }
+        let x0 = (index as u32 % HELD_COLUMNS) * CELL;
+        let y0 = (index as u32 / HELD_COLUMNS) * CELL;
+        blit_padded(&mut rgba, HELD_ATLAS, &image, x0, y0);
+        icons.push(Some([(x0 + 1) as f32, (y0 + 1) as f32]));
+    }
+    let quads: Vec<HeldQuad> = baked
+        .quads
+        .iter()
+        .filter_map(|quad| {
+            let key = (quad.texture.as_str(), quad.tint_index >= 0);
+            let icon = (*icons.get(wanted.iter().position(|w| *w == key)?)?)?;
+            let d = quad.normal.normal();
+            // The held quads go round the other way from the block baker's.
+            let order = [0, 3, 2, 1];
+            Some(HeldQuad {
+                corners: order.map(|i| quad.positions[i].map(|v| v / 16.0)),
+                uv: order.map(|i| {
+                    let [u, v] = quad.uvs[i].map(|c| c.clamp(0.0, 16.0) / 16.0 * ICON as f32);
+                    [icon[0] + u, icon[1] + v]
+                }),
+                normal: d,
+                tint: TINT_NONE,
+            })
+        })
+        .collect();
+    if quads.is_empty() {
+        return None;
+    }
+    Some(HeldSprite {
+        model: HeldModel {
+            quads,
+            block: true,
+            frame_turned: false,
+            third_person: ItemDisplay::default(),
+            first_person: ItemDisplay::default(),
+            head: ItemDisplay::default(),
+        },
+        atlas: Image {
+            width: HELD_ATLAS,
+            height: HELD_ATLAS,
+            rgba,
+        },
+        special: None,
+        first_person_left: None,
+        contexts: Box::default(),
+    })
+}
+
+/// The colour a tinted face has away from any biome, the colours of the block's inventory icon
+/// (Minecraft Wiki, "Block colors").
+fn default_block_tint(block: &str, properties: &[(&str, &str)]) -> Option<[u8; 3]> {
+    Some(match block {
+        "grass_block" | "short_grass" | "tall_grass" | "fern" | "large_fern" | "potted_fern"
+        | "sugar_cane" | "bush" => [0x7c, 0xbd, 0x6b],
+        "oak_leaves" | "jungle_leaves" | "acacia_leaves" | "dark_oak_leaves" | "vine"
+        | "mangrove_leaves" => [0x48, 0xb5, 0x18],
+        "birch_leaves" => [0x80, 0xa7, 0x55],
+        "spruce_leaves" => [0x61, 0x99, 0x61],
+        "lily_pad" => [0x20, 0x80, 0x30],
+        "redstone_wire" => {
+            let power = properties
+                .iter()
+                .find(|(key, _)| *key == "power")
+                .and_then(|(_, value)| value.parse::<u8>().ok())
+                .unwrap_or(0)
+                .min(15);
+            let f = f32::from(power) / 15.0;
+            let red = f * 0.6 + if power > 0 { 0.4 } else { 0.3 };
+            let green = (f * f * 0.7 - 0.5).clamp(0.0, 1.0);
+            let blue = (f * f * 0.6 - 0.7).clamp(0.0, 1.0);
+            [red, green, blue].map(|c| (c * 255.0).round() as u8)
+        }
+        _ => return None,
     })
 }
 
@@ -1279,6 +1543,13 @@ fn bake_shield(
         },
         special: None,
         first_person_left: display("firstperson_lefthand").map(|v| ItemDisplay::from_json(Some(v))),
+        contexts: Box::new(ContextDisplays {
+            ground: ItemDisplay::from_json(display("ground")),
+            fixed: ItemDisplay::from_json(display("fixed")),
+            gui: ItemDisplay::from_json(display("gui")),
+            third_person_left: display("thirdperson_lefthand")
+                .map(|v| ItemDisplay::from_json(Some(v))),
+        }),
     })
 }
 
@@ -1335,6 +1606,14 @@ fn push_box(origin: Vec3, size: Vec3, uv: [f32; 2], out: &mut Vec<HeldQuad>) {
 impl VersionJar {
     /// The first-person model of a 1.21 item (`minecraft:apple` or `apple`),
     /// or `None` for items drawn by special renderers and unknown items.
+    pub fn held_state_v774(
+        &mut self,
+        block: &str,
+        properties: &[(&str, &str)],
+    ) -> Option<HeldSprite> {
+        bake_state_v774(&mut |path| self.read(path).ok(), block, properties)
+    }
+
     pub fn held_item_v774(&mut self, item: &str) -> Option<HeldSprite> {
         bake_held_v774(&mut |path| self.read(path).ok(), item)
     }
@@ -1348,6 +1627,52 @@ impl VersionJar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_block_state_takes_its_variant_and_turns_it() {
+        let files = [
+            (
+                "assets/minecraft/blockstates/oak_slab.json",
+                r#"{"variants":{"type=bottom":{"model":"block/slab"},"type=top":{"model":"block/slab","x":180}}}"#,
+            ),
+            (
+                "assets/minecraft/models/block/slab.json",
+                r##"{"textures":{"all":"block/oak_planks"},"elements":[{"from":[0,0,0],"to":[16,8,16],"faces":{"up":{"texture":"#all"}}}]}"##,
+            ),
+        ];
+        let png = crate::encode_png(&Image {
+            width: 16,
+            height: 16,
+            rgba: vec![255; 16 * 16 * 4],
+        })
+        .unwrap();
+        let mut read = |path: &str| {
+            if path == "assets/minecraft/textures/block/oak_planks.png" {
+                return Some(png.clone());
+            }
+            files
+                .iter()
+                .find(|(name, _)| *name == path)
+                .map(|(_, json)| json.as_bytes().to_vec())
+        };
+        let face = |sprite: HeldSprite| {
+            let quad = &sprite.model.quads[0];
+            (quad.corners[0][1], quad.normal[1])
+        };
+        let bottom = bake_state_v774(&mut read, "oak_slab", &[("type", "bottom")]).unwrap();
+        let top = bake_state_v774(&mut read, "oak_slab", &[("type", "top")]).unwrap();
+        assert_eq!(face(bottom), (0.5, 1.0));
+        assert_eq!(face(top), (0.5, -1.0));
+    }
+
+    #[test]
+    fn redstone_dust_is_tinted_by_its_power() {
+        let off = default_block_tint("redstone_wire", &[("power", "0")]);
+        let full = default_block_tint("redstone_wire", &[("power", "15")]);
+        assert_eq!(off, Some([77, 0, 0]));
+        assert_eq!(full, Some([255, 51, 0]));
+        assert_eq!(default_block_tint("stone", &[]), None);
+    }
 
     fn sub(a: Vec3, b: Vec3) -> Vec3 {
         [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -1647,6 +1972,34 @@ mod tests {
         assert_eq!(definition_model(&cases, 0), Some("item/a"));
         let special = parse(r#"{"model":{"type":"minecraft:special","base":"item/chest"}}"#);
         assert_eq!(definition_model(&special, 0), None);
+    }
+
+    #[test]
+    fn a_dropped_or_carried_maps_markings_take_the_map_colour() {
+        let mut map = files(&[
+            (
+                "assets/minecraft/items/filled_map.json",
+                r#"{"model":{"type":"minecraft:model","model":"minecraft:item/filled_map","tints":[{"type":"minecraft:constant","value":-1},{"type":"minecraft:map_color","default":4603950}]}}"#,
+            ),
+            (
+                "assets/minecraft/models/item/filled_map.json",
+                r#"{"parent":"builtin/generated","textures":{"layer0":"item/filled_map","layer1":"item/filled_map_markings"}}"#,
+            ),
+        ]);
+        let white = png(16, 16, &[255; 16 * 16 * 4]);
+        for name in ["filled_map", "filled_map_markings"] {
+            map.insert(
+                format!("assets/minecraft/textures/item/{name}.png"),
+                white.clone(),
+            );
+        }
+        let sprite = bake(&map, "filled_map").expect("a map bakes");
+        let pixel = |cell: u32| {
+            let at = ((sprite.atlas.width + cell * CELL + 1) * 4) as usize;
+            sprite.atlas.rgba[at..at + 4].to_vec()
+        };
+        assert_eq!(pixel(0), [255; 4]);
+        assert_eq!(pixel(1), [0x46, 0x40, 0x2e, 255]);
     }
 
     #[test]

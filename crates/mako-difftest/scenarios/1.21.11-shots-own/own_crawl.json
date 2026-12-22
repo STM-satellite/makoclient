@@ -1,0 +1,56 @@
+{
+ "name": "own_crawl",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "entity_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    10
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    5,
+    0
+   ],
+   "to": [
+    0,
+    5,
+    0
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "back"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "front"
+  }
+ ]
+}

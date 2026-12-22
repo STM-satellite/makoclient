@@ -111,12 +111,16 @@ fn sky_uniform(view_proj: &Mat4, env: &Environment, stars: f32) -> SkyUniform {
         celestial: Mat4::from_rotation_z(TAU * env.angle).to_cols_array_2d(),
         sky: [env.sky[0], env.sky[1], env.sky[2], 1.0],
         fog: [env.fog[0], env.fog[1], env.fog[2], 1.0],
-        void_color: [
-            env.sky[0] * 0.2 + 0.04,
-            env.sky[1] * 0.2 + 0.04,
-            env.sky[2] * 0.6 + 0.1,
-            1.0,
-        ],
+        void_color: if env.void_plane {
+            [
+                env.sky[0] * 0.2 + 0.04,
+                env.sky[1] * 0.2 + 0.04,
+                env.sky[2] * 0.6 + 0.1,
+                1.0,
+            ]
+        } else {
+            [env.fog[0], env.fog[1], env.fog[2], 1.0]
+        },
         params: [stars, env.far, env.body_alpha(), env.void_drop],
     }
 }
@@ -1165,6 +1169,19 @@ impl SkyRenderer {
 mod tests {
     use super::*;
     use crate::camera::Camera;
+
+    #[test]
+    fn without_the_void_plane_the_sky_ends_in_fog() {
+        let uniform = |void_plane| {
+            let state = SkyState {
+                void_plane,
+                ..SkyState::default()
+            };
+            sky_uniform(&Mat4::IDENTITY, &Environment::new(state, Some(12)), 0.0)
+        };
+        assert_eq!(uniform(false).void_color, uniform(false).fog);
+        assert_ne!(uniform(true).void_color, uniform(true).fog);
+    }
 
     #[test]
     fn the_plane_triangle_covers_the_whole_screen() {

@@ -1,0 +1,202 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "name": "39_dialog_tall_scroll",
+ "events": [
+  {
+   "tick": 2,
+   "harness_dialog": {
+    "type": "minecraft:notice",
+    "title": "Tall",
+    "body": [
+     {
+      "type": "minecraft:plain_message",
+      "contents": "This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does. This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does."
+     },
+     {
+      "type": "minecraft:plain_message",
+      "contents": "This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does."
+     },
+     {
+      "type": "minecraft:plain_message",
+      "contents": "This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does. This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does."
+     }
+    ],
+    "action": {
+     "label": "OK"
+    }
+   },
+   "commands": [
+    "dialog show @a {type:\"minecraft:notice\",title:\"Tall\",body:[{type:\"minecraft:plain_message\",contents:\"This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does. This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does.\"},{type:\"minecraft:plain_message\",contents:\"This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does.\"},{type:\"minecraft:plain_message\",contents:\"This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does. This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does.\"}],action:{label:\"OK\"}}"
+   ]
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -1.0
+   }
+  },
+  {
+   "tick": 41,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -1.0
+   }
+  },
+  {
+   "tick": 42,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -1.0
+   }
+  },
+  {
+   "tick": 52,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -1.0
+   }
+  },
+  {
+   "tick": 53,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -1.0
+   }
+  },
+  {
+   "tick": 54,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -1.0
+   }
+  },
+  {
+   "tick": 55,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -1.0
+   }
+  },
+  {
+   "tick": 56,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -1.0
+   }
+  },
+  {
+   "tick": 57,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -1.0
+   }
+  },
+  {
+   "tick": 58,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -1.0
+   }
+  },
+  {
+   "tick": 59,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -1.0
+   }
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -1.0
+   }
+  },
+  {
+   "tick": 61,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -1.0
+   }
+  },
+  {
+   "tick": 66,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -300.0
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 36,
+   "keys": "",
+   "screenshot": "s0"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "s3"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "s13"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "end"
+  }
+ ]
+}

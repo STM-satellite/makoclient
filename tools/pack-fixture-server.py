@@ -17,10 +17,14 @@ Play scenarios ("stage": "play") go on to a real join: configuration (registries
 the recorded join in `--join`, default traces/1.21.11-sound/join.json, which needs the repo
 root as working directory), then play with one empty chunk. "config" lists events sent in
 configuration, "script" events sent "at" milliseconds after the player position, "end" is the
-run time in milliseconds. An event is {"kind": "payload", "channel", "data" (hex)},
+run time in milliseconds. "stall": {"at": "login"|"config", "seconds": N} keeps silent for N
+seconds there ("keepalive": true sends configuration keep alives meanwhile), then goes on; OUT.json says how long it was quiet and whether the client left.
+An event is {"kind": "payload", "channel", "data" (hex)},
 {"kind": "links", "links": [{"known": id | "label": text, "url"}]},
 {"kind": "pack", "id", "url", "hash", "forced", "prompt"}, {"kind": "pop", "id": N | null}, {"kind": "raw", "id", "hex"} (a play packet) or
-{"kind": "disconnect", "text"}. The same file drives the oracle (PackSession), whose "steps"
+{"kind": "disconnect", "text"}, {"kind": "chunk", "chunks", "floor"} (by default the empty chunk at 0,0) or
+{"kind": "respawn", "keep": mask}. "no_chunk", "no_wait_event", "y", "game_mode" change the join, and
+"all_frames" keeps the client's movement and tick packets. The same file drives the oracle (PackSession), whose "steps"
 (tick since the world appeared; open, press, probe, shot) are ignored here.
 """
 import argparse
@@ -136,8 +140,35 @@ def serve_http(zip_bytes, port):
     return server.server_address[1]
 
 
-def login(sock):
-    """Handshake and login; returns when the client acknowledged the login (configuration)."""
+def stall(sock, spec, log):
+    """Says nothing for spec["seconds"], or until the client gives up; False when it did."""
+    started = time.monotonic()
+    sock.settimeout(0.25)
+    gave_up = False
+    beat = started
+    while time.monotonic() - started < spec["seconds"]:
+        try:
+            # Configuration keep alives, for a server that is slow but says it is there.
+            if spec.get("keepalive") and time.monotonic() - beat >= 10:
+                beat = time.monotonic()
+                sock.sendall(frame(0x04, struct.pack(">q", int(beat - started))))
+            if not sock.recv(4096):
+                gave_up = True
+                break
+        except socket.timeout:
+            continue
+        except OSError:
+            gave_up = True
+            break
+    log["silent_ms"] = int((time.monotonic() - started) * 1000)
+    log["closed_by_client"] = gave_up
+    sock.settimeout(10)
+    return not gave_up
+
+
+def login(sock, pause=None, log=None):
+    """Handshake and login; returns when the client acknowledged the login (configuration).
+    A "stall" at "login" goes quiet before Login Success."""
     packet_id, body = read_frame(sock)
     if packet_id != 0:
         raise Closed()
@@ -168,6 +199,8 @@ def login(sock):
     packet_id, body = read_frame(sock)  # login start
     name, i = read_string(body, 0)
     uuid = body[i : i + 16]
+    if pause and pause["at"] == "login" and not stall(sock, pause, log):
+        raise Closed()
     sock.sendall(frame(0x02, uuid + string(name) + varint(0)))
     while True:
         packet_id, _ = read_frame(sock)
@@ -242,12 +275,49 @@ def registry_index(wire, wanted):
     raise ValueError(wanted)
 
 
-def empty_chunk(x, z):
+def chunk_batch(spec):
+    """The chunks of a join or a "chunk" event: "chunks" (offsets, default just 0,0) with "floor"."""
+    offsets = spec.get("chunks", [[0, 0]])
+    body = frame(0x0C)
+    for x, z in offsets:
+        body += empty_chunk(x, z, spec.get("floor", False))
+    return body + frame(0x0B, varint(len(offsets)))
+
+
+def floor_section():
+    """Section y 0 to 15 with stone in its bottom four layers: the player stands at y 4 inside it."""
+    blocks = b"\x04\x02\x00\x01" + b"\x11" * 8 * 64 + bytes(8 * 192)
+    return struct.pack(">h", 1024) + blocks + b"\x00\x00"
+
+
+def empty_chunk(x, z, floor=False):
+    if floor:
+        section = struct.pack(">h", 0) + b"\x00\x00" + b"\x00\x00"
+        data = section * 4 + floor_section() + section * 19
+        body = struct.pack(">ii", x, z) + varint(0) + varint(len(data)) + data + varint(0)
+        body += varint(0) * 4 + varint(0) * 2
+        return frame(0x2C, body)
     section = b"\x00\x00" + b"\x00\x00\x00" + b"\x00\x00\x00"
     data = section * 24
     body = struct.pack(">ii", x, z) + varint(0) + varint(len(data)) + data + varint(0)
     body += varint(0) * 4 + varint(0) * 2  # four empty masks, no sky and no block light arrays
     return frame(0x2C, body)
+
+
+def position_frame(y):
+    return frame(0x46, varint(1) + struct.pack(">dddddd", 0.5, y, 0.5, 0, 0, 0) + struct.pack(">ff", 0.0, 0.0) + struct.pack(">i", 0))
+
+
+def respawn_frames(event, dimensions):
+    """Respawn into "dimension" (the overworld) with a data-kept mask, then the teleport and the
+    wait event ("no_wait_event" leaves it out, so the loading screen stays)."""
+    dimension = event.get("dimension", "minecraft:overworld")
+    body = varint(dimensions[dimension]) + string(dimension) + struct.pack(">q", 0)
+    body += struct.pack(">bBBB", 0, 255, 0, 0) + b"\x00" + varint(0) + varint(63) + bytes([event.get("keep", 0)])
+    packets = frame(0x50, body) + position_frame(event.get("y", 4.0))
+    if event.get("no_wait_event"):
+        return packets
+    return packets + frame(0x26, bytes([13]) + struct.pack(">f", 0.0))
 
 
 def join_play(sock, scenario, join_path, url, sha1, log, t0):
@@ -263,7 +333,7 @@ def join_play(sock, scenario, join_path, url, sha1, log, t0):
         return int((time.monotonic() - t0) * 1000)
 
     def note(packet_id, data, state):
-        if state == "play" and packet_id in NOISE:
+        if state == "play" and packet_id in NOISE and not scenario.get("all_frames"):
             return
         log["frames"].append({"ms": ms(), "state": state, "id": packet_id, "hex": data.hex()})
         if state == "config" and packet_id == 0x06 and len(data) >= 17 or state == "play" and packet_id == 0x30:
@@ -289,6 +359,10 @@ def join_play(sock, scenario, join_path, url, sha1, log, t0):
         sock.sendall(frame(0x07, wire))
         if read_string(wire, 0)[0] == "minecraft:dimension_type":
             dimension_index = registry_index(wire, "minecraft:overworld")
+            log["dimensions"] = {
+                name: registry_index(wire, name)
+                for name in ("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end")
+            }
     tags = os.path.join(os.path.dirname(join_path), "..", "..", "fixtures", "update-tags-1211.hex")
     if os.path.exists(tags):
         sock.sendall(frame(0x0D, bytes.fromhex(open(tags).read().strip())))
@@ -313,17 +387,17 @@ def join_play(sock, scenario, join_path, url, sha1, log, t0):
     login = struct.pack(">i", 1) + b"\x00" + varint(1) + string("minecraft:overworld")
     login += varint(1) + varint(8) + varint(8) + b"\x00\x01\x00"
     login += varint(dimension_index) + string("minecraft:overworld") + struct.pack(">q", 0)
-    login += struct.pack(">bBBB", 0, 255, 0, 0) + b"\x00" + varint(0) + varint(63)
+    login += struct.pack(">bBBB", scenario.get("game_mode", 0), 255, 0, 0) + b"\x00" + varint(0) + varint(63)
     # The Login packet ends with the server's enforces-secure-chat flag (default on).
     login += b"\x01" if scenario.get("enforce_secure_chat", True) else b"\x00"
     sock.sendall(frame(0x30, login))
-    sock.sendall(frame(0x26, bytes([13]) + struct.pack(">f", 0.0)))
+    if not scenario.get("no_wait_event"):
+        sock.sendall(frame(0x26, bytes([13]) + struct.pack(">f", 0.0)))
     sock.sendall(frame(0x5C, varint(0) + varint(0)))
-    sock.sendall(frame(0x0C))
-    sock.sendall(empty_chunk(0, 0))
-    sock.sendall(frame(0x0B, varint(1)))
-    position = varint(1) + struct.pack(">dddddd", 0.5, 4.0, 0.5, 0, 0, 0) + struct.pack(">ff", 0.0, 0.0) + struct.pack(">i", 0)
-    sock.sendall(frame(0x46, position))
+    if not scenario.get("no_chunk"):
+        sock.sendall(chunk_batch(scenario))
+    sock.sendall(position_frame(scenario.get("y", 4.0)))
+    log["dimension_index"] = dimension_index
     return t0, note
 
 
@@ -341,7 +415,12 @@ def run_play_scenario(sock, scenario, url, sha1, join_path):
             now_ms = int((time.monotonic() - t0) * 1000)
             while script and script[0]["at"] <= now_ms:
                 event = script.pop(0)
-                packet = event_frame(event, True, url, sha1)
+                if event["kind"] == "chunk":
+                    packet = chunk_batch(event)
+                elif event["kind"] == "respawn":
+                    packet = respawn_frames(event, log["dimensions"])
+                else:
+                    packet = event_frame(event, True, url, sha1)
                 sock.sendall(packet)
                 log["sent"].append({"ms": now_ms, "kind": event["kind"]})
             if time.monotonic() - last_keepalive > 10:
@@ -434,15 +513,26 @@ def main():
         conn, _ = listener.accept()
         try:
             conn.settimeout(10)
+            pause = scenarios[index].get("stall")
+            waited = {}
             try:
-                login(conn)
+                login(conn, pause, waited)
+                if pause and pause["at"] == "config" and not stall(conn, pause, waited):
+                    raise Closed()
             except (Closed, OSError, IndexError):
                 conn.close()
-                continue
-            if scenarios[index].get("stage") == "play":
-                log = run_play_scenario(conn, scenarios[index], url, sha1, args.join)
+                if "silent_ms" not in waited:
+                    continue
+                log = {"name": scenarios[index]["name"], "frames": [], "statuses": []}
             else:
+                log = None
+            if log is None and scenarios[index].get("stage") == "play":
+                log = run_play_scenario(conn, scenarios[index], url, sha1, args.join)
+            elif log is None:
                 log = run_scenario(conn, scenarios[index], url, sha1, time.monotonic())
+            log.update(waited)
+            if waited:
+                print(f"scenario {log['name']}: stall {waited}", flush=True)
             results.append(log)
             print(f"scenario {scenarios[index]['name']}: {[s['status'] for s in log['statuses']]}", flush=True)
             index += 1

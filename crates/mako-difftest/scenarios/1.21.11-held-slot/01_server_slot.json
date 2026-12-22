@@ -1,0 +1,17 @@
+{
+ "name": "server_slot",
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [{"from": [-4, 3, -4], "to": [4, 3, 4], "state": "minecraft:stone"}],
+ "all_packets": true,
+ "events": [
+  {"tick": 10, "held_slot": 5},
+  {"tick": 20, "held_slot": 5},
+  {"tick": 50, "held_slot": 2}
+ ],
+ "steps": [
+  {"ticks": 30, "keys": ""},
+  {"ticks": 10, "keys": "", "slot": 7},
+  {"ticks": 10, "keys": "", "slot": 7},
+  {"ticks": 20, "keys": ""}
+ ]
+}

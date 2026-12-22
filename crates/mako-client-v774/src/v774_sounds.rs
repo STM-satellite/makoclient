@@ -309,6 +309,19 @@ impl Sounds {
         });
     }
 
+    /// A button of a screen was clicked (the real client plays it at a quarter of the
+    /// UI volume, pitch 1).
+    pub fn play_button_click(&self) {
+        let volume = BUTTON_CLICK_VOLUME * self.ui;
+        let event = "minecraft:ui.button.click";
+        self.play_event(event, None, volume, 1.0, Category::Master);
+    }
+
+    /// An interface sound, heard everywhere at the UI volume.
+    pub fn play_ui(&self, event: &str) {
+        self.play_event(event, None, self.ui, 1.0, Category::Master);
+    }
+
     pub fn play_record(&self, event: &str, at: [i32; 3]) {
         self.audio.play_record(event, at);
     }
@@ -403,6 +416,8 @@ fn category(source: i32) -> Category {
         _ => Category::Master,
     }
 }
+
+const BUTTON_CLICK_VOLUME: f32 = 0.25;
 
 /// Pitch around 1 from two rolls in `0..1`, between 0.8 and 1.2.
 pub fn spread_pitch(a: f32, b: f32) -> f32 {

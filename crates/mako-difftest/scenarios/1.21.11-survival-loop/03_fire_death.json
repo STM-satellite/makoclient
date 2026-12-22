@@ -1,0 +1,75 @@
+{
+ "name": "03_fire_death",
+ "received_wire": true,
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    6,
+    12
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect clear @p minecraft:fire_resistance",
+    "xp add @p 40 points",
+    "damage @p 16 minecraft:generic"
+   ]
+  },
+  {
+   "tick": 20,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     0
+    ],
+    "state": "minecraft:fire"
+   }
+  },
+  {
+   "tick": 200,
+   "respawn": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 230,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "xp set @p 0 points",
+  "xp set @p 0 levels"
+ ]
+}

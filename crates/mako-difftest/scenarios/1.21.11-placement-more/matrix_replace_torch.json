@@ -1,0 +1,68 @@
+{
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 36.7
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:grass_block[snowy=false]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:torch"
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   2
+  ]
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stone",
+   "count": 16
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  }
+ ],
+ "name": "matrix_replace_torch"
+}

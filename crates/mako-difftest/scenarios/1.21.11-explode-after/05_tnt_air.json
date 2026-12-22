@@ -57,6 +57,5 @@
   "kill @e[type=minecraft:wind_charge]",
   "kill @e[type=minecraft:item]"
  ],
- "attrs": true,
- "proven_ticks": 30
+ "attrs": true
 }

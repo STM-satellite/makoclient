@@ -7,7 +7,7 @@
 
 use mako_particles::spawn::{BLOCK_DUST, HEART, WATER_SPLASH, make as make_old};
 use mako_particles::{Anim, Behaviour, Particle, Rng, Sprite};
-use mako_protocol::v774::metadata::ParticleData;
+use mako_protocol::v774::metadata::{ParticleData, PositionSource};
 
 pub const ID_ANGRY_VILLAGER: i32 = 0;
 pub const ID_DUST: i32 = 14;
@@ -29,6 +29,7 @@ pub const ID_DRAGON_BREATH: i32 = 8;
 pub const ID_ENCHANT: i32 = 19;
 pub const ID_FIREWORK: i32 = 30;
 pub const ID_ITEM_SLIME: i32 = 50;
+const ID_ITEM_COBWEB: i32 = 51;
 pub const ID_ITEM_SNOWBALL: i32 = 52;
 pub const ID_PORTAL: i32 = 58;
 pub const ID_WHITE_SMOKE: i32 = 61;
@@ -37,6 +38,11 @@ pub const ID_SPIT: i32 = 63;
 pub const ID_SQUID_INK: i32 = 64;
 pub const ID_BUBBLE_POP: i32 = 70;
 pub const ID_NAUTILUS: i32 = 73;
+pub const ID_FALLING_DUST: i32 = 29;
+pub const ID_VIBRATION: i32 = 48;
+pub const ID_TRAIL: i32 = 49;
+pub const ID_VAULT_CONNECTION: i32 = 108;
+pub const ID_OMINOUS_SPAWNING: i32 = 110;
 pub const ID_ASH: i32 = 82;
 pub const ID_REVERSE_PORTAL: i32 = 89;
 pub const ID_WHITE_ASH: i32 = 90;
@@ -59,18 +65,57 @@ const SOUL_CELL: usize = 208;
 /// The 26 enchanting glyphs (`sga_a` to `sga_z`).
 const SGA_CELL: usize = 96;
 const SGA_GLYPHS: usize = 26;
-const SPARK_CELL: usize = 236;
+pub(crate) const SPARK_CELL: usize = 236;
 const SPARK_FRAMES: i32 = 8;
 const BUBBLE_POP_CELL: usize = 244;
 const BUBBLE_POP_FRAMES: i32 = 5;
 const GLOW_CELL: usize = 249;
 const NAUTILUS_CELL: usize = 250;
 const COPPER_FIRE_CELL: usize = 251;
+const VAULT_CELL: usize = 384;
+const OMINOUS_CELL: usize = 385;
+const VIBRATION_CELL: usize = 386;
 const GENERIC_CELL: usize = 0;
 const FLAME_CELL: usize = 48;
 const GLITTER_FRAMES: i32 = 8;
 const SOUL_FRAMES: i32 = 11;
 const GENERIC_FRAMES: i32 = 8;
+/// A server can ask for any duration; no particle outlives this.
+const MAX_GLIDE_TICKS: i32 = 600;
+
+/// The dust colour of the blocks that keep their own (measured, `particles-events3/types_b`).
+pub fn dust_colour(block: &str) -> Option<[f32; 3]> {
+    let value = match block {
+        "sand" => 0xDBD3A0,
+        "red_sand" => 0xA95821,
+        "gravel" => 0x807C7B,
+        "suspicious_sand" => 0xF7E9A3,
+        "suspicious_gravel" => 0x707070,
+        "anvil" | "chipped_anvil" | "damaged_anvil" => 0xA7A7A7,
+        "dragon_egg" => 0x000000,
+        "stone" => 0x707070,
+        "dirt" => 0x976D4D,
+        "oak_planks" => 0x8F7748,
+        "white_concrete_powder" => 0xFFFFFF,
+        "orange_concrete_powder" => 0xD87F33,
+        "magenta_concrete_powder" => 0xB24CD8,
+        "light_blue_concrete_powder" => 0x6699D8,
+        "yellow_concrete_powder" => 0xE5E533,
+        "lime_concrete_powder" => 0x7FCC19,
+        "pink_concrete_powder" => 0xF27FA5,
+        "gray_concrete_powder" => 0x4C4C4C,
+        "light_gray_concrete_powder" => 0x999999,
+        "cyan_concrete_powder" => 0x4C7F99,
+        "purple_concrete_powder" => 0x7F3FB2,
+        "blue_concrete_powder" => 0x334CB2,
+        "brown_concrete_powder" => 0x664C33,
+        "green_concrete_powder" => 0x667F33,
+        "red_concrete_powder" => 0x993333,
+        "black_concrete_powder" => 0x191919,
+        _ => return None,
+    };
+    Some(rgb(value))
+}
 
 /// The extra cells these particles use in the particle sheet, with the 1.21.11 texture names.
 pub fn sheet_cells() -> Vec<(usize, String)> {
@@ -82,6 +127,9 @@ pub fn sheet_cells() -> Vec<(usize, String)> {
         (GLOW_CELL, "glow".to_string()),
         (NAUTILUS_CELL, "nautilus".to_string()),
         (COPPER_FIRE_CELL, "copper_fire_flame".to_string()),
+        (VAULT_CELL, "vault_connection".to_string()),
+        (OMINOUS_CELL, "ominous_spawning".to_string()),
+        (VIBRATION_CELL, "vibration".to_string()),
     ];
     for glyph in 0..SGA_GLYPHS {
         let letter = char::from(b'a' + glyph as u8);
@@ -145,6 +193,11 @@ pub enum More {
     ReversePortal,
     Enchant,
     Nautilus,
+    FallingDust,
+    Trail,
+    Vibration,
+    VaultConnection,
+    OminousSpawning,
     /// A row of the registry table of `v774_registry_particles`.
     Registry(u16),
 }
@@ -167,7 +220,7 @@ pub fn kind(id: i32) -> Option<More> {
         ID_NOTE => More::Note,
         ID_TOTEM_OF_UNDYING => More::Totem,
         ID_SPLASH => More::Splash,
-        ID_ITEM_SLIME | ID_ITEM_SNOWBALL => More::ItemFixed,
+        ID_ITEM_SLIME | ID_ITEM_COBWEB | ID_ITEM_SNOWBALL => More::ItemFixed,
         ID_GLOW => More::Glow,
         ID_WAX_ON => More::WaxOn,
         ID_WAX_OFF => More::WaxOff,
@@ -189,6 +242,11 @@ pub fn kind(id: i32) -> Option<More> {
         ID_REVERSE_PORTAL => More::ReversePortal,
         ID_ENCHANT => More::Enchant,
         ID_NAUTILUS => More::Nautilus,
+        ID_FALLING_DUST => More::FallingDust,
+        ID_TRAIL => More::Trail,
+        ID_VIBRATION => More::Vibration,
+        ID_VAULT_CONNECTION => More::VaultConnection,
+        ID_OMINOUS_SPAWNING => More::OminousSpawning,
         _ => return crate::v774_registry_particles::find(id).map(|row| More::Registry(row as u16)),
     })
 }
@@ -198,6 +256,7 @@ pub fn fixed_item(id: i32) -> Option<&'static str> {
     match id {
         ID_ITEM_SLIME => Some("slime_ball"),
         ID_ITEM_SNOWBALL => Some("snowball"),
+        ID_ITEM_COBWEB => Some("cobweb"),
         _ => None,
     }
 }
@@ -480,6 +539,8 @@ pub fn make(
                     [-0.0041, 0.0479],
                     [-0.0143, 0.0151],
                 )
+            } else if kind == More::ElectricSpark {
+                vel.map(|v| v * 0.25)
             } else {
                 vel
             };
@@ -724,6 +785,79 @@ pub fn make(
             p.colour = [k * 0.9, k * 0.9, k];
             p
         }
+        More::VaultConnection => {
+            let mut p = std(pos, vel, 0.98, 0.0, Anim::None, VAULT_CELL);
+            p.behaviour = Behaviour::Vault { origin: pos };
+            p.pos = plus(pos, vel);
+            p.prev = p.pos;
+            p.scale = ((0.2 + 0.5 * rng.unit()) * 1.5) as f32;
+            p.max_age = 30 + rng.below(10) as i32;
+            let k = (0.4 + 0.6 * rng.unit()) as f32;
+            p.colour = [k * 0.9, k * 0.9, k];
+            p.alpha = 0.0;
+            p.full_bright = true;
+            p
+        }
+        More::OminousSpawning => {
+            let from = rgb(0x45AEFE);
+            let mut p = std(pos, vel, 0.98, 0.0, Anim::None, OMINOUS_CELL);
+            p.behaviour = Behaviour::Straight { origin: pos, from };
+            p.pos = plus(pos, vel);
+            p.prev = p.pos;
+            p.scale = ((0.2 + 0.5 * rng.unit()) * (3.0 + 2.0 * rng.unit())) as f32;
+            p.max_age = 25 + rng.below(5) as i32;
+            p.colour = from;
+            p.full_bright = true;
+            p
+        }
+        More::Trail => {
+            let ParticleData::Trail {
+                target,
+                color,
+                duration,
+            } = data
+            else {
+                return None;
+            };
+            if !target.iter().all(|v| v.is_finite()) {
+                return None;
+            }
+            let mut p = std(pos, [0.0; 3], 0.98, 0.0, Anim::None, GENERIC_CELL);
+            p.behaviour = Behaviour::Glide { target: *target };
+            p.scale = 2.6;
+            p.max_age = (*duration).clamp(1, MAX_GLIDE_TICKS);
+            p.colour = rgb(*color).map(|c| (c * (0.875 + 0.25 * rng.unit() as f32)).min(1.0));
+            p.full_bright = true;
+            p
+        }
+        More::Vibration => {
+            // The game turns a target that is an entity into the trail's form, at its place now.
+            let (target, ticks) = match data {
+                ParticleData::Vibration {
+                    source: PositionSource::Block(at),
+                    ticks,
+                } => ([at.x, at.y, at.z].map(|v| f64::from(v) + 0.5), *ticks),
+                ParticleData::Trail {
+                    target, duration, ..
+                } if target.iter().all(|v| v.is_finite()) => (*target, *duration),
+                _ => return None,
+            };
+            let mut p = std(pos, [0.0; 3], 0.98, 0.0, Anim::None, VIBRATION_CELL);
+            p.behaviour = Behaviour::Glide { target };
+            p.scale = 3.0;
+            p.max_age = ticks.clamp(1, MAX_GLIDE_TICKS);
+            p.full_bright = true;
+            p
+        }
+        More::FallingDust => {
+            let mut p = std(pos, [0.0; 3], 1.0, 0.0, Anim::None, GENERIC_CELL + 7);
+            p.behaviour = Behaviour::FallingDust;
+            p.collides = true;
+            p.scale = base_scale(rng) * 0.675;
+            let life = (32.0 / (0.2 + 0.8 * rng.unit())) as i32;
+            p.max_age = ((f64::from(life) * 0.9) as i32).max(1);
+            p
+        }
         More::Registry(row) => {
             crate::v774_registry_particles::make(usize::from(row), pos, vel, data, rng)?
         }
@@ -765,46 +899,30 @@ pub fn make(
     Some(p)
 }
 
-/// The particle colour of a mob effect by its 1.21.11 registry id (the Minecraft Wiki's table),
-/// `None` for the instant effects, which have no swirl, and for ids it does not know.
-pub fn effect_colour(id: i32) -> Option<i32> {
-    Some(match id {
-        1 => 0x33EBFF,
-        2 => 0x8BAFE0,
-        3 => 0xD9C043,
-        4 => 0x4A4217,
-        5 => 0xFFC700,
-        8 => 0xFDFF84,
-        9 => 0x551D4A,
-        10 => 0xCD5CAB,
-        11 => 0x99453A,
-        12 => 0xFF9900,
-        13 => 0x98DAC0,
-        14 => 0xF6F6F6,
-        15 => 0x1F1F23,
-        16 => 0xC2FF66,
-        17 => 0x587653,
-        18 => 0x484D48,
-        19 => 0x87A363,
-        20 => 0x352A27,
-        21 => 0xF87D23,
-        22 => 0x2552A5,
-        24 => 0x94A061,
-        25 => 0xCEFFFF,
-        26 => 0x59C106,
-        27 => 0xC0A44D,
-        28 => 0xF3CFB9,
-        29 => 0x1DC2D1,
-        30 => 0x88A3BE,
-        31 => 0x0B6138,
-        32 => 0x44FF44,
-        33 => 0x292929,
-        34 => 0x16A6A6,
-        35 => 0xDE4058,
-        36 => 0xBDC9FF,
-        37 => 0x78695A,
-        38 => 0x99FFA3,
-        39 => 0x8C9B8C,
-        _ => return None,
-    })
+/// The swirl colour of a mob effect by its registry name, `None` for the instant effects, which
+/// have no swirl, and for names it does not know.
+pub fn effect_colour(name: &str) -> Option<i32> {
+    if matches!(
+        name,
+        "minecraft:instant_health" | "minecraft:instant_damage" | "minecraft:saturation"
+    ) {
+        return None;
+    }
+    match crate::v774_effect_colors::effect_color(name) {
+        0 => None,
+        colour => i32::try_from(colour).ok(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::effect_colour;
+
+    #[test]
+    fn swirls_take_the_colour_of_their_own_effect() {
+        assert_eq!(effect_colour("minecraft:hunger"), Some(0x58_7653));
+        assert_eq!(effect_colour("minecraft:night_vision"), Some(0xC2_FF66));
+        assert_eq!(effect_colour("minecraft:instant_health"), None);
+        assert_eq!(effect_colour("minecraft:unheard_of"), None);
+    }
 }

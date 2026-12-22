@@ -85,9 +85,15 @@ pub struct ClientProcess {
 
 const EXIT_NOTE: &str = "last-exit";
 
+pub(crate) fn write_exit_note(dir: &Path, how: &str) {
+    if std::fs::create_dir_all(dir).is_ok() {
+        let _ = std::fs::write(dir.join(EXIT_NOTE), format!("exit={how}\n"));
+    }
+}
+
 /// A short, plain description of how the client ended: the exit code (Windows crash codes such as 0xC0000005 in
 /// hex, the way they are looked up) or the signal that ended it.
-fn describe_exit(status: &std::process::ExitStatus) -> String {
+pub(crate) fn describe_exit(status: &std::process::ExitStatus) -> String {
     if let Some(code) = status.code() {
         return if cfg!(windows) && code < 0 {
             format!("0x{:08X}", code as u32)
@@ -143,7 +149,9 @@ pub fn arguments(
     }
     if preferences.safe_mode {
         args.push("--safe-mode".into());
-    } else if let Some(api) = preferences.graphics_api {
+    }
+    // Entering safe mode clears the choice; one made after that is there to get the game running.
+    if let Some(api) = preferences.graphics_api {
         args.push("--prefer-backend".into());
         args.push(api.flag().into());
     }
@@ -177,10 +185,8 @@ impl ClientProcess {
     }
 
     fn note_exit(&self, how: &str) {
-        if let Some(dir) = &self.exit_note_dir
-            && std::fs::create_dir_all(dir).is_ok()
-        {
-            let _ = std::fs::write(dir.join(EXIT_NOTE), format!("exit={how}\n"));
+        if let Some(dir) = &self.exit_note_dir {
+            write_exit_note(dir, how);
         }
     }
 
@@ -264,6 +270,7 @@ impl ClientProcess {
                 (Err(error), _) => {
                     let _ = child.kill();
                     let _ = child.wait();
+                    self.note_exit("stopped");
                     return Err(error);
                 }
                 (Ok(stdin), Some(link)) => match child.stdout.take() {
@@ -762,7 +769,7 @@ mod tests {
     }
 
     #[test]
-    fn safe_mode_passes_its_flag_and_skips_the_graphics_api() -> Result<()> {
+    fn safe_mode_passes_its_flag_and_only_a_graphics_api_chosen_since() -> Result<()> {
         let api = crate::preferences::GraphicsApi::offered()[0];
         let preferences = Preferences {
             graphics_api: Some(api),
@@ -771,16 +778,16 @@ mod tests {
         let normal = arguments(&preferences, None, Start::Multiplayer)?;
         assert!(normal.iter().any(|arg| arg == "--prefer-backend"));
         assert!(!normal.iter().any(|arg| arg == "--safe-mode"));
-        let safe = arguments(
-            &Preferences {
-                safe_mode: true,
-                ..preferences
-            },
-            None,
-            Start::Multiplayer,
-        )?;
+        let mut crashing = preferences;
+        crashing.record_session(true);
+        crashing.record_session(true);
+        let safe = arguments(&crashing, None, Start::Multiplayer)?;
         assert!(safe.iter().any(|arg| arg == "--safe-mode"));
         assert!(!safe.iter().any(|arg| arg == "--prefer-backend"));
+        crashing.record_session(true);
+        let other = arguments(&crashing, None, Start::Multiplayer)?;
+        assert!(other.iter().any(|arg| arg == "--safe-mode"));
+        assert!(other.iter().any(|arg| arg == "--prefer-backend"));
         Ok(())
     }
 }

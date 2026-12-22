@@ -27,6 +27,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -52,6 +54,7 @@ final class PackSession {
 	private static int promptsSeen;
 	private static Screen lastPrompt;
 	private static int nextStep;
+	private static String lastObserved = "";
 	private static boolean optionsSet;
 	private static boolean disconnectProbed;
 	private static String pendingShot;
@@ -177,6 +180,7 @@ final class PackSession {
 		if (levelTicks > 0 && levelTicks % 200 == 0) {
 			log("play tick " + levelTicks + " on screen " + name);
 		}
+		observe(mc, name);
 		if (name.contains("PackConfirmScreen")) {
 			if (screen != lastPrompt) {
 				lastPrompt = screen;
@@ -210,6 +214,9 @@ final class PackSession {
 				case "probe" -> probe(mc, (String) step.get("name"));
 				case "shot" -> takeShot(mc, (String) step.get("name"));
 				case "close" -> mc.setScreen(null);
+				case "state" -> playerState(mc, (String) step.get("name"));
+				case "language" -> setLanguage(mc, (String) step.get("code"));
+				case "relayout" -> mc.resizeDisplay();
 				default -> throw new IllegalStateException("unknown step " + action);
 			}
 			return;
@@ -219,11 +226,66 @@ final class PackSession {
 			probe(mc, "disconnected");
 		}
 		int limit = ((Number) scenario.getOrDefault("end_ticks", 600)).intValue();
-		if (name.contains("Disconnected") || (levelTicks > limit && nextStep >= steps.size()) || ticks > 4000) {
+		if (name.contains("Disconnected") || (levelTicks > limit && nextStep >= steps.size()) || ticks > limit + 2000) {
 			log("play scenario over on " + name + " after " + levelTicks + " level ticks");
 			phase = Phase.END;
 			ticks = END_TICKS - 40;
 		}
+	}
+
+	/** Records every change of the open screen and of whether the chunk at 0,0 is in, with the world's tick count. */
+	private static void observe(Minecraft mc, String screen) throws IOException {
+		boolean chunk = mc.level != null && mc.level.getChunkSource().hasChunk(0, 0);
+		String now = scenarios.get(index).get("name") + " " + screen + " chunk " + chunk;
+		if (now.equals(lastObserved)) {
+			return;
+		}
+		lastObserved = now;
+		Map<String, Object> entry = new LinkedHashMap<>();
+		entry.put("scenario", scenarios.get(index).get("name"));
+		entry.put("label", "observe");
+		entry.put("levelTicks", levelTicks);
+		entry.put("screen", screen);
+		entry.put("chunk", chunk);
+		record(entry);
+	}
+
+	/** What the client holds about its own player: the values a Respawn keeps or resets. */
+	private static void playerState(Minecraft mc, String label) throws IOException {
+		LocalPlayer player = mc.player;
+		Map<String, Object> entry = new LinkedHashMap<>();
+		entry.put("scenario", scenarios.get(index).get("name"));
+		entry.put("label", label);
+		entry.put("levelTicks", levelTicks);
+		if (player != null) {
+			entry.put("health", player.getHealth());
+			entry.put("absorption", player.getAbsorptionAmount());
+			entry.put("air", player.getAirSupply());
+			entry.put("frozen", player.getTicksFrozen());
+			entry.put("on_fire", player.isOnFire());
+			entry.put("fall_flying", player.isFallFlying());
+			entry.put("speed_base", player.getAttributeBaseValue(Attributes.MOVEMENT_SPEED));
+			entry.put("speed", player.getAttributeValue(Attributes.MOVEMENT_SPEED));
+			entry.put("y", player.getY());
+			entry.put("vy", player.getDeltaMovement().y);
+		}
+		record(entry);
+	}
+
+	private static void record(Map<String, Object> entry) throws IOException {
+		RESULTS.add(entry);
+		log("probe " + entry);
+		File out = new File(System.getProperty("mako.oracle.out", "."), "packsession.json");
+		try (Writer writer = Files.newBufferedWriter(out.toPath(), StandardCharsets.UTF_8)) {
+			new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(RESULTS, writer);
+		}
+	}
+
+	/** Switches the game's language as the language screen does; "relayout" after the reload rebuilds the open screen. */
+	private static void setLanguage(Minecraft mc, String code) throws Exception {
+		mc.getLanguageManager().setSelected(code);
+		net.minecraft.client.Options.class.getField("languageCode").set(mc.options, code);
+		mc.reloadResourcePacks();
 	}
 
 	private static void openScreen(Minecraft mc, String which) throws Exception {

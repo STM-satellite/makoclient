@@ -26,7 +26,8 @@ const DAILY_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const PLAY_REPORT_EVERY: Duration = Duration::from_secs(10 * 60);
 const PLAY_STEP_MAX: Duration = Duration::from_secs(2);
 const FLUSH_WAIT: Duration = Duration::from_secs(3);
-const NO_BUY: &str = "The Mako server did not answer. You were not charged.";
+const NO_BUY: &str = "The Mako server cannot be reached. You were not charged.";
+const UNSURE_BUY: &str = "No answer from the Mako server. Check your coins before you try again.";
 const NO_BUY_SESSION: &str = "Sign in with your Minecraft account to use the Store.";
 
 use crate::owner_badge::next_badge_generation;
@@ -465,9 +466,14 @@ fn worker(
                 let answer = signed_in(&auth, &session, &mut token, |secret| {
                     auth.backend_buy(secret, &item)
                 });
-                let bought = matches!(answer, Ok(Purchase::Bought { .. }));
+                // A lost answer can still be a purchase, so the coins and the owned items are read again then too.
+                let changed = !matches!(
+                    answer,
+                    Ok(Purchase::NotEnough { .. } | Purchase::NotForSale)
+                        | Err(AuthError::RateLimited | AuthError::InvalidSession)
+                );
                 coins::set_buy(buy_result(answer, item));
-                if bought {
+                if changed {
                     refresh_status(&auth, &session, &mut token);
                     if outbox.send(Answer::Bought).is_err() {
                         return;
@@ -504,7 +510,7 @@ fn buy_result(answer: Result<Purchase, AuthError>, item: String) -> Buy {
         Ok(Purchase::NotForSale) => Buy::NotForSale,
         Err(AuthError::RateLimited) => Buy::Failed("Too many tries. Wait a minute."),
         Err(AuthError::InvalidSession) => Buy::Failed("Restart the game and try again."),
-        Err(_) => Buy::Failed(NO_BUY),
+        Err(_) => Buy::Failed(UNSURE_BUY),
     }
 }
 

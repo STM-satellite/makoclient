@@ -1,0 +1,62 @@
+{
+ "name": "left_swing",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 25,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "swing2"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "swing3"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "swing4"
+  }
+ ],
+ "options": {
+  "chatVisibility": 0,
+  "mainHand": 0
+ },
+ "harness_tick_clock": true
+}

@@ -165,7 +165,8 @@ fn generated_terrain_and_edits_survive_a_restart() {
         .unwrap();
     assert_eq!(meta.world_type, WorldTypeV774::Generated);
 
-    let mut reference = reference();
+    // A new save is made with the current generator.
+    let mut reference = TerrainWorld::current(Dimension::OVERWORLD, &registries().0, SEED);
     let height = reference.height_at(0, 0);
     let surface = reference.block(0, height, 0).unwrap();
     let stone = terrain_blocks().stone;

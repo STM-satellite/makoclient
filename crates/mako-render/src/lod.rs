@@ -103,6 +103,15 @@ impl LodCapacity {
         }
     }
 
+    /// Keeps the quad buffer within what the device can create. Tiles that no longer fit are left out.
+    fn within(self, max_buffer_size: u64) -> Self {
+        let fits = u32::try_from(max_buffer_size / QUAD_SIZE).unwrap_or(u32::MAX);
+        Self {
+            quads: self.quads.min(fits),
+            ..self
+        }
+    }
+
     pub fn total_bytes(&self) -> u64 {
         u64::from(self.quads) * QUAD_SIZE + u64::from(self.slots) * (TILE_DATA_SIZE + INDIRECT_SIZE)
     }
@@ -231,6 +240,7 @@ impl LodGpu {
         fog_uniform: &FogUniform,
         palette: Option<&LodPalette>,
     ) -> Self {
+        let capacity = capacity.within(device.limits().max_buffer_size);
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("lod uniform"),
             size: std::mem::size_of::<LodUniform>() as u64,
@@ -884,6 +894,23 @@ mod tests {
     use super::*;
     use crate::lod_layout::{FarDetail, lod_cull_projection, lod_projection};
     use crate::lod_mesh::SurfaceSample;
+
+    #[test]
+    fn the_quad_buffer_stays_within_the_device_limit() {
+        let largest = LodCapacity {
+            slots: 1,
+            quads: MAX_QUADS as u32,
+        };
+        let limit = wgpu::Limits::default().max_buffer_size;
+        let fitted = largest.within(limit);
+        assert!(u64::from(fitted.quads) * QUAD_SIZE <= limit);
+        assert!(u64::from(fitted.quads + 1) * QUAD_SIZE > limit);
+        let small = LodCapacity {
+            quads: 100,
+            ..largest
+        };
+        assert_eq!(small.within(limit), small);
+    }
 
     struct Hills;
 

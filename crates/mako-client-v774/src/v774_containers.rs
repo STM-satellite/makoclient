@@ -22,22 +22,26 @@ use mako_protocol::v774::play::serverbound::{
 use mako_protocol::v774::slot::clientbound::MerchantOffers;
 use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot};
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
+use mako_world_v774::inventory::max_stack_size;
 use mako_world_v774::lectern_ui;
-use mako_world_v774::menu_click::Layout;
+use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_THROW};
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click, hashed_slot};
 use mako_world_v774::merchant_ui::{BUTTON_HEIGHT, BUTTON_Y, TradeList, VISIBLE};
 use mako_world_v774::{InventoryState, ItemRegistry, MenuKind, RegistryLookups, ReportNames};
 use winit::keyboard::KeyCode;
 
+use crate::v774_creative::SlotKey;
+use crate::v774_edit::{Field, Mods};
 use crate::v774_game::hashed;
 use crate::v774_hud::{IconResolver, SlotIcon, effect_icon, effect_src, item_icon, slot_icon};
+use crate::v774_menu_keys::BoundInput;
 
 const SHEET_TOP: u32 = 256;
 const SPRITE_BOTTOM: u32 = 1792;
 const ATLAS_WIDTH: u32 = 1024;
 
 const CELL: f32 = 16.0;
-const TEXT_SIZE: f32 = 10.0;
+pub const TEXT_SIZE: f32 = 10.0;
 const TEXT: u32 = 0x404040;
 const WHITE: u32 = 0xffffff;
 const COUNT_RIGHT: f32 = 17.0;
@@ -49,6 +53,8 @@ const OUTSIDE: i16 = -999;
 const OFFHAND_BUTTON: i8 = 40;
 const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(250);
 const MAX_NAME_CHARS: usize = 50;
+const NAME_WIDTH: f32 = 103.0;
+const ANVIL_FIELD: u32 = 0xa09172;
 const MAX_ANVIL_COST: i32 = 40;
 const INVENTORY_LABEL_FROM_BOTTOM: f32 = 94.0;
 const STONECUTTER_COLUMNS: usize = 4;
@@ -149,10 +155,14 @@ pub enum Background {
     LoomFlags,
     /// The armor stand the smithing table shows, drawn by `v774_gui_stand`.
     SmithingStand,
+    /// The portal behind the loading screen; its first frame.
+    NetherPortal,
+    /// What darkens the panorama behind the loading screen.
+    MenuBackground,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 60] = [
+const BACKGROUNDS: [(&str, u32, u32); 62] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -213,6 +223,8 @@ const BACKGROUNDS: [(&str, u32, u32); 60] = [
     ("dynamic/map_preview", 128, 128),
     ("dynamic/loom_flags", 340, 40),
     ("dynamic/smithing_stand", 224, 320),
+    ("block/nether_portal", 16, 16),
+    ("menu_background", 16, 16),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -335,12 +347,32 @@ pub enum Sprite {
     WidgetSliderHighlighted,
     WidgetSliderHandle,
     WidgetSliderHandleHighlighted,
+    WidgetUnlockedButton,
+    WidgetUnlockedButtonHighlighted,
     AdvTabAboveLeft,
     AdvTabAboveLeftSelected,
     AdvTabAboveMiddle,
     AdvTabAboveMiddleSelected,
     AdvTabAboveRight,
     AdvTabAboveRightSelected,
+    AdvTabBelowLeft,
+    AdvTabBelowLeftSelected,
+    AdvTabBelowMiddle,
+    AdvTabBelowMiddleSelected,
+    AdvTabBelowRight,
+    AdvTabBelowRightSelected,
+    AdvTabLeftTop,
+    AdvTabLeftTopSelected,
+    AdvTabLeftMiddle,
+    AdvTabLeftMiddleSelected,
+    AdvTabLeftBottom,
+    AdvTabLeftBottomSelected,
+    AdvTabRightTop,
+    AdvTabRightTopSelected,
+    AdvTabRightMiddle,
+    AdvTabRightMiddleSelected,
+    AdvTabRightBottom,
+    AdvTabRightBottomSelected,
     AdvTaskFrameObtained,
     AdvTaskFrameUnobtained,
     AdvGoalFrameObtained,
@@ -351,8 +383,15 @@ pub enum Sprite {
     AdvBoxObtained,
     AdvBoxUnobtained,
     ToastAdvancement,
+    ToastRecipe,
+    ToastNowPlaying,
+    MusicNotes,
+    ToastSystem,
     CartographyMap,
     CartographyError,
+    CartographyScaled,
+    CartographyDuplicated,
+    CartographyLocked,
     LoomPattern,
     LoomPatternSelected,
     LoomPatternHighlighted,
@@ -369,6 +408,10 @@ pub enum Sprite {
     FurnaceOverlayDisabledHighlighted,
     DialogWarningButton,
     DialogWarningButtonHighlighted,
+    WidgetCheckbox,
+    WidgetCheckboxHighlighted,
+    WidgetCheckboxSelected,
+    WidgetCheckboxSelectedHighlighted,
     StatHeader,
     StatBlockMined,
     StatItemBroken,
@@ -377,9 +420,13 @@ pub enum Sprite {
     StatItemPickedUp,
     StatItemDropped,
     ContainerSlot,
+    WorldJoin,
+    WorldJoinHighlighted,
+    EffectBox,
+    EffectBoxAmbient,
 }
 
-const SPRITES: [(&str, u32, u32); 160] = [
+const SPRITES: [(&str, u32, u32); 195] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -534,12 +581,32 @@ const SPRITES: [(&str, u32, u32); 160] = [
     ("widget/slider_highlighted", 200, 20),
     ("widget/slider_handle", 8, 20),
     ("widget/slider_handle_highlighted", 8, 20),
+    ("widget/unlocked_button", 20, 20),
+    ("widget/unlocked_button_highlighted", 20, 20),
     ("advancements/tab_above_left", 28, 32),
     ("advancements/tab_above_left_selected", 28, 32),
     ("advancements/tab_above_middle", 28, 32),
     ("advancements/tab_above_middle_selected", 28, 32),
     ("advancements/tab_above_right", 28, 32),
     ("advancements/tab_above_right_selected", 28, 32),
+    ("advancements/tab_below_left", 28, 32),
+    ("advancements/tab_below_left_selected", 28, 32),
+    ("advancements/tab_below_middle", 28, 32),
+    ("advancements/tab_below_middle_selected", 28, 32),
+    ("advancements/tab_below_right", 28, 32),
+    ("advancements/tab_below_right_selected", 28, 32),
+    ("advancements/tab_left_top", 32, 28),
+    ("advancements/tab_left_top_selected", 32, 28),
+    ("advancements/tab_left_middle", 32, 28),
+    ("advancements/tab_left_middle_selected", 32, 28),
+    ("advancements/tab_left_bottom", 32, 28),
+    ("advancements/tab_left_bottom_selected", 32, 28),
+    ("advancements/tab_right_top", 32, 28),
+    ("advancements/tab_right_top_selected", 32, 28),
+    ("advancements/tab_right_middle", 32, 28),
+    ("advancements/tab_right_middle_selected", 32, 28),
+    ("advancements/tab_right_bottom", 32, 28),
+    ("advancements/tab_right_bottom_selected", 32, 28),
     ("advancements/task_frame_obtained", 26, 26),
     ("advancements/task_frame_unobtained", 26, 26),
     ("advancements/goal_frame_obtained", 26, 26),
@@ -550,8 +617,15 @@ const SPRITES: [(&str, u32, u32); 160] = [
     ("advancements/box_obtained", 200, 26),
     ("advancements/box_unobtained", 200, 26),
     ("toast/advancement", 160, 32),
+    ("toast/recipe", 160, 32),
+    ("toast/now_playing", 160, 32),
+    ("icon/music_notes", 16, 128),
+    ("toast/system", 160, 64),
     ("container/cartography_table/map", 66, 66),
     ("container/cartography_table/error", 28, 21),
+    ("container/cartography_table/scaled_map", 66, 66),
+    ("container/cartography_table/duplicated_map", 50, 66),
+    ("container/cartography_table/locked", 10, 14),
     ("container/loom/pattern", 14, 14),
     ("container/loom/pattern_selected", 14, 14),
     ("container/loom/pattern_highlighted", 14, 14),
@@ -568,6 +642,10 @@ const SPRITES: [(&str, u32, u32); 160] = [
     ("recipe_book/furnace_overlay_disabled_highlighted", 24, 24),
     ("dialog/warning_button", 20, 20),
     ("dialog/warning_button_highlighted", 20, 20),
+    ("widget/checkbox", 20, 20),
+    ("widget/checkbox_highlighted", 20, 20),
+    ("widget/checkbox_selected", 20, 20),
+    ("widget/checkbox_selected_highlighted", 20, 20),
     ("statistics/header", 18, 18),
     ("statistics/block_mined", 18, 18),
     ("statistics/item_broken", 18, 18),
@@ -576,8 +654,13 @@ const SPRITES: [(&str, u32, u32); 160] = [
     ("statistics/item_picked_up", 18, 18),
     ("statistics/item_dropped", 18, 18),
     ("container/slot", 18, 18),
+    ("world_list/join", 32, 32),
+    ("world_list/join_highlighted", 32, 32),
+    ("container/inventory/effect_background", 32, 32),
+    ("container/inventory/effect_background_ambient", 32, 32),
 ];
 
+const TEXTURES: &str = "assets/minecraft/textures/";
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";
 const ENTITY_TEXTURES: &str = "assets/minecraft/textures/entity/";
 const FONT_TEXTURES: &str = "assets/minecraft/textures/font/";
@@ -604,33 +687,41 @@ fn atlas_origins() -> (
         )
         .collect();
     order.sort_by_key(|&(_, _, _, h)| std::cmp::Reverse(h));
-    let (mut x, mut y, mut shelf) = (0, SHEET_TOP, 0);
+    // Each shelf is its top and where its free space starts. Items come tallest first, so any
+    // earlier shelf is tall enough for a later one.
+    let mut shelves: Vec<(u32, u32)> = Vec::new();
+    let mut bottom = SHEET_TOP;
+    let (fx, fy, fw, fh) = mako_client_base::heads::FACES_AREA;
     for (is_sheet, index, w, h) in order {
-        if x + w > ATLAS_WIDTH {
-            x = 0;
-            y += shelf + 1;
-            shelf = 0;
-        }
         // Keep out of the rectangle the player faces are pasted into.
-        let (fx, fy, fw, fh) = mako_client_base::heads::FACES_AREA;
-        while x < fx + fw && x + w > fx && y < fy + fh && y + h > fy {
-            x = fx + fw + 1;
-            if x + w > ATLAS_WIDTH {
-                x = 0;
-                y += shelf + 1;
-                shelf = 0;
-            }
-        }
-        if y + h > SPRITE_BOTTOM {
-            continue;
-        }
+        let fit = |(x, y): (u32, u32)| {
+            let x = if x < fx + fw && x + w > fx && y < fy + fh && y + h > fy {
+                fx + fw + 1
+            } else {
+                x
+            };
+            (x + w <= ATLAS_WIDTH).then_some(x)
+        };
+        let open = shelves
+            .iter_mut()
+            .find_map(|shelf| fit((shelf.1, shelf.0)).map(|x| (shelf, x)));
+        let (x, y) = if let Some((shelf, x)) = open {
+            shelf.1 = x + w + 1;
+            (x, shelf.0)
+        } else {
+            let y = bottom;
+            let Some(x) = fit((0, y)).filter(|_| y + h <= SPRITE_BOTTOM) else {
+                continue;
+            };
+            shelves.push((y, x + w + 1));
+            bottom = y + h + 1;
+            (x, y)
+        };
         if is_sheet {
             sheets[index] = Some((x, y));
         } else {
             sprites[index] = Some((x, y));
         }
-        x += w + 1;
-        shelf = shelf.max(h);
     }
     (sheets, sprites)
 }
@@ -666,6 +757,8 @@ pub struct ContainerTextures {
     beacon_effects: [Option<i32>; BEACON_EFFECTS.len()],
     /// Advance in GUI pixels of each standard galactic alphabet letter (by ASCII code).
     sga_advance: [u8; 128],
+    /// The map marker sprites by decoration type, for the cartography preview.
+    pub map_markers: Vec<Option<Image>>,
 }
 
 impl ContainerTextures {
@@ -676,11 +769,22 @@ impl ContainerTextures {
             uploads: Vec::new(),
             beacon_effects: [None; BEACON_EFFECTS.len()],
             sga_advance: [0; 128],
+            map_markers: Vec::new(),
         }
     }
 
     pub fn load(jar: &mut VersionJar, effects: Option<&ReportNames>) -> Self {
         let mut textures = Self::empty();
+        textures.map_markers = crate::v774_game::maps::DECORATIONS
+            .iter()
+            .map(|name| {
+                let dir = crate::v774_game::maps::DECORATION_DIR;
+                jar.read(&format!("{dir}{name}.png"))
+                    .and_then(|bytes| decode_png(&bytes))
+                    .ok()
+                    .filter(|sprite| (sprite.width, sprite.height) == (8, 8))
+            })
+            .collect();
         let mut read = |path: &str, w: u32, h: u32| -> Option<Image> {
             match jar.read(path).and_then(|bytes| decode_png(&bytes)) {
                 Ok(image) if (w == 0 && h == 0) || (image.width == w && image.height == h) => {
@@ -711,6 +815,7 @@ impl ContainerTextures {
                 continue;
             }
             let path = match (name.strip_prefix("entity/"), name.strip_prefix("font/")) {
+                _ if name.starts_with("block/") => format!("{TEXTURES}{name}.png"),
                 (Some(rest), _) => format!("{ENTITY_TEXTURES}{rest}.png"),
                 (_, Some(rest)) => format!("{FONT_TEXTURES}{rest}.png"),
                 _ => format!("{GUI_TEXTURES}{name}.png"),
@@ -831,15 +936,26 @@ impl ContainerTextures {
     /// An item in a slot of the sheet backgrounds, with the vanilla hover
     /// highlight around it. `(x, y)` is the item's corner.
     pub fn draw_slot(&self, ui: &mut Ui, x: f32, y: f32, icon: SlotIcon, hovered: bool) {
+        self.highlight_back(ui, x, y, hovered);
+        draw_item(ui, x, y, icon);
+        self.highlight_front(ui, x, y, hovered);
+    }
+
+    /// The part of the hover highlight under the item at `(x, y)`.
+    pub fn highlight_back(&self, ui: &mut Ui, x: f32, y: f32, hovered: bool) {
         if hovered && let Some(src) = self.sprite(Sprite::HighlightBack) {
             ui.sprite(x - 4.0, y - 4.0, 24.0, 24.0, src, rgb(WHITE));
         }
-        draw_item(ui, x, y, icon);
-        if hovered {
-            match self.sprite(Sprite::HighlightFront) {
-                Some(src) => ui.sprite(x - 4.0, y - 4.0, 24.0, 24.0, src, rgb(WHITE)),
-                None => ui.rect(x, y, CELL, CELL, rgba(WHITE, 0.5), 0.0),
-            }
+    }
+
+    /// The part of the hover highlight over the item at `(x, y)`.
+    pub fn highlight_front(&self, ui: &mut Ui, x: f32, y: f32, hovered: bool) {
+        if !hovered {
+            return;
+        }
+        match self.sprite(Sprite::HighlightFront) {
+            Some(src) => ui.sprite(x - 4.0, y - 4.0, 24.0, 24.0, src, rgb(WHITE)),
+            None => ui.rect(x, y, CELL, CELL, rgba(WHITE, 0.5), 0.0),
         }
     }
 
@@ -849,6 +965,7 @@ impl ContainerTextures {
         table: bool,
         origin: (f32, f32),
         language: &HashMap<String, String>,
+        title: Option<&str>,
     ) {
         let text = |key: &str, fallback: &'static str| -> String {
             language
@@ -858,13 +975,28 @@ impl ContainerTextures {
         };
         let crafting = text("container.crafting", "Crafting");
         if table {
-            label(ui, origin.0 + 28.0, origin.1 + 6.0, &crafting, TEXT, false);
+            let title = title.unwrap_or(&crafting);
+            label(ui, origin.0 + 29.0, origin.1 + 6.0, title, TEXT, false);
             let inventory = text("container.inventory", "Inventory");
             label(ui, origin.0 + 8.0, origin.1 + 72.0, &inventory, TEXT, false);
         } else {
             label(ui, origin.0 + 97.0, origin.1 + 6.0, &crafting, TEXT, false);
         }
     }
+}
+
+/// What the cartography table's preview shows, by the item under the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CartographyPreview {
+    Plain,
+    /// Paper: the map one scale larger.
+    Zoom,
+    /// An empty map: a copy.
+    Clone,
+    /// A glass pane: the locked map.
+    Lock,
+    /// A locked map with paper cannot be made larger.
+    Refused,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -940,7 +1072,7 @@ fn frame_of(kind: MenuKind) -> Option<Frame> {
         MenuKind::Grindstone => frame(Background::Grindstone, LEFT),
         MenuKind::Loom => frame(Background::Loom, Title::At(8.0, 4.0)),
         MenuKind::Smithing => frame(Background::Smithing, Title::At(44.0, 15.0)),
-        MenuKind::CartographyTable => frame(Background::CartographyTable, LEFT),
+        MenuKind::CartographyTable => frame(Background::CartographyTable, Title::At(8.0, 4.0)),
         MenuKind::Stonecutter => frame(Background::Stonecutter, Title::At(8.0, 5.0)),
         MenuKind::Merchant => Frame {
             width: 276.0,
@@ -1032,6 +1164,13 @@ fn slot_at(kind: MenuKind, frame: &Frame, point: (f32, f32)) -> Option<usize> {
     })
 }
 
+/// Whether a menu click throws a stack out, which the client announces with a
+/// swing before the click.
+pub fn swings(click: &ContainerClick) -> bool {
+    click.mode == MODE_THROW && click.slot >= 0
+        || click.mode == MODE_PICKUP && click.slot == OUTSIDE && matches!(click.button, 0 | 1)
+}
+
 /// A packet a container screen wants sent; `Close` also leaves the screen.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ContainerPacket {
@@ -1112,9 +1251,10 @@ pub struct ContainerScreen {
     payment_icons: [SlotIcon; BEACON_PAYMENT.len()],
     mouse: (f32, f32),
     size: (f32, f32),
-    started: Instant,
-    name: String,
+    name: Field,
     default_name: String,
+    /// The extra mouse button that went down with a stack on the cursor.
+    extra_held: Option<i8>,
     name_focused: bool,
     anvil_input: Option<Slot>,
     anvil_cost: NumberText,
@@ -1137,9 +1277,9 @@ pub struct ContainerScreen {
     trade_count: usize,
     villager_level: i32,
     villager_xp: i32,
-    /// The cartography table's map picture is up to date in the atlas: whether the error mark
-    /// shows, `None` while the table holds no map the client has data for.
-    map_shown: Option<bool>,
+    /// The cartography table's map picture is up to date in the atlas: what the table would do
+    /// with it, `None` while it holds no map the client has data for.
+    map_shown: Option<CartographyPreview>,
     show_progress: bool,
     trade_icons: Vec<[SlotIcon; 3]>,
     /// The count the first payment costs after demand and special price, when it differs.
@@ -1184,7 +1324,10 @@ pub fn item_label(
         .unwrap_or_else(|| path.to_string())
 }
 
-fn flat_text(tag: &mako_protocol::v774::nbt::Nbt, language: &HashMap<String, String>) -> String {
+pub fn flat_text(
+    tag: &mako_protocol::v774::nbt::Nbt,
+    language: &HashMap<String, String>,
+) -> String {
     crate::v774_chat::flatten(tag, language)
         .into_iter()
         .map(|span| span.text)
@@ -1248,9 +1391,9 @@ impl ContainerScreen {
             payment_icons: [SlotIcon::EMPTY; BEACON_PAYMENT.len()],
             mouse: (0.0, 0.0),
             size: (0.0, 0.0),
-            started: Instant::now(),
-            name: String::new(),
+            name: Field::new(MAX_NAME_CHARS),
             default_name: String::new(),
+            extra_held: None,
             name_focused: false,
             anvil_input: None,
             anvil_cost: NumberText::default(),
@@ -1373,38 +1516,99 @@ impl ContainerScreen {
         self.click_packets(inventory, items, ops)
     }
 
-    /// A number key (`hotbar` 0 to 8), the off hand key or the drop key over
-    /// `hover` (a menu index, or -1 for no slot).
+    /// A press of a mouse button past left and right over `hover`: pick block
+    /// or a bound hotbar or off hand slot, with an empty cursor. With a stack
+    /// on the cursor the click is sent when the button goes up.
+    pub fn extra_press(
+        &mut self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        hover: i16,
+        input: BoundInput,
+        button: i8,
+        creative: bool,
+    ) -> Option<ContainerClick> {
+        // A press of another button ends a double click in the making.
+        self.last_press = None;
+        self.extra_held = (!inventory.cursor.is_empty()).then_some(button);
+        // Outside creative the server ignores a mouse pick, and the real client
+        // sends none.
+        if self.extra_held.is_some() || input.pick && !creative {
+            return None;
+        }
+        let input = BoundInput {
+            swap: input.swap.filter(|_| !input.pick),
+            drop: false,
+            ..input
+        };
+        self.menu_key(inventory, items, hover, input, button, false, creative)
+    }
+
+    pub fn extra_release(
+        &mut self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        hover: i16,
+        input: BoundInput,
+        button: i8,
+    ) -> Option<ContainerClick> {
+        if self.extra_held.take() != Some(button) || hover == NO_SLOT {
+            return None;
+        }
+        let op = ClickOp {
+            slot: hover,
+            button,
+            mode: if input.pick { MODE_CLONE } else { MODE_PICKUP },
+            drag: None,
+        };
+        self.click_packets(inventory, items, vec![op]).pop()
+    }
+
+    /// A hotbar, off hand, pick block or drop input over `hover` (a menu
+    /// index, or -1 for no slot). `button` is the mouse button, 0 for a key.
+    #[allow(clippy::too_many_arguments)]
     pub fn menu_key(
         &mut self,
         inventory: &mut InventoryState,
         items: &ItemRegistry,
         hover: i16,
-        code: KeyCode,
+        input: BoundInput,
+        button: i8,
         ctrl: bool,
+        creative: bool,
     ) -> Option<ContainerClick> {
         let layout = Layout::of(inventory);
-        let swap = match code {
-            KeyCode::Digit1 => Some(0),
-            KeyCode::Digit2 => Some(1),
-            KeyCode::Digit3 => Some(2),
-            KeyCode::Digit4 => Some(3),
-            KeyCode::Digit5 => Some(4),
-            KeyCode::Digit6 => Some(5),
-            KeyCode::Digit7 => Some(6),
-            KeyCode::Digit8 => Some(7),
-            KeyCode::Digit9 => Some(8),
-            KeyCode::KeyF => Some(OFFHAND_BUTTON),
-            _ => None,
+        let swap = input.swap.and_then(|key| {
+            let to = match key {
+                SlotKey::Hotbar(column) => column as i8,
+                SlotKey::Offhand => OFFHAND_BUTTON,
+            };
+            self.pointer.key_swap(inventory, hover, to)
+        });
+        let filled = usize::try_from(hover)
+            .ok()
+            .and_then(|menu| layout?.slot(inventory, menu))
+            .filter(|slot| !slot.is_empty())
+            .cloned();
+        let op = match swap {
+            Some(op) => op,
+            None if input.pick && filled.is_some() => ClickOp {
+                slot: hover,
+                button,
+                mode: MODE_CLONE,
+                drag: None,
+            },
+            None if input.drop => self.pointer.key_drop(inventory, layout?, hover, ctrl)?,
+            None => return None,
         };
-        let op = if let Some(button) = swap {
-            self.pointer.key_swap(inventory, hover, button)?
-        } else if code == KeyCode::KeyQ {
-            self.pointer.key_drop(inventory, layout?, hover, ctrl)?
-        } else {
-            return None;
-        };
-        self.click_packets(inventory, items, vec![op]).pop()
+        let cloned = op.mode == MODE_CLONE && creative && inventory.cursor.is_empty();
+        let mut packet = self.click_packets(inventory, items, vec![op]).pop()?;
+        if let Some(mut stack) = filled.filter(|_| cloned) {
+            stack.count = max_stack_size(items, stack.item_id);
+            inventory.cursor = stack;
+            packet.cursor = hashed_slot(&inventory.cursor, &self.lookups);
+        }
+        Some(packet)
     }
 
     /// Takes over the screen the server just opened. Returns false for menus
@@ -1516,8 +1720,9 @@ impl ContainerScreen {
                     return None;
                 }
                 self.default_name = item_label(first.item_id, lookups, items, language);
-                self.name =
+                let name =
                     custom_name(&first, language).unwrap_or_else(|| self.default_name.clone());
+                self.name.set(&name);
                 self.name_focused = true;
                 Some(self.rename())
             }
@@ -1563,10 +1768,10 @@ impl ContainerScreen {
                 .iter()
                 .any(|c| matches!(c, DataComponent::CustomName(_)))
         });
-        let name = if !renamed && self.name == self.default_name {
+        let name = if !renamed && self.name.text() == self.default_name {
             String::new()
         } else {
-            self.name.clone()
+            self.name.text().to_owned()
         };
         ContainerPacket::Rename(NameItem { name })
     }
@@ -1691,7 +1896,7 @@ impl ContainerScreen {
     }
 
     /// Sets whether the cartography table shows the map picture (and the error mark).
-    pub fn set_map_shown(&mut self, shown: Option<bool>) {
+    pub fn set_map_shown(&mut self, shown: Option<CartographyPreview>) {
         self.map_shown = shown;
     }
 
@@ -2012,14 +2217,39 @@ impl ContainerScreen {
                 }
             }
             MenuKind::CartographyTable => {
-                if let Some(error) = self.map_shown {
-                    // The frame, then the 128 pixel picture at 0.45 inside it.
-                    sprite(ui, Sprite::CartographyMap, 67.0, 13.0);
-                    if let Some(src) = textures.sheet(Background::MapPreview) {
-                        ui.sprite(left + 71.0, top + 17.0, 57.6, 57.6, src, rgb(WHITE));
-                    }
-                    if error {
-                        sprite(ui, Sprite::CartographyError, 35.0, 31.0);
+                if let Some(preview) = self.map_shown {
+                    let picture = textures.sheet(Background::MapPreview);
+                    let map = |ui: &mut Ui, x: f32, y: f32, size: f32| {
+                        if let Some(src) = picture {
+                            ui.sprite(left + x, top + y, size, size, src, rgb(WHITE));
+                        }
+                    };
+                    // Frames and picture sizes (0.45, 0.34 and 0.225 of 128 pixels) measured
+                    // on the real client.
+                    match preview {
+                        CartographyPreview::Zoom => {
+                            sprite(ui, Sprite::CartographyScaled, 67.0, 13.0);
+                            map(ui, 85.0, 31.0, 28.8);
+                        }
+                        CartographyPreview::Clone => {
+                            sprite(ui, Sprite::CartographyDuplicated, 83.0, 13.0);
+                            map(ui, 86.0, 16.0, 43.52);
+                            sprite(ui, Sprite::CartographyDuplicated, 67.0, 29.0);
+                            map(ui, 70.0, 32.0, 43.52);
+                        }
+                        CartographyPreview::Plain
+                        | CartographyPreview::Lock
+                        | CartographyPreview::Refused => {
+                            // The frame, then the picture inside it.
+                            sprite(ui, Sprite::CartographyMap, 67.0, 13.0);
+                            map(ui, 71.0, 17.0, 57.6);
+                            if preview == CartographyPreview::Lock {
+                                sprite(ui, Sprite::CartographyLocked, 118.0, 60.0);
+                            }
+                            if preview == CartographyPreview::Refused {
+                                sprite(ui, Sprite::CartographyError, 35.0, 31.0);
+                            }
+                        }
                     }
                 }
             }
@@ -2084,12 +2314,9 @@ impl ContainerScreen {
                 };
                 sprite(ui, field, 59.0, 20.0);
                 if editable {
-                    label(ui, left + 62.0, top + 24.0, &self.name, 0xe0e0e0, true);
-                    let blink = (self.started.elapsed().as_millis() / 300).is_multiple_of(2);
-                    if self.name_focused && blink {
-                        let x = ui.text_width(&self.name, TEXT_SIZE, Weight::Regular);
-                        label(ui, left + 62.0 + x, top + 24.0, "_", 0xe0e0e0, true);
-                    }
+                    let at = (left + 62.0, top + 24.0, NAME_WIDTH, 11.0);
+                    self.name
+                        .draw(ui, at, 0xffffff, ANVIL_FIELD, self.name_focused);
                 }
                 if (has(0) || has(1)) && !has(2) {
                     sprite(ui, Sprite::AnvilError, 99.0, 45.0);
@@ -2766,7 +2993,7 @@ impl ContainerScreen {
     }
 
     /// The slot under the pointer, `OUTSIDE` beside the panel, `NO_SLOT` on bare panel.
-    fn pointer_slot(&self) -> i16 {
+    pub fn pointer_slot(&self) -> i16 {
         let Some((kind, frame)) = self.frame() else {
             return NO_SLOT;
         };
@@ -2847,40 +3074,29 @@ impl ContainerScreen {
 
     /// A key press while the screen is open. Returns `None` when the key is
     /// not the screen's (the inventory key then closes it).
+    #[allow(clippy::too_many_arguments)]
     pub fn key(
         &mut self,
         inventory: &mut InventoryState,
         items: &ItemRegistry,
         code: KeyCode,
         text: Option<&str>,
-        ctrl: bool,
+        input: BoundInput,
+        mods: Mods,
+        creative: bool,
     ) -> Option<Vec<ContainerPacket>> {
         if self.typing() {
-            let before = self.name.len();
-            match code {
-                KeyCode::Backspace => {
-                    self.name.pop();
-                }
-                KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Tab => {
-                    self.name_focused = false;
-                    return Some(Vec::new());
-                }
-                _ => {
-                    for ch in text.unwrap_or("").chars().filter(|c| !c.is_control()) {
-                        if self.name.chars().count() >= MAX_NAME_CHARS {
-                            break;
-                        }
-                        self.name.push(ch);
-                    }
-                }
+            if matches!(code, KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Tab) {
+                self.name_focused = false;
+                return Some(Vec::new());
             }
-            if self.name.len() == before && code != KeyCode::Backspace {
+            if !self.name.key(code, text, mods) {
                 return Some(Vec::new());
             }
             return Some(vec![self.rename()]);
         }
         let slot = self.hovered()?;
-        self.menu_key(inventory, items, slot, code, ctrl)
+        self.menu_key(inventory, items, slot, input, 0, mods.ctrl, creative)
             .map(|click| vec![ContainerPacket::Click(click)])
     }
 }
@@ -3132,11 +3348,12 @@ pub fn draw_item(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
         Some(slot) => {
             ui.icon(x, y, CELL, CELL, slot, rgb(WHITE));
             if icon.glint {
-                ui.glint_icon(x, y, CELL, CELL, slot, crate::v774_hud::ITEM_GLINT_STRENGTH);
+                ui.glint_icon(x, y, CELL, CELL, slot);
             }
         }
         None => ui.rect(x, y, CELL, CELL, rgb(icon.rgb), 0.0),
     }
+    crate::v774_hud::item_bars::draw(ui, x, y, &icon);
     draw_count(ui, x, y, icon.count);
 }
 
@@ -3469,18 +3686,25 @@ fn draw_enchant_book(ui: &mut Ui, textures: &ContainerTextures, left: f32, top: 
 
 /// Text placed like the vanilla font: `y` is the top of a 7 pixel cap.
 pub fn label(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32, shadow: bool) {
-    let top = y + 3.5 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
     if shadow {
-        let dark = (color & 0xfcfcfc) >> 2;
-        ui.text(
-            x + 1.0,
-            top + 1.0,
-            text,
-            TEXT_SIZE,
-            Weight::Regular,
-            rgb(dark),
-        );
+        shadowed(ui, x, y, text, color, (color & 0xfcfcfc) >> 2);
+    } else {
+        let top = y + 3.5 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
+        ui.text(x, top, text, TEXT_SIZE, Weight::Regular, rgb(color));
     }
+}
+
+/// `label` with a shadow of a given colour.
+pub fn shadowed(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32, shadow: u32) {
+    let top = y + 3.5 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
+    ui.text(
+        x + 1.0,
+        top + 1.0,
+        text,
+        TEXT_SIZE,
+        Weight::Regular,
+        rgb(shadow),
+    );
     ui.text(x, top, text, TEXT_SIZE, Weight::Regular, rgb(color));
 }
 
@@ -3493,6 +3717,8 @@ mod tests {
     use mako_protocol::v774::slot::clientbound::ContainerSetData;
 
     use super::*;
+    use crate::keybinds::KeyBinds;
+    use crate::v774_settings::ModernOptions;
 
     const SIZE: (f32, f32) = (427.0, 240.0);
     const SURVIVAL: PlayerView = PlayerView {
@@ -3568,6 +3794,10 @@ mod tests {
         (0..=24)
             .filter_map(MenuKind::from_id)
             .filter(|&kind| frame_of(kind).is_some() && kind != MenuKind::Lectern)
+    }
+
+    fn default_input(code: KeyCode) -> BoundInput {
+        BoundInput::key(code, &KeyBinds::default(), &ModernOptions::default())
     }
 
     #[test]
@@ -4001,29 +4231,53 @@ mod tests {
                 name: String::new()
             }))
         );
-        assert_eq!(screen.name, "Stick");
+        assert_eq!(screen.name.text(), "Stick");
         assert!(screen.typing());
         assert!(
             screen
                 .sync(&inventory, &lookups, &items, &language)
                 .is_none()
         );
-        let typed = screen.key(&mut inventory, &items, KeyCode::KeyX, Some("x"), false);
+        let typed = screen.key(
+            &mut inventory,
+            &items,
+            KeyCode::KeyX,
+            Some("x"),
+            default_input(KeyCode::KeyX),
+            Mods::default(),
+            false,
+        );
         assert_eq!(
             typed,
             Some(vec![ContainerPacket::Rename(NameItem {
                 name: "Stickx".into()
             })])
         );
-        let erased = screen.key(&mut inventory, &items, KeyCode::Backspace, None, false);
+        let erased = screen.key(
+            &mut inventory,
+            &items,
+            KeyCode::Backspace,
+            None,
+            default_input(KeyCode::Backspace),
+            Mods::default(),
+            false,
+        );
         assert_eq!(
             erased,
             Some(vec![ContainerPacket::Rename(NameItem {
                 name: String::new()
             })])
         );
-        screen.name = "a".repeat(MAX_NAME_CHARS);
-        let full = screen.key(&mut inventory, &items, KeyCode::KeyY, Some("y"), false);
+        screen.name.set(&"a".repeat(MAX_NAME_CHARS));
+        let full = screen.key(
+            &mut inventory,
+            &items,
+            KeyCode::KeyY,
+            Some("y"),
+            default_input(KeyCode::KeyY),
+            Mods::default(),
+            false,
+        );
         assert_eq!(full, Some(Vec::new()));
     }
 
@@ -4039,6 +4293,8 @@ mod tests {
                 &ItemRegistry::empty(),
                 KeyCode::Digit3,
                 None,
+                default_input(KeyCode::Digit3),
+                Mods::default(),
                 false,
             )
             .unwrap();
@@ -4056,7 +4312,12 @@ mod tests {
                 &ItemRegistry::empty(),
                 KeyCode::KeyQ,
                 None,
-                true,
+                default_input(KeyCode::KeyQ),
+                Mods {
+                    ctrl: true,
+                    shift: false,
+                },
+                false,
             )
             .unwrap();
         let [ContainerPacket::Click(click)] = &packets[..] else {
@@ -4070,7 +4331,9 @@ mod tests {
                     &ItemRegistry::empty(),
                     KeyCode::KeyE,
                     None,
-                    false
+                    default_input(KeyCode::KeyE),
+                    Mods::default(),
+                    false,
                 )
                 .is_none()
         );
@@ -4146,7 +4409,7 @@ mod tests {
                 &inventory,
                 &RegistryLookups::empty(),
                 &ItemRegistry::empty(),
-                &mut |_| None,
+                &mut |_: &str| None,
             );
             assert_eq!(screen.icons.len(), kind.total_slots());
             let mut ui = Ui::new();

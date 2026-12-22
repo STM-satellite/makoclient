@@ -1,0 +1,96 @@
+{
+ "name": "left_f5",
+ "camera_pos": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword"
+  }
+ ],
+ "offhand": {
+  "slot": 0,
+  "item": "minecraft:torch"
+ },
+ "armor": [
+  {
+   "slot": 0,
+   "item": "minecraft:iron_boots"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:iron_leggings"
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:diamond_chestplate"
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:iron_helmet"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "first"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "back"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "front"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "first2"
+  },
+  {
+   "ticks": 25,
+   "keys": "N",
+   "f5": 1,
+   "screenshot": "sneak_back"
+  },
+  {
+   "ticks": 20,
+   "keys": "N",
+   "f5": 1,
+   "screenshot": "sneak_front"
+  }
+ ],
+ "options": {
+  "chatVisibility": 0,
+  "mainHand": 0
+ },
+ "harness_tick_clock": true
+}

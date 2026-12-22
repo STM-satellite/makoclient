@@ -1,0 +1,58 @@
+{
+ "name": "slider_hover",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "chat_options"
+   }
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -80,
+    "y": 97
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "hover"
+  }
+ ]
+}

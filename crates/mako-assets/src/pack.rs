@@ -211,6 +211,14 @@ impl ResourcePack {
         })
     }
 
+    /// `pack.png` at its own size; `icon` is a small thumbnail of it.
+    pub fn full_icon(&self) -> Option<Image> {
+        self.files
+            .read(ICON, MAX_ICON_BYTES)
+            .and_then(|bytes| decode_png_limited(&bytes, MAX_ICON_EDGE))
+            .ok()
+    }
+
     pub(crate) fn contains(&self, path: &str) -> bool {
         self.files.names.contains(path)
     }

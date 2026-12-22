@@ -3,16 +3,16 @@
 //!
 //! The widgets, their settings and their saved positions are the ones the
 //! 1.8.9 client uses (`hud_mods`, `mods.json`), so a layout made in one version
-//! shows the same in the other. Widgets that read 1.8.9 items or the 1.8.9
-//! server HUD (the paper doll, the server's boss bar and sidebar) stay off
-//! here; 1.21.11 draws its own boss bars and sidebar. The armour, item
-//! counter, inventory and block info widgets read the 1.21.11 inventory
-//! slots, the jar's item registry (`max_damage`) and the stack's `damage` and
-//! `max_damage` components.
+//! shows the same in the other. 1.21.11 draws its own boss bars and sidebar, so
+//! the server HUD draws those two at their saved places (`v774_server_hud`). The
+//! armour, item counter, inventory and block info widgets read the 1.21.11
+//! inventory slots, the jar's item registry (`max_damage`) and the stack's
+//! `damage` and `max_damage` components.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use mako_assets::{GuiAtlas, Image, ItemModels};
+use mako_physics_v774::InteractionPacket;
 use mako_protocol::play::ClientPacket;
 use mako_protocol::v774::play::serverbound::PluginMessage;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -27,12 +27,13 @@ use crate::hud_mods::{
 };
 use crate::items::ItemIcons;
 use crate::mods::Mods;
+use crate::titles::ActionLine;
 use crate::v774_hud::{IconResolver, SlotIcon, effect_icon, effect_src};
 use crate::v774_player::ActiveEffect;
 use crate::widgets::Rect;
 
 /// The widgets that work from 1.21.11 data.
-pub const SUPPORTED: [&str; 20] = [
+pub const SUPPORTED: [&str; 29] = [
     mako_mods::KEYSTROKES,
     mako_mods::CPS,
     mako_mods::FPS,
@@ -53,6 +54,15 @@ pub const SUPPORTED: [&str; 20] = [
     mako_mods::INVENTORY_HUD,
     mako_mods::BLOCK_INFO,
     mako_mods::PAPER_DOLL,
+    mako_mods::DAY_COUNTER,
+    mako_mods::STOPWATCH,
+    mako_mods::COMBO,
+    mako_mods::COOLDOWNS,
+    mako_mods::PACK_DISPLAY,
+    mako_mods::SATURATION,
+    mako_mods::ACTION_BAR,
+    mako_mods::BOSS_BAR,
+    mako_mods::SCOREBOARD,
 ];
 
 /// The effects the potion widget can name, in 1.8.9 id order (Minecraft
@@ -191,10 +201,17 @@ pub struct ModInput<'a> {
     /// Blocks per second: horizontal, vertical.
     pub speed: Option<(f32, f32)>,
     pub saturation: Option<f32>,
+    /// The day of the world's clock.
+    pub day: Option<u64>,
+    /// The server's resource pack is on.
+    pub server_pack: bool,
+    pub action_bar: Option<ActionLine<'a>>,
 }
 
 pub struct ModHud {
     pub mods: Mods,
+    /// The last drawn frame's values and server name, for the HUD editor's input handling.
+    seen: Option<(ModInput<'static>, Option<String>)>,
     font: BitmapFont,
     items: ItemIcons,
     inventory: Inventory,
@@ -206,6 +223,7 @@ pub struct ModHud {
     potions: Vec<PotionLine>,
     modern: ModernItems,
     doll: bool,
+    packs: Vec<String>,
 }
 
 fn empty_items() -> ItemIcons {
@@ -226,6 +244,7 @@ impl ModHud {
     pub fn new(mods: Mods, now: Instant) -> Self {
         Self {
             mods,
+            seen: None,
             // Unloaded: text falls back to the UI font the 1.21.11 HUD uses.
             font: BitmapFont::from_atlas(&[]),
             items: empty_items(),
@@ -238,7 +257,72 @@ impl ModHud {
             use_held: false,
             potions: Vec::new(),
             modern: ModernItems::default(),
+            packs: Vec::new(),
         }
+    }
+
+    /// The enabled local resource packs, lowest priority first (the options' order).
+    pub fn set_packs<'a>(&mut self, entries: impl DoubleEndedIterator<Item = &'a str>) {
+        self.packs.clear();
+        self.packs.extend(
+            entries
+                .rev()
+                .filter_map(crate::v774_packs::entry_name)
+                .map(str::to_string),
+        );
+    }
+
+    /// What the combo and cooldown widgets learn from a packet about to be sent. `held` names
+    /// the item in the hand that a Use Item packet uses, `is_player` tells whether the
+    /// attacked entity is a player.
+    pub fn sent<'a>(
+        &mut self,
+        packet: &InteractionPacket,
+        held: impl FnOnce(i32) -> Option<&'a str>,
+        is_player: impl FnOnce(i32) -> bool,
+        now: Instant,
+    ) {
+        match packet {
+            InteractionPacket::Attack(attack) if is_player(attack.target) => {
+                self.mods.combo.attack(attack.target, now);
+            }
+            InteractionPacket::UseItem(used) => {
+                if let Some(item) = held(used.hand).and_then(cooldown_item) {
+                    self.mods.cooldowns.use_item(item, now);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The server says an entity was hurt: a hit of ours counts, one of the player's own
+    /// ends the combo.
+    pub fn hurt(&mut self, entity: i32, own: i32, now: Instant) {
+        self.mods.combo.hurt(entity, Some(own), now);
+    }
+
+    pub fn respawned(&mut self) {
+        self.mods.cooldowns.reset();
+    }
+
+    /// The stopwatch key (start, stop, reset). Whether `code` was its key.
+    pub fn stopwatch_key(
+        &mut self,
+        code: Option<i32>,
+        held: impl Fn(i32) -> bool,
+        now: Instant,
+    ) -> bool {
+        let hit = self.mods.active(mako_mods::STOPWATCH)
+            && code.is_some_and(|code| {
+                self.mods
+                    .config
+                    .key(mako_mods::STOPWATCH, "key")
+                    .pressed(code, held)
+            });
+        if hit {
+            self.mods.stopwatch.press(now);
+        }
+        hit
     }
 
     pub fn attack(&mut self, pressed: bool, now: Instant) {
@@ -253,6 +337,16 @@ impl ModHud {
             self.mods.right_clicks.click(now);
         }
         self.use_held = pressed;
+    }
+
+    /// The names of the tools the block info line can ask for, from the game's language.
+    pub fn name_tools<'a>(&mut self, name: impl Fn(&str) -> Option<&'a str>) {
+        for item in TOOL_ITEMS.iter().flatten() {
+            let key = format!("item.{}", item.replacen(':', ".", 1));
+            if let Some(name) = name(&key) {
+                self.lang.extend(&format!("{key}={name}"));
+            }
+        }
     }
 
     /// Focus lost or a screen opened: keys stop showing as held.
@@ -312,15 +406,26 @@ impl ModHud {
     /// Refreshes what the item widgets show from the player's inventory, when one of them is
     /// on. `icons` are the menu icons of this frame, `target` the block under the crosshair
     /// (its registry name and translated name).
+    #[allow(clippy::too_many_arguments)]
     pub fn update_items(
         &mut self,
         inventory: &InventoryState,
+        selected: i16,
         lookups: &RegistryLookups,
         registry: &ItemRegistry,
         icons: &[SlotIcon],
         resolve: IconResolver,
         target: Option<(&str, &str)>,
+        preview: bool,
     ) {
+        let counted = modern_counter_item(&self.mods.config);
+        if preview {
+            let sample = self
+                .modern
+                .sample
+                .get_or_insert_with(|| Box::new(sample_items(&mut *resolve)));
+            sample.counter.icon = resolve.icon(counted);
+        }
         let wanted = [
             mako_mods::ARMOR_STATUS,
             mako_mods::ITEM_COUNTER,
@@ -328,17 +433,19 @@ impl ModHud {
             mako_mods::BLOCK_INFO,
         ]
         .into_iter()
-        .any(|id| self.mods.active(id));
+        .any(|id| self.mods.active(id))
+            || self.mods.active(mako_mods::COOLDOWNS);
         if !wanted {
             return;
         }
         fill_items(
             &mut self.modern,
             inventory,
+            selected,
             lookups,
             registry,
             icons,
-            modern_counter_item(&self.mods.config),
+            counted,
             resolve,
             target,
         );
@@ -376,11 +483,73 @@ impl ModHud {
         })
     }
 
-    pub fn draw(&mut self, ui: &mut Ui, input: &ModInput<'_>, now: Instant) {
+    /// Keeps what the menu's input handling needs from the frame being drawn.
+    pub fn remember(&mut self, input: &ModInput<'_>) {
+        let server = input.server.map(str::to_string);
+        let kept = ModInput {
+            server: None,
+            action_bar: None,
+            ..*input
+        };
+        self.seen = Some((kept, server));
+    }
+
+    /// `server` is where the boss bars and the sidebar are drawn; `sample` fills the widgets
+    /// with sample values, as the menu's preview does.
+    pub fn draw(
+        &mut self,
+        ui: &mut Ui,
+        input: &ModInput<'_>,
+        server: &[(&'static str, Rect, f32)],
+        sample: bool,
+        now: Instant,
+    ) {
         let doll = self.mods.active(mako_mods::PAPER_DOLL)
             && (self.mods.config.choice(mako_mods::PAPER_DOLL, "show") == 0
                 || input.sprint != SprintState::Idle
                 || input.flying);
+        self.doll = doll;
+        let mut layout = std::mem::take(&mut self.layout);
+        self.with_frame(input, now, |mods, frame| {
+            let frame = HudFrame { sample, ..*frame };
+            hud_mods::draw_all_around(
+                ui,
+                &mods.config,
+                |id| supported(id) && mods.active(id),
+                &frame,
+                server,
+                &mut layout,
+            );
+        });
+        self.layout = layout;
+    }
+
+    /// Runs `f` with the mods and the frame of the last `remember`; nothing before the first.
+    pub fn with_seen<R>(
+        &mut self,
+        now: Instant,
+        f: impl FnOnce(&mut Mods, &HudFrame<'_>) -> R,
+    ) -> Option<R> {
+        let (input, server) = self.seen.take()?;
+        let result = self.with_frame(
+            &ModInput {
+                server: server.as_deref(),
+                ..input
+            },
+            now,
+            f,
+        );
+        self.seen = Some((input, server));
+        Some(result)
+    }
+
+    pub fn with_frame<R>(
+        &mut self,
+        input: &ModInput<'_>,
+        now: Instant,
+        f: impl FnOnce(&mut Mods, &HudFrame<'_>) -> R,
+    ) -> R {
+        let doll = self.doll;
         let memory = if self.mods.active(mako_mods::MEMORY) {
             self.mods.memory.bytes(now)
         } else {
@@ -390,6 +559,13 @@ impl ModHud {
             self.mods.left_clicks.rate(now),
             self.mods.right_clicks.rate(now),
         );
+        let combo = self.mods.combo.value(now);
+        let ender_pearl = self
+            .mods
+            .cooldown_seconds(mako_mods::Cooldown::EnderPearl, now);
+        let golden_apple = self
+            .mods
+            .cooldown_seconds(mako_mods::Cooldown::GoldenApple, now);
         let frame = HudFrame {
             font: &self.font,
             items: &self.items,
@@ -400,11 +576,11 @@ impl ModHud {
             ping: input.ping,
             item_count: None,
             playtime: now.saturating_duration_since(self.started).as_secs(),
-            day: None,
-            stopwatch: Duration::ZERO,
-            combo: 0,
-            ender_pearl: None,
-            golden_apple: None,
+            day: input.day,
+            stopwatch: self.mods.stopwatch.elapsed(now),
+            combo,
+            ender_pearl,
+            golden_apple,
             server: input.server,
             server_icon: None,
             memory,
@@ -416,24 +592,27 @@ impl ModHud {
             sneak_toggled: input.sneak_toggled,
             potions: &self.potions,
             block: None,
-            packs: &[],
-            server_pack: None,
+            packs: &self.packs,
+            server_pack: input.server_pack.then_some("Server pack"),
             speed: input.speed,
             saturation: input.saturation,
-            action_bar: None,
+            action_bar: input.action_bar,
             doll,
             modern: Some(&self.modern),
             sample: false,
         };
-        let mods = &self.mods;
-        self.doll = doll;
-        hud_mods::draw_all(
-            ui,
-            &mods.config,
-            |id| supported(id) && mods.active(id),
-            &frame,
-            &mut self.layout,
-        );
+        f(&mut self.mods, &frame)
+    }
+}
+
+/// The cooldown widget's item for a 1.21.11 item name, as the 1.8.9 id `Cooldowns` takes.
+fn cooldown_item(name: &str) -> Option<u16> {
+    match name {
+        "minecraft:ender_pearl" => Some(mako_mods::ENDER_PEARL),
+        "minecraft:golden_apple" | "minecraft:enchanted_golden_apple" => {
+            Some(mako_mods::GOLDEN_APPLE)
+        }
+        _ => None,
     }
 }
 
@@ -444,12 +623,9 @@ const MENU_MAIN: usize = 9;
 const MENU_HOTBAR: usize = 36;
 const MENU_OFFHAND: usize = 45;
 
-/// A slot as a widget stack: the menu icon plus the stack's damage and its max damage (the
-/// `max_damage` component of the stack, else the item's own from the registry).
-pub fn modern_stack(slot: &Slot, icon: SlotIcon, registry: &ItemRegistry) -> ModernStack {
-    if slot.is_empty() || icon.is_empty() {
-        return ModernStack::EMPTY;
-    }
+/// The stack's damage and its max damage (the `max_damage` component of the stack, else the
+/// item's own from the registry).
+pub fn durability(slot: &Slot, registry: &ItemRegistry) -> (i32, i32) {
     let mut max = u16::try_from(slot.item_id)
         .ok()
         .and_then(|id| registry.item(id))
@@ -462,6 +638,16 @@ pub fn modern_stack(slot: &Slot, icon: SlotIcon, registry: &ItemRegistry) -> Mod
             _ => {}
         }
     }
+    (damage, max)
+}
+
+/// A slot as a widget stack: the menu icon plus the stack's damage and its max damage (the
+/// `max_damage` component of the stack, else the item's own from the registry).
+pub fn modern_stack(slot: &Slot, icon: SlotIcon, registry: &ItemRegistry) -> ModernStack {
+    if slot.is_empty() || icon.is_empty() {
+        return ModernStack::EMPTY;
+    }
+    let (damage, max) = durability(slot, registry);
     ModernStack {
         icon: icon.slot,
         rgb: icon.rgb,
@@ -471,11 +657,64 @@ pub fn modern_stack(slot: &Slot, icon: SlotIcon, registry: &ItemRegistry) -> Mod
     }
 }
 
+/// What the menu's previews show: the 1.8.9 samples as 1.21.11 items.
+fn sample_items(resolve: IconResolver) -> ModernItems {
+    let mut stack = |name: &str, count: i32, damage: i32, max_damage: i32| ModernStack {
+        icon: resolve.icon(name),
+        rgb: 0x808080,
+        count,
+        damage,
+        max_damage,
+    };
+    let mut items = ModernItems {
+        armor: [
+            stack("minecraft:diamond_helmet", 1, 40, 363),
+            stack("minecraft:diamond_chestplate", 1, 12, 528),
+            stack("minecraft:diamond_leggings", 1, 130, 495),
+            stack("minecraft:diamond_boots", 1, 0, 429),
+        ],
+        held: stack("minecraft:diamond_sword", 1, 300, 1561),
+        pearl: stack("minecraft:ender_pearl", 1, 0, 0),
+        apple: stack("minecraft:golden_apple", 1, 0, 0),
+        counter: stack("minecraft:arrow", 1, 0, 0),
+        counted: 16,
+        block_name: "Stone".into(),
+        tool_item: "Wooden Pickaxe".into(),
+        tool_required: true,
+        tool_works: true,
+        ..ModernItems::default()
+    };
+    for slot in [2, 3] {
+        items.main[slot] = stack("minecraft:potion", 1, 0, 0);
+    }
+    items.main[11] = stack("minecraft:golden_apple", 8, 0, 0);
+    items.main[17] = stack("minecraft:ender_pearl", 16, 0, 0);
+    items.block.present = true;
+    items.block.stack = stack("minecraft:stone", 1, 0, 0);
+    potion_lines(
+        [("minecraft:speed", 1, 1800), ("minecraft:strength", 0, 900)]
+            .into_iter()
+            .map(|(name, amplifier, duration)| {
+                let effect = ActiveEffect {
+                    amplifier,
+                    duration,
+                    ambient: false,
+                    show_icon: true,
+                    show_particles: true,
+                };
+                (name, effect)
+            }),
+        &mut items.potions,
+    );
+    items
+}
+
 /// Copies the widgets' view of the inventory into `out` without allocating.
 #[allow(clippy::too_many_arguments)]
 pub fn fill_items(
     out: &mut ModernItems,
     inventory: &InventoryState,
+    selected: i16,
     lookups: &RegistryLookups,
     registry: &ItemRegistry,
     icons: &[SlotIcon],
@@ -494,7 +733,8 @@ pub fn fill_items(
     for (i, stack) in out.main.iter_mut().enumerate() {
         *stack = stack_at(MENU_MAIN + i);
     }
-    out.held = stack_at(MENU_HOTBAR + usize::from(inventory.held_slot).min(8));
+    let held_menu = MENU_HOTBAR + selected.clamp(0, 8) as usize;
+    out.held = stack_at(held_menu);
     let mut total = 0;
     for menu in (MENU_MAIN..=MENU_OFFHAND).chain(std::iter::once(MENU_ARMOUR)) {
         if let Some(slot) = slots.get(menu).filter(|slot| !slot.is_empty())
@@ -504,7 +744,16 @@ pub fn fill_items(
         }
     }
     out.counted = total;
-    let slot = resolve(counted);
+    let mut plain = |name: &str| ModernStack {
+        icon: resolve.icon(name),
+        rgb: 0x808080,
+        count: 1,
+        damage: 0,
+        max_damage: 0,
+    };
+    out.pearl = plain("minecraft:ender_pearl");
+    out.apple = plain("minecraft:golden_apple");
+    let slot = resolve.icon(counted);
     out.counter = ModernStack {
         icon: slot,
         rgb: 0x808080,
@@ -516,7 +765,7 @@ pub fn fill_items(
         Some((name, text)) => {
             out.block.present = true;
             out.block.stack = ModernStack {
-                icon: resolve(name),
+                icon: resolve.icon(name),
                 rgb: 0x808080,
                 count: 1,
                 damage: 0,
@@ -531,7 +780,7 @@ pub fn fill_items(
     }
     let held_id = inventory
         .player_slots
-        .get(MENU_HOTBAR + usize::from(inventory.held_slot).min(8))
+        .get(held_menu)
         .map(|slot| slot.item_id);
     let held_name = held_id.and_then(|id| lookups.item_name(id));
     set_tool(out, lookups, target.map(|(name, _)| name), held_name);
@@ -677,16 +926,10 @@ mod tests {
     const PLAYER_MENU_SLOTS_TEST: usize = 46;
 
     #[test]
-    fn item_and_server_widgets_stay_off() {
-        for id in [
-            mako_mods::BOSS_BAR,
-            mako_mods::SCOREBOARD,
-            mako_mods::ACTION_BAR,
-        ] {
-            assert!(!supported(id), "{id}");
+    fn every_hud_widget_of_1_8_9_is_on_1_21_11() {
+        for id in hud_mods::hud_ids() {
+            assert!(supported(id), "{id}");
         }
-        assert!(supported(mako_mods::KEYSTROKES));
-        assert!(supported(mako_mods::CPS));
     }
 
     const REPORT: &[u8] = br#"{
@@ -710,6 +953,8 @@ mod tests {
             count,
             slot: Some(3),
             glint: false,
+            bar: None,
+            cooldown: 0,
         }
     }
 
@@ -757,16 +1002,16 @@ mod tests {
         icons[10] = icon(20);
         inventory.player_slots[38] = slot(1, 1, vec![]);
         icons[38] = icon(1);
-        inventory.held_slot = 2;
         let mut out = ModernItems::default();
         fill_items(
             &mut out,
             &inventory,
+            2,
             &lookups,
             &registry,
             &icons,
             "minecraft:arrow",
-            &mut |name| (name == "minecraft:arrow").then_some(9),
+            &mut |name: &str| (name == "minecraft:arrow").then_some(9),
             Some(("minecraft:stone", "Stone")),
         );
         assert_eq!(out.armor[1].max_damage, 240);
@@ -781,11 +1026,12 @@ mod tests {
         fill_items(
             &mut out,
             &inventory,
+            2,
             &lookups,
             &registry,
             &icons,
             "minecraft:arrow",
-            &mut |_| None,
+            &mut |_: &str| None,
             None,
         );
         assert!(!out.block.present);
@@ -797,6 +1043,64 @@ mod tests {
         for id in SUPPORTED {
             assert!(ids.contains(&id), "{id}");
         }
+    }
+
+    #[test]
+    fn attacks_and_used_items_feed_the_combo_and_cooldown_widgets() {
+        use mako_protocol::v774::entities::serverbound::{Interact, InteractKind, UseItem};
+        let now = Instant::now();
+        let mut hud = ModHud::new(Mods::paused(), now);
+        let attack = |target| {
+            InteractionPacket::Attack(Interact {
+                target,
+                kind: InteractKind::Attack,
+                sneaking: false,
+            })
+        };
+        hud.sent(&attack(7), |_| None, |id| id == 7, now);
+        hud.hurt(7, 1, now);
+        hud.sent(&attack(8), |_| None, |id| id == 7, now);
+        hud.hurt(8, 1, now);
+        assert_eq!(hud.mods.combo.value(now), 1, "only players count");
+        hud.hurt(1, 1, now);
+        assert_eq!(hud.mods.combo.value(now), 0, "a hit of our own ends it");
+
+        let used = InteractionPacket::UseItem(UseItem {
+            hand: 0,
+            sequence: 1,
+            yaw: 0.0,
+            pitch: 0.0,
+        });
+        hud.sent(&used, |_| Some("minecraft:ender_pearl"), |_| false, now);
+        hud.sent(&used, |_| Some("minecraft:stick"), |_| false, now);
+        let pearl = mako_mods::Cooldown::EnderPearl;
+        assert!(hud.mods.cooldown_seconds(pearl, now).is_some());
+        hud.respawned();
+        assert!(hud.mods.cooldown_seconds(pearl, now).is_none());
+    }
+
+    #[test]
+    fn the_stopwatch_key_works_only_when_the_mod_is_on() {
+        let now = Instant::now();
+        let mut hud = ModHud::new(Mods::paused(), now);
+        let code = mako_mods::keys::KEY_C;
+        hud.mods.config.set_value(
+            mako_mods::STOPWATCH,
+            "key",
+            mako_mods::SettingValue::Key(mako_mods::KeyBind::single(code)),
+        );
+        assert!(!hud.stopwatch_key(Some(code), |_| true, now));
+        hud.mods.toggle(mako_mods::STOPWATCH);
+        assert!(hud.stopwatch_key(Some(code), |_| true, now));
+        assert!(hud.mods.stopwatch.is_running());
+        assert!(!hud.stopwatch_key(None, |_| true, now));
+    }
+
+    #[test]
+    fn packs_are_listed_highest_priority_first() {
+        let mut hud = ModHud::new(Mods::paused(), Instant::now());
+        hud.set_packs(["vanilla", "file/low.zip", "file/high.zip"].into_iter());
+        assert_eq!(hud.packs, ["high.zip", "low.zip"]);
     }
 
     #[test]

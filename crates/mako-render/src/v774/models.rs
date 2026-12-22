@@ -1,6 +1,8 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicI32, Ordering};
 
 use mako_assets::{BlockAtlas, Blockstate, Dir, Variant, bake_variants, blockstate_path};
+use mako_world_v774::position::{JavaRandom, block_offset, position_seed};
 use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState};
 
 use super::block_entities;
@@ -49,7 +51,11 @@ pub struct V774Model {
     pub ambient_occlusion: bool,
     pub pass: u8,
     pub occludes: bool,
+    /// Every face of the model is hidden when all six neighbours occlude.
+    pub enclosed: bool,
     pub is_leaves: bool,
+    /// Whether a cell of this block darkens the corners next to it.
+    pub shades: bool,
     pub is_liquid: bool,
     pub is_translucent: bool,
     pub tint_kind: TintKind,
@@ -91,8 +97,34 @@ impl Fluid {
     }
 }
 
+/// One part of a model that differs with the block's position: the models it picks between,
+/// each with the sum of the weights up to it.
+#[derive(Debug)]
+struct Choice {
+    upto: Box<[(i32, u32)]>,
+}
+
+/// A state whose blocks don't all look alike.
+#[derive(Debug)]
+struct Placed {
+    /// Multipart states seed every part with one number drawn from the position's.
+    reseed: bool,
+    parts: Box<[Choice]>,
+}
+
+/// Added to a block's height before its model is picked. Zero in play; the screenshot harness
+/// builds its world lower than the real client's and sets the difference.
+pub static PICK_Y_OFFSET: AtomicI32 = AtomicI32::new(0);
+
+const NOT_PLACED: u32 = u32::MAX;
+
 #[derive(Debug)]
 pub struct ModelSetV774 {
+    placed: Vec<Placed>,
+    /// Each state's entry in `placed`, or `NOT_PLACED`.
+    state_to_placed: Vec<u32>,
+    /// States whose model and outline shift inside the cell with the position.
+    shifted: Vec<bool>,
     quads: Vec<V774Quad>,
     boxes: Vec<[[f32; 3]; 2]>,
     models: Vec<V774Model>,
@@ -105,6 +137,8 @@ pub struct ModelSetV774 {
     textures: Vec<String>,
     /// Per state: 0 for no fluid, else 1 + the fluid's level property, plus 32 for lava.
     fluids: Vec<u8>,
+    /// Per state: `EMITS` and `EMISSIVE`.
+    lights: Vec<u8>,
     /// Still and flowing tiles of water and lava.
     fluid_tiles: [[u16; 2]; 2],
 }
@@ -118,6 +152,9 @@ impl Default for ModelSetV774 {
 impl ModelSetV774 {
     pub fn empty() -> Self {
         Self {
+            placed: Vec::new(),
+            state_to_placed: Vec::new(),
+            shifted: Vec::new(),
             quads: Vec::new(),
             boxes: Vec::new(),
             models: Vec::new(),
@@ -126,12 +163,16 @@ impl ModelSetV774 {
             lidless: Default::default(),
             textures: vec!["stone".to_string()],
             fluids: Vec::new(),
+            lights: Vec::new(),
             fluid_tiles: [[0; 2]; 2],
         }
     }
 
     pub fn build(registry: &BlockRegistry, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Self {
         let mut set = Self {
+            placed: Vec::new(),
+            state_to_placed: vec![NOT_PLACED; registry.state_count()],
+            shifted: vec![false; registry.state_count()],
             quads: Vec::new(),
             boxes: Vec::new(),
             models: Vec::new(),
@@ -140,6 +181,7 @@ impl ModelSetV774 {
             lidless: Default::default(),
             textures: vec!["stone".to_string()],
             fluids: vec![0; registry.state_count()],
+            lights: vec![0; registry.state_count()],
             fluid_tiles: [[0; 2]; 2],
         };
         let mut builder = Builder {
@@ -160,6 +202,7 @@ impl ModelSetV774 {
             let Some(entry) = registry.block(state_id) else {
                 continue;
             };
+            set.lights[state_id as usize] = light_flags(&entry.short_name, &info.properties);
             let model_idx = if entry.render_class == BlockRenderClass::Liquid {
                 let level = info
                     .properties
@@ -185,6 +228,17 @@ impl ModelSetV774 {
             };
             if let Some(idx) = model_idx {
                 set.state_to_model[state_id as usize] = idx;
+            }
+            set.shifted[state_id as usize] = block_offset(&entry.short_name, 0, 0) != [0.0; 3];
+            if let Some(placed) = builder.placed_model(
+                &mut set,
+                read,
+                &entry.short_name,
+                entry.render_class,
+                &info.properties,
+            ) {
+                set.state_to_placed[state_id as usize] = set.placed.len() as u32;
+                set.placed.push(placed);
             }
             // Waterlogged blocks and the plants that always grow in water hold a water source.
             let holds_water = entry.render_class != BlockRenderClass::Liquid
@@ -248,9 +302,55 @@ impl ModelSetV774 {
                 .is_some_and(|m| m.is_liquid && m.is_translucent)
     }
 
+    /// Whether the block gives off light: such blocks are lit flat, without corner shading.
+    pub fn emits(&self, state: BlockState) -> bool {
+        self.light_flags(state) & EMITS != 0
+    }
+
+    /// Whether the block is drawn at full brightness whatever the light around it.
+    pub fn emissive(&self, state: BlockState) -> bool {
+        self.light_flags(state) & EMISSIVE != 0
+    }
+
+    fn light_flags(&self, state: BlockState) -> u8 {
+        self.lights.get(state as usize).copied().unwrap_or(0)
+    }
+
     pub fn model(&self, state: BlockState) -> Option<&V774Model> {
         let slot = *self.state_to_model.get(state as usize)?;
         self.models.get(slot as usize)
+    }
+
+    /// The models a block of this state at `at` is made of, when they depend on where it is;
+    /// otherwise [`ModelSetV774::model`] is the whole block.
+    pub fn placed_models(
+        &self,
+        state: BlockState,
+        at: [i32; 3],
+    ) -> Option<impl Iterator<Item = &V774Model>> {
+        let index = *self.state_to_placed.get(state as usize)?;
+        let placed = self.placed.get(index as usize)?;
+        let y = at[1].wrapping_add(PICK_Y_OFFSET.load(Ordering::Relaxed));
+        let mut seed = position_seed(at[0], y, at[2]);
+        if placed.reseed {
+            seed = JavaRandom::new(seed).next_long();
+        }
+        Some(placed.parts.iter().filter_map(move |part| {
+            let total = part.upto.last()?.0;
+            let pick = JavaRandom::new(seed).next_int(total);
+            let (_, model) = part.upto.iter().find(|(upto, _)| pick < *upto)?;
+            self.models.get(*model as usize)
+        }))
+    }
+
+    /// How far a block of this state at `at` sits from the middle of its cell, in blocks.
+    pub fn offset(&self, registry: &BlockRegistry, state: BlockState, at: [i32; 3]) -> [f32; 3] {
+        if !self.shifted.get(state as usize).copied().unwrap_or(false) {
+            return [0.0; 3];
+        }
+        registry.block(state).map_or([0.0; 3], |entry| {
+            block_offset(&entry.short_name, at[0], at[2]).map(|v| v as f32)
+        })
     }
 
     /// The model of a chest state with its lid left out, `None` for other states.
@@ -314,6 +414,87 @@ impl ModelSetV774 {
             })
             .collect()
     }
+}
+
+const EMITS: u8 = 1;
+const EMISSIVE: u8 = 2;
+
+/// Which blocks give off light (the Minecraft Wiki's light table) and which render emissive.
+fn light_flags(name: &str, properties: &[(Box<str>, Box<str>)]) -> u8 {
+    let property = |key: &str| {
+        properties
+            .iter()
+            .find(|(k, _)| k.as_ref() == key)
+            .map(|(_, v)| v.as_ref())
+    };
+    if name == "magma_block" {
+        return EMITS | EMISSIVE;
+    }
+    if name.ends_with("sculk_sensor") {
+        let active = property("sculk_sensor_phase") == Some("active");
+        return EMITS | if active { EMISSIVE } else { 0 };
+    }
+    let lit = property("lit");
+    let emits = match name {
+        "redstone_torch" | "redstone_wall_torch" => lit != Some("false"),
+        "cave_vines" | "cave_vines_plant" => property("berries") == Some("true"),
+        "respawn_anchor" => property("charges") != Some("0"),
+        "sea_pickle" => property("waterlogged") == Some("true"),
+        "light" => property("level") != Some("0"),
+        "trial_spawner" => property("trial_spawner_state") != Some("inactive"),
+        "furnace"
+        | "blast_furnace"
+        | "smoker"
+        | "redstone_lamp"
+        | "campfire"
+        | "soul_campfire"
+        | "redstone_ore"
+        | "deepslate_redstone_ore" => lit == Some("true"),
+        "torch"
+        | "wall_torch"
+        | "soul_torch"
+        | "soul_wall_torch"
+        | "copper_torch"
+        | "copper_wall_torch"
+        | "fire"
+        | "soul_fire"
+        | "lava"
+        | "glowstone"
+        | "shroomlight"
+        | "end_rod"
+        | "beacon"
+        | "conduit"
+        | "end_gateway"
+        | "end_portal"
+        | "nether_portal"
+        | "crying_obsidian"
+        | "glow_lichen"
+        | "brewing_stand"
+        | "brown_mushroom"
+        | "dragon_egg"
+        | "end_portal_frame"
+        | "ender_chest"
+        | "enchanting_table"
+        | "amethyst_cluster"
+        | "large_amethyst_bud"
+        | "medium_amethyst_bud"
+        | "small_amethyst_bud"
+        | "sculk_catalyst"
+        | "vault"
+        | "firefly_bush" => true,
+        _ if name.ends_with("candle") || name.ends_with("candle_cake") => lit == Some("true"),
+        _ if name.ends_with("copper_bulb") => lit == Some("true"),
+        _ => name.ends_with("lantern") || name.ends_with("froglight"),
+    };
+    if emits { EMITS } else { 0 }
+}
+
+/// Full collision cubes that are not opaque but still darken corners, glass excepted.
+fn shades_though_clear(name: &str) -> bool {
+    matches!(
+        name,
+        "ice" | "frosted_ice" | "slime_block" | "beacon" | "spawner" | "trial_spawner" | "vault"
+    )
 }
 
 #[derive(Hash, PartialEq, Eq)]
@@ -399,7 +580,9 @@ impl Builder {
             ambient_occlusion: false,
             pass: PASS_CUTOUT as u8,
             occludes: false,
+            enclosed: false,
             is_leaves: false,
+            shades: false,
             is_liquid: false,
             is_translucent: false,
             tint_kind: TintKind::None,
@@ -527,7 +710,9 @@ impl Builder {
                 PASS_OPAQUE as u8
             },
             occludes: false,
+            enclosed: false,
             is_leaves: false,
+            shades: false,
             is_liquid: true,
             is_translucent: is_water,
             tint_kind: if is_water {
@@ -549,8 +734,25 @@ impl Builder {
         render_class: BlockRenderClass,
         properties: &[(Box<str>, Box<str>)],
     ) -> Option<u32> {
-        let blockstate = self
-            .states
+        let blockstate = self.blockstate(read, short_name)?;
+        let prop_refs: Vec<(&str, &str)> = properties
+            .iter()
+            .map(|(k, v)| (k.as_ref(), v.as_ref()))
+            .collect();
+        let resolved: Vec<Variant> = blockstate
+            .resolve(&prop_refs)
+            .into_iter()
+            .cloned()
+            .collect();
+        self.bake(set, read, short_name, render_class, resolved)
+    }
+
+    fn blockstate(
+        &mut self,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        short_name: &str,
+    ) -> Option<&Blockstate> {
+        self.states
             .entry(short_name.to_string())
             .or_insert_with(|| {
                 let parsed = read(&blockstate_path(short_name)).and_then(|b| Blockstate::parse(&b));
@@ -559,24 +761,71 @@ impl Builder {
                 }
                 parsed
             })
-            .as_ref()?;
+            .as_ref()
+    }
+
+    /// The choices of a state whose blockstate lists more than one model for a part.
+    fn placed_model(
+        &mut self,
+        set: &mut ModelSetV774,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        short_name: &str,
+        render_class: BlockRenderClass,
+        properties: &[(Box<str>, Box<str>)],
+    ) -> Option<Placed> {
+        if render_class == BlockRenderClass::Liquid {
+            return None;
+        }
+        let blockstate = self.states.get(short_name)?.as_ref()?;
         let prop_refs: Vec<(&str, &str)> = properties
             .iter()
             .map(|(k, v)| (k.as_ref(), v.as_ref()))
             .collect();
-        let resolved = blockstate.resolve(&prop_refs);
-        if resolved.is_empty() {
+        let reseed = blockstate.is_multipart();
+        let choices: Vec<Vec<(u32, Variant)>> = blockstate
+            .choices(&prop_refs)?
+            .into_iter()
+            .map(|part| part.into_iter().map(|(w, v)| (w, v.clone())).collect())
+            .collect();
+        let parts = choices
+            .into_iter()
+            .map(|part| {
+                let mut total = 0i32;
+                let upto = part
+                    .into_iter()
+                    .filter_map(|(weight, variant)| {
+                        total = total.saturating_add(i32::try_from(weight).unwrap_or(1));
+                        let model =
+                            self.bake(set, read, short_name, render_class, vec![variant])?;
+                        Some((total, model))
+                    })
+                    .collect();
+                Choice { upto }
+            })
+            .collect();
+        Some(Placed { reseed, parts })
+    }
+
+    fn bake(
+        &mut self,
+        set: &mut ModelSetV774,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        short_name: &str,
+        render_class: BlockRenderClass,
+        variants: Vec<Variant>,
+    ) -> Option<u32> {
+        if variants.is_empty() {
             return None;
         }
-        let variants_owned: Vec<Variant> = resolved.iter().map(|v| (*v).clone()).collect();
         let key = BakeKey {
             short_name: short_name.to_string(),
             render_class: render_class as u8,
-            variants: variants_owned,
+            variants,
         };
         if let Some(found) = self.baked.get(&key) {
             return *found;
         }
+        let resolved: Vec<&Variant> = key.variants.iter().collect();
         let baked = bake_variants(read, &resolved);
         let built = baked.map(|baked_model| {
             let start = set.quads.len() as u32;
@@ -633,8 +882,10 @@ impl Builder {
             };
             let occludes =
                 render_class == BlockRenderClass::Opaque && covers_all_faces(&baked_model.quads);
+            let enclosed = occludes && baked_model.quads.iter().all(|quad| quad.cull.is_some());
             let index = set.models.len() as u32;
             set.models.push(V774Model {
+                enclosed,
                 start,
                 len: set.quads.len() as u32 - start,
                 box_start,
@@ -643,6 +894,9 @@ impl Builder {
                 pass,
                 occludes,
                 is_leaves: short_name.ends_with("_leaves"),
+                shades: occludes
+                    || short_name.ends_with("_leaves")
+                    || shades_though_clear(short_name),
                 is_liquid: false,
                 is_translucent: render_class == BlockRenderClass::Translucent,
                 tint_kind: classify_tint(short_name),

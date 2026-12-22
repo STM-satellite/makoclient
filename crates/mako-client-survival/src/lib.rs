@@ -7,6 +7,7 @@ mod entity_event;
 mod java_random;
 pub mod mobs;
 pub mod survival;
+pub mod table_books;
 
 pub use entity_event::EntityEvent;
 pub use java_random::JavaRandom;

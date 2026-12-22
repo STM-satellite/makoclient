@@ -4,20 +4,22 @@ use std::sync::Arc;
 
 use crate::v774_motion_sounds::{self, Motion, MotionKind, MotionSound, StepTracker};
 use glam::DVec3;
+use mako_physics_v774::Direction as Dir;
 use mako_physics_v774::collision::push_block_boxes;
 use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{
-    Aabb, BlockHit, BlockKind, Boat, CollisionWorld, EntityHit, EntityUse, EntityUseState, Input,
-    InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND, MountKind,
-    MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pusher, SpinTarget,
-    UseAction, UseContext, UseKey, WithEntityBoxes, WorldCollider, attack_knocks_back,
-    classify_block, entity_hit_point, movement_flags, passenger_attachment, pick_entity,
-    placement_supported, raycast_pick_block_in, rider_keys, slab_merge_target,
-    snow_layer_target_override, turn_with_boat, vehicle, view_vector,
+    Aabb, BlockHit, BlockKind, Boat, Click, CollisionWorld, EntityHit, EntityUse, EntityUseState,
+    Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND,
+    MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pusher,
+    SpinTarget, UseAction, UseContext, UseKey, Viewer, WithEntityBoxes, WorldCollider,
+    attack_knocks_back, classify_block, click, entity_hit_point, held_item_key, movement_flags,
+    passenger_attachment, pick_entity, placement_supported, raycast_pick_block_in, rider_keys,
+    slab_merge_target, snow_layer_target_override, turn_with_boat, vehicle, view_vector,
+    wire_state,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
-    RemoveMobEffect, UpdateAttributes, UpdateMobEffect, VehicleMove,
+    EntityAttribute, RemoveMobEffect, UpdateAttributes, UpdateMobEffect, VehicleMove,
 };
 use mako_protocol::v774::entities::serverbound::PlayerCommand;
 use mako_protocol::v774::hud::clientbound::PlayerRotation;
@@ -27,7 +29,7 @@ use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{SetExperience, SetHealth, SyncPosition};
 use mako_protocol::v774::play::serverbound::{
     ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MoveVehicle, PlayerAbilities,
-    PlayerInput, PlayerLoaded, Pong, SteerBoat,
+    PlayerInput, PlayerLoaded, Pong, SetHeldSlot, SteerBoat,
 };
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -41,7 +43,7 @@ use serde_json::Value;
 
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
-use crate::v774_item_use::{self, HeldUse};
+use crate::v774_item_use::{self, HeldTool, HeldUse};
 use crate::v774_particles;
 
 const TICK_US: u32 = 50_000;
@@ -59,10 +61,18 @@ const COMMAND_STOP_SPRINTING: i32 = 2;
 const COMMAND_START_FALL_FLYING: i32 = 6;
 /// The saddle's slot in Set Equipment (Minecraft Wiki, Java Edition protocol: Set Equipment).
 const EQUIPMENT_SADDLE: u8 = 7;
+/// Ticks a brush stays in use.
+const BRUSH_USE_TICKS: f32 = 200.0;
+/// The Entity Animation numbers of the two arm swings (Minecraft Wiki, Java Edition protocol).
+const ANIMATE_MAIN_HAND: u8 = 0;
+const ANIMATE_OFF_HAND: u8 = 3;
 // Entity data indices of the player's own entity (Entity, then Player).
+const COMMAND_LEAVE_BED: i32 = 0;
 const METADATA_SHARED_FLAGS: u8 = 0;
 const METADATA_AIR_SUPPLY: u8 = 1;
 const METADATA_FROZEN_TICKS: u8 = 7;
+const METADATA_SLEEPING_POS: u8 = 14;
+const METADATA_SCORE: u8 = 18;
 const METADATA_ADDITIONAL_HEARTS: u8 = 17;
 /// Living entity flags; bit 0 is "hand active" (an item in use).
 const METADATA_LIVING_FLAGS: u8 = 8;
@@ -79,7 +89,9 @@ const ROCKET_ATTACHED_TO: u8 = 9;
 const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
 const ROCKET: &str = "minecraft:firework_rocket";
 /// Menu slot of the chest armour in the player inventory.
+const HEAD_MENU_SLOT: usize = 5;
 const CHEST_MENU_SLOT: usize = 6;
+const LEGS_MENU_SLOT: usize = 7;
 const FEET_MENU_SLOT: usize = 8;
 
 pub const MAX_AIR_SUPPLY: i32 = 300;
@@ -172,6 +184,8 @@ struct DigData {
     attributes: ReportNames,
     /// Network id of `minecraft:scale`, resolved once when the report names load.
     scale_attribute: Option<i32>,
+    /// Network id of `minecraft:max_health`.
+    max_health_attribute: Option<i32>,
     /// Network ids of `minecraft:movement_speed`, `jump_strength` and `step_height`, which the
     /// mounts the player steers move with.
     mount_attributes: [Option<i32>; 4],
@@ -283,6 +297,10 @@ impl DigData {
             let id = i32::try_from(id).ok()?;
             (attributes.name(id)? == "minecraft:scale").then_some(id)
         });
+        let max_health_attribute = (0..attributes.len()).find_map(|id| {
+            let id = i32::try_from(id).ok()?;
+            (attributes.name(id)? == "minecraft:max_health").then_some(id)
+        });
         let find = |wanted: &str| {
             (0..attributes.len()).find_map(|id| {
                 let id = i32::try_from(id).ok()?;
@@ -302,6 +320,7 @@ impl DigData {
             block_items,
             attributes,
             scale_attribute,
+            max_health_attribute,
             mount_attributes,
             effects,
             gliders,
@@ -336,6 +355,8 @@ impl DigData {
             .copied()
             .unwrap_or_default();
         let mut held = v774_item_use::patched(base, slot);
+        held.charge_ticks =
+            v774_item_use::crossbow_charge_ticks(slot, |id| lookups.name(REGISTRY_ENCHANTMENT, id));
         if let UseAction::Trident {
             riptide,
             last_point,
@@ -380,23 +401,47 @@ pub struct VitalSigns {
     pub saturation: f32,
 }
 
-fn without_minecraft_prefix(name: &str) -> &str {
-    name.strip_prefix("minecraft:").unwrap_or(name)
+/// The wire placed at `at` and the wires around it, which turn their arms to it at once.
+fn plan_wire(
+    view: &WorldCollider<'_>,
+    at: [i32; 3],
+    plan: &mut Vec<(mako_world_v774::BlockState, [i32; 3])>,
+) {
+    let registry = view.registry;
+    let block = |x, y, z| view.world.block(x, y, z);
+    let Some(placed) = wire_state(registry, block, at, "0") else {
+        return;
+    };
+    plan.push((placed, at));
+    let with_placed = |x, y, z| {
+        if [x, y, z] == at {
+            Some(placed)
+        } else {
+            view.world.block(x, y, z)
+        }
+    };
+    let [x, y, z] = at;
+    for (dx, dz) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
+        for dy in [-1, 0, 1] {
+            let beside = [x + dx, y + dy, z + dz];
+            let Some(state) = view.world.block(beside[0], beside[1], beside[2]) else {
+                continue;
+            };
+            if registry.short_name(state) != Some("redstone_wire") {
+                continue;
+            }
+            let power = registry.property(state, "power").unwrap_or("0");
+            if let Some(joined) = wire_state(registry, with_placed, beside, power)
+                && joined != state
+            {
+                plan.push((joined, beside));
+            }
+        }
+    }
 }
 
-/// Whether using `item` directly on `block` consumes the click before placement or the
-/// other hand. `strip_log_offhand_stone` pins an axe on a log: Use Item On then Swing,
-/// with no Use Item or offhand placement. minecraft.wiki/w/Axe documents the same
-/// stripping family for logs, wood, stems and hyphae; already-stripped blocks have no action.
-fn item_use_on_acts(item_name: &str, block_name: &str) -> bool {
-    let item = without_minecraft_prefix(item_name);
-    let block = without_minecraft_prefix(block_name);
-    item.ends_with("_axe")
-        && !block.starts_with("stripped_")
-        && (block.ends_with("_log")
-            || block.ends_with("_wood")
-            || block.ends_with("_stem")
-            || block.ends_with("_hyphae"))
+fn without_minecraft_prefix(name: &str) -> &str {
+    name.strip_prefix("minecraft:").unwrap_or(name)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -405,11 +450,14 @@ enum HitUseResult {
     Pass,
     /// This hand consumed the click and swings in the same tick.
     Swing,
-    /// This hand consumed the click and swings on the next tick (beds).
-    SwingNextTick,
     /// This hand consumed the click without a swing (failed placement or a powered button).
     Fail,
+    /// This hand consumed the click without a swing; food or a brush starts its use.
+    Consume,
 }
+
+/// A dead player's body stays for 20 ticks.
+const BODY_TICKS: u8 = 20;
 
 /// Respawn data-kept mask bits (protocol wiki, Respawn).
 const KEEP_ATTRIBUTES: u8 = 0x01;
@@ -417,6 +465,8 @@ const KEEP_METADATA: u8 = 0x02;
 
 pub struct LocalPlayer {
     entity_id: i32,
+    /// The player's own uuid, which tamed animals name as their owner.
+    uuid: u128,
     player: Player,
     previous: [f64; 3],
     positioned: bool,
@@ -432,10 +482,10 @@ pub struct LocalPlayer {
     suppress_dig_continue: bool,
     item_user: ItemUser,
     use_down: bool,
-    /// Bed use swings one tick after Use Item On (`bed_empty` / `action_shapes` traces).
-    pending_use_swing: Option<(i32, u8)>,
     /// What the use key does with the main-hand stack.
     held_use: HeldUse,
+    /// The slot the server last heard from us, while its own Set Held Slot waits to be answered.
+    slot_echo: Option<i16>,
     /// The main-hand stack at the end of the last tick. A change restarts the attack charge.
     held: Slot,
     offhand: Slot,
@@ -455,6 +505,9 @@ pub struct LocalPlayer {
     dig_effects: DigEffects,
     armor: f32,
     max_health: f32,
+    /// The attribute base values the server set, by attribute id: a Respawn keeps them even when
+    /// it drops the modifiers.
+    attribute_bases: BTreeMap<i32, f64>,
     absorption: f32,
     air: i32,
     eyes_in_water: bool,
@@ -473,7 +526,19 @@ pub struct LocalPlayer {
     /// Entity type names for the vehicle lookup when the world's registries have none.
     entity_names: Vec<String>,
     on_fire: bool,
+    /// The bed the player lies in.
+    bed: Option<[i32; 3]>,
+    /// Ticks in bed up to 100; after waking it runs on to 110 while the darkness fades.
+    sleep_ticks: u8,
+    /// Ticks since the player died; its body is gone after `BODY_TICKS`.
+    dead_ticks: u8,
+    score: i32,
     view_bob: ViewBob,
+    /// The field of view modifier before and after the last tick.
+    fov: [f32; 2],
+    fov_effects: f32,
+    #[cfg(feature = "dev")]
+    shot_partial: Option<f32>,
     hand_motion: HandMotion,
     /// Paddling a boat this tick: both hands lowered.
     hands_busy: bool,
@@ -1001,6 +1066,7 @@ impl LocalPlayer {
     pub fn new() -> Self {
         Self {
             entity_id: -1,
+            uuid: 0,
             player: Player::new(0.0, 0.0, 0.0, 0.0, 0.0),
             previous: [0.0; 3],
             positioned: false,
@@ -1013,8 +1079,8 @@ impl LocalPlayer {
             suppress_dig_continue: false,
             item_user: ItemUser::new(),
             use_down: false,
-            pending_use_swing: None,
             held_use: HeldUse::default(),
+            slot_echo: None,
             held: Slot::empty(),
             offhand: Slot::empty(),
             offhand_use: HeldUse::default(),
@@ -1036,6 +1102,7 @@ impl LocalPlayer {
             air: MAX_AIR_SUPPLY,
             eyes_in_water: false,
             status: BTreeMap::new(),
+            attribute_bases: BTreeMap::new(),
             pushers: Vec::new(),
             spin_targets: Vec::new(),
             rockets: 0,
@@ -1044,7 +1111,15 @@ impl LocalPlayer {
             riding: None,
             entity_names: Vec::new(),
             on_fire: false,
+            bed: None,
+            sleep_ticks: 0,
+            dead_ticks: 0,
+            score: 0,
             view_bob: ViewBob::default(),
+            fov: [1.0; 2],
+            fov_effects: 1.0,
+            #[cfg(feature = "dev")]
+            shot_partial: None,
             hand_motion: HandMotion::default(),
             hands_busy: false,
             steps: StepTracker::new(),
@@ -1103,7 +1178,9 @@ impl LocalPlayer {
 
     /// A Respawn packet: a new player in the new dimension. `kept` is the packet's data-kept mask
     /// (protocol wiki, Respawn): bit 0 keeps the attributes, bit 1 keeps the entity data. What a
-    /// bit does not keep starts over, as `join` does. Bits above those two mean nothing.
+    /// bit does not keep starts over, as `join` does, except that attribute base values always
+    /// survive (recorded: `respawn_keep` in `traces/1.21.11-server-play/loading.json`). Bits above
+    /// those two mean nothing.
     pub fn respawn(&mut self, entity_id: i32, game_mode: i8, hardcore: bool, kept: u8) {
         let attributes = (kept & KEEP_ATTRIBUTES != 0).then_some({
             (
@@ -1125,7 +1202,19 @@ impl LocalPlayer {
                 self.player.fall_flying,
             )
         });
+        let bases = std::mem::take(&mut self.attribute_bases);
         self.join(entity_id, game_mode, hardcore);
+        self.apply_attributes(&UpdateAttributes {
+            entity_id,
+            attributes: bases
+                .into_iter()
+                .map(|(id, base)| EntityAttribute {
+                    id,
+                    base,
+                    modifiers: Vec::new(),
+                })
+                .collect(),
+        });
         if let Some((attributes, armor, max_health, break_speed, efficiency, submerged)) =
             attributes
         {
@@ -1235,6 +1324,10 @@ impl LocalPlayer {
 
     /// How far into the next tick the clock is, from 0 to 1.
     fn tick_fraction(&self) -> f32 {
+        #[cfg(feature = "dev")]
+        if let Some(partial) = self.shot_partial {
+            return partial;
+        }
         (self.clock_us as f32 / TICK_US as f32).clamp(0.0, 1.0)
     }
 
@@ -1248,6 +1341,11 @@ impl LocalPlayer {
             .pose
             .scaled_dimensions(self.player.attributes.scale as f32)
             .height
+    }
+
+    /// The server's item cooldowns and how far the frame is into the next tick.
+    pub fn item_cooldowns(&self) -> (&ItemCooldowns, f32) {
+        (&self.cooldowns, self.tick_fraction())
     }
 
     /// The feet this frame, between the last two ticks.
@@ -1308,6 +1406,55 @@ impl LocalPlayer {
 
     pub fn flying(&self) -> bool {
         self.player.abilities.flying
+    }
+
+    pub fn sleeping(&self) -> bool {
+        self.bed.is_some()
+    }
+
+    /// The alpha, out of 255, of the dark sheet over a sleeper's picture (up to 220).
+    pub fn sleep_darkness(&self) -> u8 {
+        let ticks = u16::from(self.sleep_ticks);
+        let share = if ticks <= 100 {
+            ticks
+        } else {
+            110u16.saturating_sub(ticks) * 10
+        };
+        (share * 220 / 100).min(220) as u8
+    }
+
+    fn sleep_tick(&mut self) {
+        if self.bed.is_some() {
+            self.sleep_ticks = (self.sleep_ticks + 1).min(100);
+        } else if self.sleep_ticks > 0 {
+            self.sleep_ticks = self.sleep_ticks.max(100) + 1;
+            if self.sleep_ticks >= 110 {
+                self.sleep_ticks = 0;
+            }
+        }
+    }
+
+    pub fn score(&self) -> i32 {
+        self.score
+    }
+
+    /// The command that gets a sleeping player up.
+    pub fn leave_bed(&self) -> Option<Outgoing> {
+        self.bed.map(|_| {
+            Outgoing::PlayerCommand(PlayerCommand {
+                entity_id: self.entity_id,
+                action: COMMAND_LEAVE_BED,
+                jump_boost: 0,
+            })
+        })
+    }
+
+    fn lie_down(&mut self, bed: Option<[i32; 3]>) {
+        self.bed = bed;
+        match bed {
+            Some(bed) => self.player.lie_down(bed),
+            None => self.player.get_up(),
+        }
     }
 
     pub fn apply_position(&mut self, sync: &SyncPosition, out: &mut Vec<Outgoing>) {
@@ -1420,6 +1567,12 @@ impl LocalPlayer {
         self.view_bob.sample(self.tick_fraction())
     }
 
+    /// The screenshot harness draws a frame with the real client's partial tick.
+    #[cfg(feature = "dev")]
+    pub fn set_shot_partial(&mut self, partial: Option<f32>) {
+        self.shot_partial = partial;
+    }
+
     /// Puts the walk phase and bob amount of a real recording in (the shot harness presses no keys).
     pub fn set_view_bob(&mut self, walked_o: f32, walked: f32, amount_o: f32, amount: f32) {
         self.view_bob = ViewBob::from_ticks(walked_o, walked, amount_o, amount);
@@ -1440,35 +1593,85 @@ impl LocalPlayer {
     /// ticks), with the square of the draw time in between. Measured on the real client's
     /// frames (`1.21.11-shots-use` `bowd`): the picture scales by 1.024, 1.040, 1.087, 1.156 and
     /// 1.216 at 7, 9, 13, 17 and 21 ticks of draw.
-    pub fn bow_fov_scale(&self) -> f32 {
+    fn bow_fov_scale(&self) -> f32 {
         if !self.item_user.is_using() || !matches!(self.active_use().action, UseAction::Bow) {
             return 1.0;
         }
-        let progress = ((self.item_user.use_ticks() as f32 + self.tick_fraction()) / 20.0).min(1.0);
+        let progress = (self.item_user.use_ticks() as f32 / 20.0).min(1.0);
         1.0 - 0.15 * progress * progress
+    }
+
+    /// The field of view moves half the way to its target each tick, from what the tick
+    /// started with, and stays between 0.1 and 1.5. The target is the mean of 1 and the
+    /// ground speed over the walking speed, a tenth more while flying, narrowed by a drawn
+    /// bow, and scaled towards 1 by the FOV Effects option (real client, `1.21.11-fov`).
+    fn tick_fov(&mut self) {
+        let walking = f64::from(self.player.abilities.walking_speed);
+        let mut target = 1.0;
+        if walking > 0.0 {
+            let sprint = if self.sprinting() {
+                1.0 + mako_physics_v774::SPRINT_SPEED_MODIFIER
+            } else {
+                1.0
+            };
+            let speed = self.player.attributes.movement_speed * sprint;
+            target = ((speed / walking + 1.0) / 2.0) as f32;
+        }
+        if self.flying() {
+            target *= 1.1;
+        }
+        target *= self.bow_fov_scale();
+        target = 1.0 + (target - 1.0) * self.fov_effects;
+        self.fov[0] = self.fov[1];
+        self.fov[1] = (self.fov[1] + (target - self.fov[1]) * 0.5).clamp(0.1, 1.5);
+    }
+
+    /// The FOV Effects option, from 0 to 1.
+    pub fn set_fov_effects(&mut self, scale: f32) {
+        self.fov_effects = scale;
+    }
+
+    /// The field of view this frame as a multiple of the option.
+    pub fn fov_scale(&self) -> f32 {
+        let [before, after] = self.fov;
+        before + (after - before) * self.tick_fraction()
     }
 
     /// The hand an item is in use in (`true`: the off hand) and what the use looks like in
     /// first person: a meal or a drink shakes and tucks in, a raised shield sits still. Other
     /// uses (a bow, a spyglass) have no pose of their own yet.
     pub fn hand_use(&self) -> Option<(bool, HandUse)> {
+        // A riptide launch spins whatever both hands hold.
+        if self.player.spin_attack {
+            return Some((false, HandUse::Spin));
+        }
         if !self.item_user.is_using() {
             return None;
         }
         let held = self.active_use();
+        let drawn = self.item_user.use_ticks() as f32 + self.tick_fraction();
         let kind = match held.action {
             UseAction::Consume { .. } if held.consume_ticks > 0 => {
                 let total = held.consume_ticks as f32;
-                let used = self.item_user.use_ticks() as f32 + self.tick_fraction();
                 HandUse::Eat {
-                    remaining: total - used + 1.0,
+                    remaining: total - drawn + 1.0,
                     total,
                 }
             }
             UseAction::Hold if held.block_delay.is_some() => HandUse::Block,
-            UseAction::Bow => HandUse::Bow {
-                drawn: self.item_user.use_ticks() as f32 + self.tick_fraction(),
+            UseAction::Hold => match held.tool {
+                Some(HeldTool::Brush) => HandUse::Brush {
+                    remaining: BRUSH_USE_TICKS - drawn + 1.0,
+                },
+                Some(HeldTool::Horn) => HandUse::Horn,
+                None => return None,
             },
+            UseAction::Bow => HandUse::Bow { drawn },
+            UseAction::Crossbow { .. } => HandUse::Crossbow {
+                drawn,
+                charge: held.charge_ticks as f32,
+            },
+            UseAction::Trident { .. } => HandUse::Trident { drawn },
             _ => return None,
         };
         Some((self.using_offhand, kind))
@@ -1492,11 +1695,6 @@ impl LocalPlayer {
         self.max_health
     }
 
-    /// Active mob effects by registry id, in id order.
-    pub fn status_effect_ids(&self) -> impl Iterator<Item = (i32, ActiveEffect)> + '_ {
-        self.status.iter().map(|(id, effect)| (*id, *effect))
-    }
-
     /// Active mob effects by registry name, in id order.
     pub fn status_effects(&self) -> impl Iterator<Item = (&str, ActiveEffect)> + '_ {
         self.status
@@ -1516,6 +1714,11 @@ impl LocalPlayer {
         self.xp_level
     }
 
+    /// Whether the first-person hand is drawn: a spectator has none.
+    pub fn has_hand(&self) -> bool {
+        self.game_mode != GAME_MODE_SPECTATOR
+    }
+
     pub fn game_mode(&self) -> i8 {
         self.game_mode
     }
@@ -1529,7 +1732,11 @@ impl LocalPlayer {
     }
 
     pub fn apply_held_slot(&mut self, slot: i32) {
+        let before = self.interactor.selected_slot();
         self.interactor.server_slot(slot);
+        if self.interactor.selected_slot() != before {
+            self.slot_echo.get_or_insert(before);
+        }
     }
 
     pub fn apply_event(&mut self, event: &PlayEvent, out: &mut Vec<Outgoing>) -> bool {
@@ -1571,6 +1778,19 @@ impl LocalPlayer {
             PlayEvent::Cooldown(cooldown) => self
                 .cooldowns
                 .set(&cooldown.cooldown_group, cooldown.cooldown_ticks),
+            // A swing the server gives our own arm (a bed, a sign): the real client swings it
+            // and reports the swing like one of its own (`1.21.11-own-animate`).
+            PlayEvent::Animate(packet)
+                if packet.entity_id == self.entity_id
+                    && matches!(packet.animation, ANIMATE_MAIN_HAND | ANIMATE_OFF_HAND) =>
+            {
+                let hand = if packet.animation == ANIMATE_OFF_HAND {
+                    OFF_HAND
+                } else {
+                    MAIN_HAND
+                };
+                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+            }
             _ => return false,
         }
         true
@@ -1581,6 +1801,7 @@ impl LocalPlayer {
             let Some(name) = self.dig_data.attributes.name(attribute.id) else {
                 continue;
             };
+            self.attribute_bases.insert(attribute.id, attribute.base);
             let instance = AttributeInstance {
                 base: attribute.base,
                 modifiers: attribute
@@ -1638,6 +1859,10 @@ impl LocalPlayer {
                     self.on_fire = (*flags as u8) & SHARED_FLAG_ON_FIRE != 0;
                 }
                 (METADATA_AIR_SUPPLY, EntityDataValue::Int(air)) => self.air = *air,
+                (METADATA_SCORE, EntityDataValue::Int(score)) => self.score = *score,
+                (METADATA_SLEEPING_POS, EntityDataValue::OptionalBlockPos(bed)) => {
+                    self.lie_down(bed.map(|bed| [bed.x, bed.y, bed.z]));
+                }
                 (METADATA_FROZEN_TICKS, EntityDataValue::Int(ticks)) => {
                     self.player.set_ticks_frozen(*ticks)
                 }
@@ -1770,17 +1995,27 @@ impl LocalPlayer {
             .get(CHEST_MENU_SLOT)
             .unwrap_or(&empty);
         self.player.has_glider = self.dig_data.gliding_gear(chest, &view.world.registries);
-        let feet = view
-            .world
-            .inventory
-            .player_slots
-            .get(FEET_MENU_SLOT)
-            .unwrap_or(&empty);
-        self.player.wears_leather_boots = !feet.is_empty()
-            && self
-                .dig_data
-                .item_name(feet.item_id, &view.world.registries)
-                .is_some_and(|name| without_minecraft_prefix(name) == "leather_boots");
+        let leather = |slot: usize, piece: &str| {
+            view.world
+                .inventory
+                .player_slots
+                .get(slot)
+                .filter(|item| !item.is_empty())
+                .and_then(|item| {
+                    self.dig_data
+                        .item_name(item.item_id, &view.world.registries)
+                })
+                .is_some_and(|name| {
+                    without_minecraft_prefix(name)
+                        .strip_prefix("leather_")
+                        .is_some_and(|rest| rest == piece)
+                })
+        };
+        self.player.wears_leather_boots = leather(FEET_MENU_SLOT, "boots");
+        self.player.wears_leather_armour = self.player.wears_leather_boots
+            || leather(HEAD_MENU_SLOT, "helmet")
+            || leather(CHEST_MENU_SLOT, "chestplate")
+            || leather(LEGS_MENU_SLOT, "leggings");
         let offhand = view.world.inventory.offhand_item();
         if *offhand != self.offhand {
             if self.using_offhand && offhand.item_id != self.offhand.item_id {
@@ -1992,6 +2227,35 @@ impl LocalPlayer {
         ]
     }
 
+    /// Whether there is a crosshair to draw. A spectator only has one over something whose
+    /// screen it can open.
+    pub fn crosshair_shown(
+        &self,
+        world: &mako_world_v774::World,
+        registry: &mako_world_v774::BlockRegistry,
+        collider: &impl CollisionWorld,
+    ) -> bool {
+        if self.game_mode != GAME_MODE_SPECTATOR {
+            return true;
+        }
+        let block = self.crosshair_hit(collider);
+        let targets = pick_targets(world, self.scale_attribute_id());
+        match self.crosshair_entity(block.as_ref(), targets) {
+            Some(entity) => world
+                .entities
+                .get(entity.id)
+                .and_then(|entity| world.registries.entity_type_name(entity.kind))
+                .is_some_and(spectator_opens_entity),
+            None => block
+                .and_then(|hit| world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
+                .is_some_and(|state| {
+                    registry.block_name(state).is_some_and(|name| {
+                        spectator_opens_block(name, registry.property(state, "has_book"))
+                    })
+                }),
+        }
+    }
+
     /// The entity under the crosshair: nearer than the block under it and within the
     /// entity interaction range. The own player is never a target.
     fn crosshair_entity(
@@ -2023,6 +2287,10 @@ impl LocalPlayer {
         self.dig_data.scale_attribute
     }
 
+    pub fn set_uuid(&mut self, uuid: u128) {
+        self.uuid = uuid;
+    }
+
     pub fn release_attack(&mut self, out: &mut Vec<Outgoing>) {
         if self.dead {
             return;
@@ -2041,7 +2309,7 @@ impl LocalPlayer {
         }
         self.use_down = true;
         if self.positioned && self.item_user.click() == UseKey::Use {
-            self.use_item(world, out, false);
+            self.use_item(world, out);
         }
     }
 
@@ -2066,53 +2334,64 @@ impl LocalPlayer {
         };
         let [x, y, z] = hit.pos;
         let block_state = view.world.block(x, y, z);
-        let block_name = block_state.and_then(|block| view.registry.block_name(block));
-        if !bypass_actions && block_name.is_some_and(v774_item_use::block_has_action) {
-            // `button_floor_ceiling` consumes a click on an already-powered button
-            // silently: it sends Use Item On but neither swings nor tries the offhand.
-            if block_name.is_some_and(|name| name.ends_with("_button"))
-                && block_state
-                    .is_some_and(|state| view.registry.property(state, "powered") == Some("true"))
-            {
-                return HitUseResult::Fail;
-            }
-            // Beds are the observed exception: `bed_empty` and `action_shapes` send the
-            // swing one tick after Use Item On instead of in the same tick.
-            return if block_name.is_some_and(|name| name.ends_with("_bed")) {
-                HitUseResult::SwingNextTick
-            } else {
-                HitUseResult::Swing
-            };
-        }
-        if slot.is_empty() {
-            return HitUseResult::Pass;
-        }
-        let Some(item_name) = self
-            .dig_data
-            .item_name(slot.item_id, &view.world.registries)
-        else {
+        let Some(state) = block_state else {
             return HitUseResult::Pass;
         };
-        if block_name.is_some_and(|block| item_use_on_acts(item_name, block)) {
-            return HitUseResult::Swing;
-        }
-        if !self
-            .dig_data
-            .is_block_item(slot.item_id, &view.world.registries)
+        let item_name = if slot.is_empty() {
+            None
+        } else {
+            let Some(name) = self
+                .dig_data
+                .item_name(slot.item_id, &view.world.registries)
+            else {
+                return HitUseResult::Pass;
+            };
+            Some(name)
+        };
+        // A block that takes a stick reacts to whatever is held; sneaking skips that, and the
+        // item then does what it would do on plain stone.
+        let reacts = click(view.registry, state, Some("stick")).is_some()
+            && faces_front(view.registry, state, hit.face);
+        let clicked = if bypass_actions && reacts {
+            view.registry
+                .default_state("minecraft:stone")
+                .and_then(|stone| click(view.registry, stone, item_name))
+        } else if reacts || !front_only(view.registry, state) {
+            click(view.registry, state, item_name)
+        } else {
+            None
+        };
+        let takes = match clicked {
+            Some(Click::Swing) => Some(HitUseResult::Swing),
+            // The arm swings when the server says so (`apply_event`).
+            Some(Click::ServerSwing) => Some(HitUseResult::Fail),
+            Some(Click::Consume) => Some(HitUseResult::Consume),
+            None => None,
+        };
+        let block_item = !slot.is_empty()
+            && self
+                .dig_data
+                .is_block_item(slot.item_id, &view.world.registries);
+        // Food that is also a block (carrots) is eaten only where it cannot be planted.
+        if let Some(takes) = takes
+            && !(block_item && !reacts && takes == HitUseResult::Consume)
         {
-            return HitUseResult::Pass;
+            return takes;
         }
+        let Some(item_name) = item_name.filter(|_| block_item) else {
+            return HitUseResult::Pass;
+        };
         let Some(placed) = view.registry.default_state(placed_block_name(item_name)) else {
             return HitUseResult::Pass;
         };
         if self.placement_succeeds(&view, hit, placed) {
             HitUseResult::Swing
         } else {
-            HitUseResult::Fail
+            takes.unwrap_or(HitUseResult::Fail)
         }
     }
 
-    /// Works out the state a directional block gets from this click with the server's own
+    /// Works out the state a block gets from this click with the server's own
     /// rules (`mako_integrated_server::v774::resolve_placement`) and keeps the cells the real
     /// client shows at once. The real client's world holds, on the tick of the click, the placed
     /// block with the state its own placement code chose: for a rail the default shape (the
@@ -2130,21 +2409,8 @@ impl LocalPlayer {
         let Some(name) = view.registry.short_name(state) else {
             return;
         };
-        let directional = name.ends_with("_stairs")
-            || name.ends_with("_slab")
-            || name.ends_with("_log")
-            || name.ends_with("_wood")
-            || name.ends_with("_stem")
-            || name.ends_with("_hyphae")
-            || name.ends_with("_door")
-            || name.ends_with("_bed")
-            || name.ends_with("_trapdoor")
-            || name.ends_with("_button")
-            || matches!(
-                name,
-                "rail" | "powered_rail" | "detector_rail" | "activator_rail"
-            );
-        if !directional {
+        if name == "redstone_wire" {
+            plan_wire(view, target, &mut plan);
             return;
         }
         let click = mako_integrated_server::v774::PlacementClick {
@@ -2237,7 +2503,6 @@ impl LocalPlayer {
             || !placement_supported(
                 view.registry,
                 |x, y, z| view.world.block(x, y, z),
-                hit.face,
                 state,
                 x,
                 y,
@@ -2272,7 +2537,7 @@ impl LocalPlayer {
     /// consumes the click; otherwise a non-empty hand sends Use Item, and only then may
     /// the next hand try. A miss skips empty hands entirely (`miss_empty` /
     /// `offhand_miss_stone`).
-    fn use_item(&mut self, world: &impl CollisionWorld, out: &mut Vec<Outgoing>, in_tick: bool) {
+    fn use_item(&mut self, world: &impl CollisionWorld, out: &mut Vec<Outgoing>) {
         self.hand_motion.allow_shrink();
         let hit = self.crosshair_hit(world);
         let (yaw, pitch) = (self.player.yaw, self.player.pitch);
@@ -2347,11 +2612,13 @@ impl LocalPlayer {
                         }
                         return;
                     }
-                    HitUseResult::SwingNextTick => {
-                        self.pending_use_swing = Some((hand, u8::from(!in_tick)));
+                    HitUseResult::Fail => return,
+                    HitUseResult::Consume => {
+                        if held.action.starts(context) && !self.cooling_down(stack, world) {
+                            self.start_use(offhand);
+                        }
                         return;
                     }
-                    HitUseResult::Fail => return,
                 }
             }
             if stack.is_empty() {
@@ -2455,12 +2722,24 @@ impl LocalPlayer {
             has_ammo: self.has_arrows(world),
             wet: self.is_wet(),
         };
+        let viewer = Viewer {
+            entity_id: self.entity_id,
+            uuid: self.uuid,
+            sneaking: self.player.crouching,
+            creative: self.player.abilities.instabuild,
+            spectator: self.game_mode == GAME_MODE_SPECTATOR,
+        };
         let target_state = world.dig_world().and_then(|view| {
             let entity = view.world.entities.get(target)?;
             let name = view.world.registries.entity_type_name(entity.kind)?;
+            let max_health = self
+                .dig_data
+                .max_health_attribute
+                .and_then(|id| entity.attributes.get(&id))
+                .map(|attribute| attribute.value() as f32);
             Some((
                 name,
-                EntityUseState::from_entity(name, entity, self.player.crouching, false),
+                EntityUseState::from_entity(name, entity, max_health, viewer),
             ))
         });
         for (hand, offhand) in [(MAIN_HAND, false), (OFF_HAND, true)] {
@@ -2477,26 +2756,17 @@ impl LocalPlayer {
                 )
             };
             let held_slot = if offhand { &self.offhand } else { &self.held };
-            let held_slot_item = if stack_empty {
-                None
-            } else {
-                world
-                    .dig_world()
-                    .and_then(|view| view.world.registries.item_name(held_slot.item_id))
-                    .and_then(mako_physics_v774::entity_use_item)
-            };
+            let held_name = (!stack_empty)
+                .then(|| {
+                    world
+                        .dig_world()
+                        .and_then(|view| view.world.registries.item_name(held_slot.item_id))
+                })
+                .flatten();
+            let item = held_item_key(held_name, held_slot, offhand);
             let kind = target_state
                 .as_ref()
-                .map(|(name, state)| {
-                    EntityUse::of_state(
-                        name,
-                        EntityUseState {
-                            held_item: !stack_empty,
-                            item: held_slot_item,
-                            ..*state
-                        },
-                    )
-                })
+                .map(|(name, state)| EntityUse::of_state(name, state, item))
                 .unwrap_or(EntityUse::Pass);
             let (packets, consumed) =
                 self.interactor
@@ -2505,7 +2775,7 @@ impl LocalPlayer {
             if consumed {
                 return;
             }
-            if stack_empty {
+            if stack_empty || viewer.spectator {
                 continue;
             }
             out.push(Outgoing::Interact(
@@ -2541,10 +2811,12 @@ impl LocalPlayer {
     }
 
     pub fn select_slot(&mut self, slot: i16, out: &mut Vec<Outgoing>) {
-        if self.dead {
+        // A spectator's number keys and wheel do not move the hotbar selection.
+        if self.dead || self.game_mode() == GAME_MODE_SPECTATOR {
             return;
         }
         if let Some(packet) = self.interactor.select_slot(slot) {
+            self.slot_echo = None;
             out.push(Outgoing::Interact(packet));
         }
     }
@@ -2648,6 +2920,18 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        self.tick_fov();
+        self.dead_ticks = if self.dead {
+            self.dead_ticks.saturating_add(1)
+        } else {
+            0
+        };
+        if self.dead_ticks > BODY_TICKS {
+            // The real client stops moving a dead player once its body is taken away: no more
+            // position packets until the respawn (`1.21.11-death-screen` traces).
+            out.push(Outgoing::TickEnd(ClientTickEnd));
+            return;
+        }
         if self.loading {
             // The real client does not move the player while the screen is up: its motion and
             // ground flag stay as the Respawn left them (`1.21.11-dimension` traces, motion 0.0
@@ -2665,21 +2949,23 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
-        if let Some((hand, delay)) = &mut self.pending_use_swing {
-            if *delay == 0 {
-                let hand = *hand;
-                self.pending_use_swing = None;
-                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
-            } else {
-                *delay -= 1;
-            }
+        self.sleep_tick();
+        // The real client answers a Set Held Slot that moved its selection with the same slot
+        // (`1.21.11-held-slot`).
+        if let Some(before) = self.slot_echo.take()
+            && before != self.selected_slot()
+        {
+            let slot = self.selected_slot();
+            out.push(Outgoing::Interact(InteractionPacket::HeldSlot(
+                SetHeldSlot { slot },
+            )));
         }
         // The use key before the player moves, like vanilla `handleKeybinds`.
         let held_ticks = self.item_user.use_ticks();
         let action = self.active_use().action;
         match self.item_user.key(self.use_down && !self.dead, false) {
             UseKey::Nothing => {}
-            UseKey::Use => self.use_item(world, out, true),
+            UseKey::Use => self.use_item(world, out),
             UseKey::Release(packet) => {
                 out.push(Outgoing::Interact(InteractionPacket::Action(packet)));
                 let wet = UseContext {
@@ -2753,7 +3039,7 @@ impl LocalPlayer {
         }
         // The bob reads the motion, the ground flag and the pose the tick started with, not the
         // ones it ends with (`view_bob_1211`: the real client's amount lags the walk by one tick).
-        let [start_vx, _, start_vz] = self.player.velocity;
+        self.player.start_motion = self.player.velocity;
         let (start_ground, start_swimming) = (self.player.on_ground, self.player.swimming);
         if self.riding.is_some() {
             self.ride_tick(input, world, moving, out);
@@ -2763,6 +3049,7 @@ impl LocalPlayer {
         }
         let [x, _, z] = self.player.position;
         let [from_x, _, from_z] = self.previous;
+        let [start_vx, _, start_vz] = self.player.start_motion;
         self.view_bob.tick(BobTick {
             moved: (x - from_x).hypot(z - from_z),
             speed: start_vx.hypot(start_vz),
@@ -2867,6 +3154,12 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        // In bed the physics go on, without the keys.
+        let input = if self.bed.is_some() {
+            Input::default()
+        } else {
+            input
+        };
         let tick = self
             .player
             .tick_pushed(input, moving, &self.pushers, &self.spin_targets);
@@ -3032,6 +3325,45 @@ impl LocalPlayer {
             out.push(Outgoing::Abilities(PlayerAbilities { flags: 0 }));
         }
     }
+}
+
+/// Blocks with a screen of their own, as the real client's spectator crosshair shows them.
+fn spectator_opens_block(name: &str, has_book: Option<&str>) -> bool {
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    (name == "lectern" && has_book == Some("true"))
+        || name.ends_with("shulker_box")
+        || name.ends_with("copper_chest")
+        || name.ends_with("anvil")
+        || matches!(
+            name,
+            "chest"
+                | "trapped_chest"
+                | "barrel"
+                | "furnace"
+                | "blast_furnace"
+                | "smoker"
+                | "dispenser"
+                | "dropper"
+                | "hopper"
+                | "brewing_stand"
+                | "beacon"
+                | "crafter"
+                | "crafting_table"
+                | "stonecutter"
+                | "loom"
+                | "grindstone"
+                | "cartography_table"
+                | "smithing_table"
+                | "enchanting_table"
+        )
+}
+
+/// Entities that are containers.
+fn spectator_opens_entity(name: &str) -> bool {
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    matches!(name, "chest_minecart" | "hopper_minecart")
+        || name.ends_with("_chest_boat")
+        || name.ends_with("_chest_raft")
 }
 
 /// Entities the crosshair may target, with metadata/attribute-adjusted boxes. The iterator
@@ -3217,6 +3549,38 @@ impl mako_integrated_server::v774::PlacementWorld for EmptyPlacementWorld {
     }
 }
 
+/// Shelves and the chiseled bookshelf react on their front face only, a bell on its sides.
+fn front_only(
+    registry: &mako_world_v774::BlockRegistry,
+    state: mako_world_v774::BlockState,
+) -> bool {
+    registry
+        .short_name(state)
+        .is_some_and(|name| name.ends_with("_shelf") || name == "chiseled_bookshelf")
+}
+
+fn faces_front(
+    registry: &mako_world_v774::BlockRegistry,
+    state: mako_world_v774::BlockState,
+    face: Dir,
+) -> bool {
+    if registry.short_name(state) == Some("bell") {
+        return !matches!(face, Dir::Up | Dir::Down);
+    }
+    if !front_only(registry, state) {
+        return true;
+    }
+    let face = match face {
+        Dir::North => "north",
+        Dir::South => "south",
+        Dir::West => "west",
+        Dir::East => "east",
+        Dir::Up => "up",
+        Dir::Down => "down",
+    };
+    registry.property(state, "facing") == Some(face)
+}
+
 #[cfg(test)]
 mod tests {
     use mako_physics_v774::dig::DESTROY_DELAY_TICKS;
@@ -3234,6 +3598,95 @@ mod tests {
             prefix: mako_protocol::v774::nbt::Nbt::String(String::new()),
             suffix: mako_protocol::v774::nbt::Nbt::String(String::new()),
             members: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_sleepers_darkness_grows_for_100_ticks_and_fades_in_10() {
+        let mut player = LocalPlayer::new();
+        player.bed = Some([0, 4, 1]);
+        for _ in 0..10 {
+            player.sleep_tick();
+        }
+        assert_eq!(player.sleep_darkness(), 22);
+        for _ in 0..200 {
+            player.sleep_tick();
+        }
+        assert_eq!(player.sleep_darkness(), 220);
+        player.bed = None;
+        player.sleep_tick();
+        assert_eq!(player.sleep_darkness(), 198);
+        for _ in 0..9 {
+            player.sleep_tick();
+        }
+        assert_eq!(player.sleep_darkness(), 0);
+    }
+
+    #[test]
+    fn a_spectator_crosshair_needs_something_to_open() {
+        // What the real 1.21.11 client showed and hid (scenarios `1.21.11-shots-spectator`);
+        // the stonecutter there was below the view ray.
+        let opens = |block: &str| spectator_opens_block(&format!("minecraft:{block}"), None);
+        for block in [
+            "anvil",
+            "barrel",
+            "beacon",
+            "blast_furnace",
+            "brewing_stand",
+            "cartography_table",
+            "chest",
+            "crafter",
+            "crafting_table",
+            "dispenser",
+            "dropper",
+            "enchanting_table",
+            "furnace",
+            "grindstone",
+            "hopper",
+            "loom",
+            "shulker_box",
+            "smithing_table",
+            "smoker",
+            "trapped_chest",
+        ] {
+            assert!(opens(block), "{block}");
+        }
+        for block in [
+            "stone",
+            "jukebox",
+            "note_block",
+            "ender_chest",
+            "lectern",
+            "oak_sign",
+            "spawner",
+            "bell",
+            "cauldron",
+            "composter",
+            "chiseled_bookshelf",
+            "decorated_pot",
+        ] {
+            assert!(!opens(block), "{block}");
+        }
+        assert!(spectator_opens_block("minecraft:lectern", Some("true")));
+        for entity in ["chest_minecart", "hopper_minecart", "oak_chest_boat"] {
+            assert!(
+                spectator_opens_entity(&format!("minecraft:{entity}")),
+                "{entity}"
+            );
+        }
+        for entity in [
+            "cow",
+            "villager",
+            "armor_stand",
+            "end_crystal",
+            "oak_boat",
+            "minecart",
+            "tnt_minecart",
+        ] {
+            assert!(
+                !spectator_opens_entity(&format!("minecraft:{entity}")),
+                "{entity}"
+            );
         }
     }
 
@@ -3870,6 +4323,51 @@ mod tests {
         assert_eq!(local.pitch(), -MAX_PITCH_DEGREES);
     }
 
+    #[test]
+    fn the_field_of_view_follows_speed_bow_and_the_effects_option() {
+        let settled = |movement: f64, walking: f32, effects: f32, flying: bool| {
+            let (mut local, _) = joined();
+            local.player.abilities.flying = flying;
+            local.player.attributes.movement_speed = movement;
+            local.player.abilities.walking_speed = walking;
+            local.set_fov_effects(effects);
+            for _ in 0..30 {
+                local.tick_fov();
+            }
+            local.fov[1]
+        };
+        for (movement, walking, effects, flying, real) in [
+            (0.14, 0.1, 1.0, false, 1.2),
+            (0.04, 0.1, 1.0, false, 0.7),
+            (0.2, 0.1, 1.0, false, 1.5),
+            (1.0, 0.1, 1.0, false, 1.5),
+            (0.0, 0.1, 1.0, false, 0.5),
+            (0.1, 0.2, 1.0, false, 0.75),
+            (0.1, 0.05, 1.0, false, 1.5),
+            (0.1, 0.0, 1.0, false, 1.0),
+            (0.14, 0.1, 0.5, false, 1.1),
+            (0.14, 0.1, 0.0, false, 1.0),
+            (0.1, 0.1, 1.0, true, 1.1),
+            (0.14, 0.1, 1.0, true, 1.32),
+        ] {
+            let ours = settled(movement, walking, effects, flying);
+            assert!(
+                (ours - real).abs() < 1e-4,
+                "{movement} {walking}: {ours} not {real}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_field_of_view_widens_tick_by_tick_like_the_real_client() {
+        let (mut local, _) = joined();
+        local.player.sprinting = true;
+        for real in [1.075, 1.1125, 1.13125, 1.140625] {
+            local.tick_fov();
+            assert!((local.fov[1] - real).abs() < 1e-6, "{}", local.fov[1]);
+        }
+    }
+
     fn looking_down() -> LocalPlayer {
         let (mut local, _) = joined();
         local.apply_rotation(&PlayerRotation {
@@ -4426,6 +4924,64 @@ mod tests {
         assert_eq!(interactions(&out).len(), 1);
     }
 
+    /// `1.21.11-held-slot`: the real client's held-slot packets while the server and the player
+    /// change the slot in turn.
+    #[test]
+    fn held_slot_packets_match_the_real_client() {
+        let scenario: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/scenarios/1.21.11-held-slot/01_server_slot.json"
+        ))
+        .unwrap();
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/traces/1.21.11-held-slot/server_slot.json"
+        ))
+        .unwrap();
+        let ticks = trace
+            .as_array()
+            .or_else(|| trace["ticks"].as_array())
+            .unwrap();
+        let real: Vec<i64> = ticks
+            .iter()
+            .flat_map(|tick| tick["packets"].as_array().into_iter().flatten())
+            .filter(|packet| packet["type"] == "held_item")
+            .map(|packet| packet["slot"].as_i64().unwrap())
+            .collect();
+
+        let mut server = BTreeMap::new();
+        for event in scenario["events"].as_array().unwrap() {
+            server.insert(event["tick"].as_u64().unwrap(), event["held_slot"].clone());
+        }
+        let mut keys = BTreeMap::new();
+        let mut start = 0;
+        for step in scenario["steps"].as_array().unwrap() {
+            if let Some(slot) = step["slot"].as_i64() {
+                keys.insert(start, slot);
+            }
+            start += step["ticks"].as_u64().unwrap();
+        }
+        let (mut local, _) = joined();
+        let flat = world();
+        let mut out = Vec::new();
+        for tick in 0..start {
+            if let Some(slot) = server.get(&tick).and_then(serde_json::Value::as_i64) {
+                local.apply_held_slot(slot as i32);
+            }
+            if let Some(&slot) = keys.get(&tick) {
+                local.select_slot(slot as i16, &mut out);
+            }
+            local.advance(0.05, Input::default(), &flat, &mut out);
+        }
+        let ours: Vec<i64> = interactions(&out)
+            .into_iter()
+            .filter_map(|packet| match packet {
+                InteractionPacket::HeldSlot(held) => Some(i64::from(held.slot)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ours, real);
+        assert_eq!(ours, [5, 7, 2]);
+    }
+
     #[test]
     fn set_health_tracks_vitals_and_the_sprint_food_level() {
         let (mut local, _) = joined();
@@ -4540,14 +5096,12 @@ mod tests {
         let speed = worn_player().player.attributes.movement_speed;
         assert!((speed - 0.15).abs() < 1e-9, "{speed}");
 
-        // 0x00 (a death): everything starts over, like a join.
+        // 0x00 (a death): everything starts over, but the attributes keep their base values.
         let mut local = worn_player();
         local.respawn(5, 0, false, 0x00);
-        assert_eq!(
-            local.player.attributes,
-            mako_physics_v774::PlayerAttributes::default()
-        );
-        assert_eq!((local.armor, local.max_health), (0.0, DEFAULT_MAX_HEALTH));
+        // The server's base 0.1 is the double, not the physics default widened from a float.
+        assert!((local.player.attributes.movement_speed - 0.1).abs() < 1e-8);
+        assert_eq!((local.armor, local.max_health), (8.0, 30.0));
         assert_eq!(local.vitals(), VitalSigns::default());
         assert_eq!((local.air, local.player.ticks_frozen), (MAX_AIR_SUPPLY, 0));
         assert!(!local.on_fire && !local.player.fall_flying && local.absorption == 0.0);
@@ -4565,11 +5119,9 @@ mod tests {
         // 0x02: entity data only.
         let mut local = worn_player();
         local.respawn(5, 0, false, 0x02);
-        assert_eq!(
-            local.player.attributes,
-            mako_physics_v774::PlayerAttributes::default()
-        );
-        assert_eq!((local.armor, local.max_health), (0.0, DEFAULT_MAX_HEALTH));
+        // The server's base 0.1 is the double, not the physics default widened from a float.
+        assert!((local.player.attributes.movement_speed - 0.1).abs() < 1e-8);
+        assert_eq!((local.armor, local.max_health), (8.0, 30.0));
         assert_eq!(local.vitals().health, 7.5);
         assert_eq!(local.vitals().food, VitalSigns::default().food);
         assert_eq!(
@@ -4592,10 +5144,8 @@ mod tests {
         // Bits the protocol does not define change nothing.
         let mut local = worn_player();
         local.respawn(5, 0, false, 0xfc);
-        assert_eq!(
-            local.player.attributes,
-            mako_physics_v774::PlayerAttributes::default()
-        );
+        assert!((local.player.attributes.movement_speed - 0.1).abs() < 1e-8);
+        assert_eq!(local.vitals(), VitalSigns::default());
     }
 
     #[test]
@@ -4760,6 +5310,68 @@ mod tests {
         assert_eq!(local.player().position[2], start[2]);
     }
 
+    /// The movement packets of the recorded death (`1.21.11-death-screen`, `death_short`), as
+    /// ticks after the death reached the client: the reminder of a standing player keeps coming
+    /// while the body is there and no longer once it is gone, until the respawn.
+    #[test]
+    fn a_dead_player_sends_the_recorded_movement_packets() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/traces/1.21.11-death-screen/death_short.json"
+        ))
+        .unwrap();
+        let ticks = trace["ticks"].as_array().unwrap();
+        let sent = |tick: &serde_json::Value, name: &str| {
+            let packets = tick["packets"].as_array();
+            packets.is_some_and(|all| all.iter().any(|packet| packet["type"] == name))
+        };
+        let at = |name: &str| {
+            let tick = ticks.iter().find(|tick| sent(tick, name)).unwrap();
+            tick["tick"].as_i64().unwrap()
+        };
+        let death = at("recv_damage_event");
+        let respawn = at("client_status");
+        let recorded: Vec<i64> = ticks
+            .iter()
+            .filter(|tick| sent(tick, "position"))
+            .map(|tick| tick["tick"].as_i64().unwrap())
+            .filter(|tick| (death..respawn).contains(tick))
+            .map(|tick| tick - death)
+            .collect();
+        assert_eq!(recorded, [8]);
+
+        let (mut local, mut out) = joined();
+        let flat = world();
+        let mut tick = |local: &mut LocalPlayer| {
+            out.clear();
+            local.advance(0.05, Input::default(), &flat, &mut out);
+            out.iter()
+                .filter(|packet| matches!(packet, Outgoing::Move(_)))
+                .count()
+        };
+        for _ in 0..40 {
+            tick(&mut local);
+        }
+        // Standing still, one reminder every 20 ticks; die 8 ticks before one is due.
+        while tick(&mut local) == 0 {}
+        // The tick the damage arrives on is already a dead one.
+        for _ in 0..20 - 8 - 1 {
+            assert_eq!(tick(&mut local), 0);
+        }
+        dead(&mut local);
+        let ours: Vec<i64> = (0..respawn - death)
+            .filter(|_| tick(&mut local) > 0)
+            .collect();
+        assert_eq!(ours, recorded);
+
+        local.apply_health(&SetHealth {
+            health: 20.0,
+            food: 20,
+            saturation: 5.0,
+        });
+        let after: usize = (0..20).map(|_| tick(&mut local)).sum();
+        assert_eq!(after, 1, "the reminders are back after the respawn");
+    }
+
     #[test]
     fn healing_releases_the_freeze() {
         let mut local = looking_down();
@@ -4864,5 +5476,23 @@ mod tests {
         assert_eq!(state_at(&world), Some(STONE));
         predictions.acknowledge(&mut world, 2);
         assert_eq!(state_at(&world), Some(0));
+    }
+
+    #[test]
+    fn a_spectator_has_no_hand() {
+        let mut local = LocalPlayer::new();
+        assert!(local.has_hand());
+        local.game_mode = GAME_MODE_SPECTATOR;
+        assert!(!local.has_hand());
+    }
+
+    #[test]
+    fn a_spectator_keeps_its_hotbar_slot() {
+        let mut local = LocalPlayer::new();
+        local.game_mode = GAME_MODE_SPECTATOR;
+        let mut out = Vec::new();
+        local.select_slot(3, &mut out);
+        assert_eq!(local.selected_slot(), 0);
+        assert!(out.is_empty());
     }
 }

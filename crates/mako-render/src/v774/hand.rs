@@ -48,7 +48,13 @@ pub fn arm_part_quads(
     .skeleton(model)
     .joint(part)
     .matrix();
-    let m = matrix * joint;
+    // The slim arm hangs from the same shoulder as the wide one (real frames put a bare slim
+    // arm exactly there); the skeleton's slim pivot half a pixel lower is the 1.8 one.
+    let shoulder = match model {
+        SkinModel::Slim => Mat4::from_translation(Vec3::new(0.0, -0.5 * PIXEL, 0.0)),
+        SkinModel::Classic => Mat4::IDENTITY,
+    };
+    let m = matrix * shoulder * joint;
     let name = if part == PartKind::LeftArm {
         "left_arm"
     } else {

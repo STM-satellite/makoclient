@@ -1,0 +1,83 @@
+{
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 36.7
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   2
+  ]
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stone",
+   "count": 15
+  }
+ ],
+ "predict": true,
+ "received_wire": true,
+ "held_state": true,
+ "events": [
+  {
+   "tick": 1,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     2
+    ],
+    "state": "minecraft:bedrock",
+    "silent": true
+   }
+  },
+  {
+   "tick": 19,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     2
+    ],
+    "state": "minecraft:air"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": "U"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "name": "zz_refuse_place_held",
+ "server_states": [{"pos": [0, 4, 1], "state": "minecraft:stone"}, {"pos": [0, 5, 1], "state": "minecraft:stone"}]
+}

@@ -1,0 +1,73 @@
+{
+ "name": "offhand",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword"
+  }
+ ],
+ "events": [
+  {
+   "tick": 40,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:golden_apple"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:torch"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:shield"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "base"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "apple"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "torch"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "shield"
+  }
+ ]
+}

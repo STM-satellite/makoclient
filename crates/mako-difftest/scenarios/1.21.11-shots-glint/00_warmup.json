@@ -1,0 +1,44 @@
+{
+ "name": "warmup",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    5
+   ],
+   "to": [
+    6,
+    8,
+    5
+   ],
+   "state": "minecraft:gray_concrete"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ]
+}

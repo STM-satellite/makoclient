@@ -1,0 +1,37 @@
+{
+ "name": "terrain_forest",
+ "harness_generated": {
+  "seed": 26,
+  "radius": 6
+ },
+ "harness_hold_player": true,
+ "start": {
+  "x": 0.5,
+  "y": 142.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 22.0
+ },
+ "blocks": [
+  {
+   "from": [
+    0,
+    141,
+    0
+   ],
+   "to": [
+    0,
+    141,
+    0
+   ],
+   "state": "minecraft:glass"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": "",
+   "screenshot": "view"
+  }
+ ]
+}

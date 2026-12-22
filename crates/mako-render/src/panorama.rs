@@ -2,7 +2,8 @@ use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
 use mako_assets::Image;
 
-use crate::blur::BackgroundBlur;
+use crate::blur::{BackgroundBlur, BlurLook};
+use crate::queue_gate::GatedQueue;
 
 const FACE_COUNT: usize = 6;
 const VERTICES_PER_FACE: u32 = 6;
@@ -12,6 +13,10 @@ const FAR: f32 = 10.0;
 const YAW_DEGREES_PER_SECOND: f64 = 2.0;
 const PITCH_PERIOD_SECONDS: f64 = 60.0;
 const PITCH_MAX_DEGREES: f64 = 40.0;
+// The 1.21.11 look: a level turn at the same speed, fitted to real frames (run 50950958163,
+// within 1 of 255 on average with the menu blur and darkening on top).
+const PLAIN_FOV_Y_DEGREES: f32 = 85.0;
+const PLAIN_PITCH_DEGREES: f32 = 10.0;
 
 pub fn yaw_degrees(seconds: f64) -> f32 {
     -((seconds * YAW_DEGREES_PER_SECOND) % 360.0) as f32
@@ -23,10 +28,19 @@ pub fn pitch_degrees(seconds: f64) -> f32 {
 }
 
 pub fn view_proj(seconds: f64, aspect: f32) -> Mat4 {
+    looking(seconds, pitch_degrees(seconds), FOV_Y_DEGREES, aspect)
+}
+
+/// The view of the 1.21.11 panorama behind the loading screen.
+pub fn plain_view_proj(seconds: f64, aspect: f32) -> Mat4 {
+    looking(seconds, PLAIN_PITCH_DEGREES, PLAIN_FOV_Y_DEGREES, aspect)
+}
+
+fn looking(seconds: f64, pitch_down: f32, fov_y: f32, aspect: f32) -> Mat4 {
     let yaw = yaw_degrees(seconds).to_radians();
-    let pitch = -pitch_degrees(seconds).to_radians();
+    let pitch = -pitch_down.to_radians();
     let view = Mat4::from_rotation_x(-pitch) * Mat4::from_rotation_y(-yaw);
-    Mat4::perspective_rh(FOV_Y_DEGREES.to_radians(), aspect.max(0.01), NEAR, FAR) * view
+    Mat4::perspective_rh(fov_y.to_radians(), aspect.max(0.01), NEAR, FAR) * view
 }
 
 #[repr(C)]
@@ -331,12 +345,24 @@ impl PanoramaRenderer {
         output: &wgpu::TextureView,
         size: (u32, u32),
         view_proj: &Mat4,
+        plain: bool,
+        queue: &GatedQueue,
     ) {
         if self.groups.is_none() {
             return;
         }
         if self.blur.as_ref().is_none_or(|blur| blur.size() != size) {
             self.blur = Some(BackgroundBlur::new(&self.device, self.format, size, true));
+        }
+        if let Some(blur) = self.blur.as_mut() {
+            blur.set_look(
+                queue,
+                if plain {
+                    BlurLook::MENU
+                } else {
+                    BlurLook::default()
+                },
+            );
         }
         let Some(blur) = self.blur.as_ref() else {
             return;
@@ -372,6 +398,10 @@ impl PanoramaRenderer {
             }
         }
         blur.draw(encoder, output, true, false);
+        // The 1.21.11 screen darkens the panorama itself, with its menu background texture.
+        if plain {
+            return;
+        }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("panorama overlay"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -495,9 +525,24 @@ mod tests {
             view_formats: &[],
         });
         let view = target.create_view(&Default::default());
+        let gated = GatedQueue::new(queue.clone(), Default::default());
         let mut encoder = device.create_command_encoder(&Default::default());
-        panorama.draw(&mut encoder, &view, (64, 48), &view_proj(7.0, 64.0 / 48.0));
-        panorama.draw(&mut encoder, &view, (64, 48), &view_proj(8.0, 64.0 / 48.0));
+        panorama.draw(
+            &mut encoder,
+            &view,
+            (64, 48),
+            &view_proj(7.0, 64.0 / 48.0),
+            false,
+            &gated,
+        );
+        panorama.draw(
+            &mut encoder,
+            &view,
+            (64, 48),
+            &plain_view_proj(8.0, 64.0 / 48.0),
+            true,
+            &gated,
+        );
         queue.submit(Some(encoder.finish()));
     }
 }

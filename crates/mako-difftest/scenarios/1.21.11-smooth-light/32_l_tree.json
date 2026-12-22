@@ -1,0 +1,115 @@
+{
+ "name": "32_l_tree",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -2
+   ],
+   "to": [
+    9,
+    3,
+    16
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -2,
+    6,
+    4
+   ],
+   "to": [
+    2,
+    7,
+    8
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -1,
+    8,
+    5
+   ],
+   "to": [
+    1,
+    8,
+    7
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    0,
+    7,
+    6
+   ],
+   "state": "minecraft:oak_log"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    6
+   ],
+   "to": [
+    -5,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_log"
+  },
+  {
+   "from": [
+    4,
+    4,
+    5
+   ],
+   "to": [
+    4,
+    4,
+    5
+   ],
+   "state": "minecraft:short_grass"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -16 0 -12 16 12 34 minecraft:plains",
+    "time set 6000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 300,
+   "keys": "",
+   "screenshot": "view"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "up",
+   "pitch": -20.0,
+   "yaw": 0.0
+  }
+ ]
+}

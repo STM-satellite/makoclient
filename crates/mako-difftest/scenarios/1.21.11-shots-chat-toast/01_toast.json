@@ -1,0 +1,7 @@
+{
+ "name": "toast",
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [{"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}],
+ "harness_unverified_toast": true,
+ "steps": [{"ticks": 40, "keys": "", "screenshot": "t"}]
+}

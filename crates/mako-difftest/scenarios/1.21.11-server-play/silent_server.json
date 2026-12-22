@@ -1,0 +1,168 @@
+[
+ {
+  "name": "login_silent",
+  "stage": "play",
+  "stall": {
+   "at": "login",
+   "seconds": 90
+  },
+  "end_ticks": 100
+ },
+ {
+  "name": "config_silent",
+  "stage": "play",
+  "stall": {
+   "at": "config",
+   "seconds": 90
+  },
+  "end_ticks": 100
+ },
+ {
+  "name": "login_late",
+  "stage": "play",
+  "stall": {
+   "at": "login",
+   "seconds": 25
+  },
+  "end": 4000,
+  "end_ticks": 60,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "config_late",
+  "stage": "play",
+  "stall": {
+   "at": "config",
+   "seconds": 25
+  },
+  "end": 4000,
+  "end_ticks": 60,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "config_held",
+  "stage": "play",
+  "stall": {
+   "at": "config",
+   "seconds": 75,
+   "keepalive": true
+  },
+  "end": 4000,
+  "end_ticks": 60,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]

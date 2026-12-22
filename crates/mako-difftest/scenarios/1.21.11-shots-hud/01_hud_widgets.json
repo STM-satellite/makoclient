@@ -1,0 +1,28 @@
+{
+ "name": "hud_widgets",
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": -75.0},
+ "blocks": [{"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}],
+ "selected": 0,
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:ender_pearl", "count": 16},
+  {"slot": 1, "item": "minecraft:iron_sword"}
+ ],
+ "events": [
+  {"tick": 0, "commands": [
+   "time set 72000",
+   "bossbar add mako:hud {\"text\":\"Raid\"}",
+   "bossbar set mako:hud players @a",
+   "scoreboard objectives add side dummy \"Kills\"",
+   "scoreboard objectives setdisplay sidebar side",
+   "scoreboard players set Alex side 7",
+   "scoreboard players set Steve side 3"
+  ]},
+  {"tick": 40, "commands": ["title @a actionbar {\"text\":\"Action bar line\",\"color\":\"gold\"}"]}
+ ],
+ "cleanup": ["bossbar remove mako:hud", "scoreboard objectives remove side"],
+ "steps": [
+  {"ticks": 30, "keys": "", "screenshot": "before"},
+  {"ticks": 2, "keys": "U"},
+  {"ticks": 12, "keys": "", "screenshot": "widgets"}
+ ]
+}

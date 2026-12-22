@@ -28,6 +28,21 @@ pub struct HdArt {
     pub frame: Duration,
 }
 
+impl HdArt {
+    /// Whether the PNG holds more than one cape front, read from its header.
+    pub fn animated(&self) -> bool {
+        let side = |at: usize| {
+            let bytes = self.frames.get(at..at + 4)?;
+            Some(u32::from_be_bytes(bytes.try_into().ok()?))
+        };
+        let (front_w, front_h) = mako_render::HD_CAPE_FRONT;
+        matches!(
+            (side(16), side(20)),
+            (Some(width), Some(height)) if (width / front_w) * (height / front_h) > 1
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapeArt {
     pub label: Arc<str>,

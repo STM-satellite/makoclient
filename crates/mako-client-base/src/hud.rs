@@ -809,6 +809,9 @@ impl Hud {
                 self.frame_graph(ui, size);
             }
         }
+        if !matches!(self.screen, Screen::Chat(_)) {
+            self.draw_chat(ui, size, now);
+        }
         self.server_ui
             .draw(ui, &self.font, self.covered, server_layout);
         if self.screen == Screen::Paused && !self.covered {
@@ -1526,6 +1529,31 @@ mod tests {
         assert!(!hud.chat_links_prompt());
         assert!(!hud.can_send_chat("hello"));
         assert!(!hud.can_send_chat("/help"));
+    }
+
+    #[test]
+    fn a_new_chat_line_shows_while_the_chat_is_closed() {
+        let mut ui = Ui::new();
+        let mut hud = hud();
+        let info = HudInfo::default();
+        let inventory = Inventory::default();
+        let now = Instant::now();
+        let mut vertices = |hud: &Hud| {
+            ui.begin(1280, 720, gui_scale(1280, 720));
+            hud.draw(&mut ui, &info, &inventory, now, None, None);
+            ui.vertex_count()
+        };
+        let before = vertices(&hud);
+        hud.push_chat(
+            vec![Span {
+                text: "hello".into(),
+                color: rgb(WHITE),
+                format: Format::default(),
+            }],
+            0,
+            now,
+        );
+        assert!(vertices(&hud) > before);
     }
 
     #[test]

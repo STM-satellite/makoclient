@@ -18,7 +18,7 @@ const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
 const VELOCITY_CUTOFF: f64 = 0.003;
 const MAX_POS_HEARTBEAT: i32 = 20;
 const MIN_POS_DELTA_SQ: f64 = 4.0e-8;
-const SPRINT_SPEED_MODIFIER: f64 = 0.30000001192092896;
+pub const SPRINT_SPEED_MODIFIER: f64 = 0.30000001192092896;
 const SNEAK_EDGE_STEP: f64 = 0.05;
 pub const SPIN_ATTACK_TICKS: u8 = 20;
 /// How hard water pushes along its flow.
@@ -189,6 +189,11 @@ impl SentState {
     }
 }
 
+/// How high above the bed's block a sleeper is put.
+const SLEEPING_HEIGHT: f64 = 0.6875;
+/// How much of the fall a bed gives back (the float 0.66).
+const BED_BOUNCE: f64 = 0.66f32 as f64;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Player {
     pub position: [f64; 3],
@@ -213,6 +218,8 @@ pub struct Player {
     pub has_glider: bool,
     /// Leather boots on the feet: powder snow holds the player up and lets them climb out.
     pub wears_leather_boots: bool,
+    /// Any piece of leather armour on the body: it keeps the freeze counter at 0.
+    pub wears_leather_armour: bool,
     /// The sneak key was down at the start of this tick (powder snow lets go of a sneaking walker).
     descending: bool,
     /// The creative flight toggle fired this tick and used up the jump press.
@@ -231,6 +238,8 @@ pub struct Player {
     /// The velocity the last move used (after this tick's acceleration, before friction and
     /// gravity): what the splash and swim sounds measure.
     pub move_velocity: [f64; 3],
+    /// The velocity after this tick's fluid pushes and before its input: what the view bob reads.
+    pub start_motion: [f64; 3],
     /// The eyes were under water at the last refresh; the swim start reads it one tick late.
     pub eyes_in_water: bool,
     eyes_seen: bool,
@@ -250,11 +259,10 @@ pub struct Player {
     /// Whether the last tick began in powder snow: the climb out of it lags the stuck test by
     /// one tick (`powder_walk_boots`).
     powder_last_tick: bool,
-    /// The client's own freeze counter (`ticks_frozen`, entity data 7): it counts up in powder
-    /// snow and down outside it, and the server's value replaces it whenever one arrives.
+    /// The client's freeze counter (`ticks_frozen`, entity data 7): it counts up in powder snow
+    /// and the server's value replaces it. Only the server drains it: every decrease in the
+    /// recordings came with a packet.
     pub ticks_frozen: i32,
-    /// A server value reached the counter since the last tick: the drain is skipped then.
-    frozen_set: bool,
     /// Whether the body touched powder snow where the last tick ended.
     powder_touched: bool,
     pub on_climbable: bool,
@@ -302,6 +310,7 @@ impl Player {
             fall_flying: false,
             has_glider: false,
             wears_leather_boots: false,
+            wears_leather_armour: false,
             descending: false,
             flight_toggled: false,
             flight_landed: false,
@@ -311,6 +320,7 @@ impl Player {
             spin_ticks: 0,
             in_water: false,
             move_velocity: [0.0; 3],
+            start_motion: [0.0; 3],
             eyes_in_water: false,
             eyes_seen: false,
             in_lava: false,
@@ -322,7 +332,6 @@ impl Player {
             in_powder_snow: false,
             powder_last_tick: false,
             ticks_frozen: 0,
-            frozen_set: false,
             powder_touched: false,
             on_climbable: false,
             fall_distance: 0.0,
@@ -643,6 +652,7 @@ impl Player {
             LAVA_PUSH
         };
         self.push_by_fluid(world, true, lava_push);
+        self.start_motion = self.velocity;
         // Lava halves the fall distance each tick the player starts in it (`lava_swim_up`).
         if self.in_lava {
             self.fall_distance *= 0.5;
@@ -734,8 +744,12 @@ impl Player {
         self.push_apart(pushers);
         self.update_frozen(world, &start_box);
 
-        // A cobweb the move ended in ends the fall on that tick (`cobweb_landing`).
-        let in_web = self.in_cobweb || self.in_powder_snow || self.touching_cobweb(world);
+        // A cobweb or powder snow the move ended in ends the fall on that tick (`cobweb_landing`,
+        // `powder_boots_wall`).
+        let in_web = self.in_cobweb
+            || self.in_powder_snow
+            || self.feet_in_powder_snow(world)
+            || self.touching_cobweb(world);
         // Vanilla `checkFallDamage`: on the ground the distance always resets.
         if self.on_ground {
             if self.fall_distance > 0.0
@@ -762,7 +776,7 @@ impl Player {
             self.abilities.flying = false;
         }
 
-        if self.can_fit_pose(Pose::Swimming, world) {
+        if self.pose != Pose::Sleeping && self.can_fit_pose(Pose::Swimming, world) {
             let wanted = if self.swimming {
                 Pose::Swimming
             } else if self.fall_flying {
@@ -862,7 +876,6 @@ impl Player {
     /// The server's freeze counter (entity data 7) replaces the client's.
     pub fn set_ticks_frozen(&mut self, ticks: i32) {
         self.ticks_frozen = ticks;
-        self.frozen_set = true;
     }
 
     /// Notes whether the body already touches powder snow (a player placed into the world or
@@ -878,20 +891,15 @@ impl Player {
     }
 
     /// One tick of the freeze counter after the move (`freeze_stand`, `freeze_walk_out`,
-    /// `powder_route_bare` against the real client): the counter drains by 2 unless the body
-    /// touched powder snow where the last tick ended or a server value arrived; then it counts
-    /// 1 for that touch and 1 more when the move took the body into a powder snow block it was
-    /// not in before. Leather boots stop both. It tops out at 140.
+    /// `powder_route_bare` against the real client): it counts 1 when the body touched powder
+    /// snow where the last tick ended and 1 more when the move took the body into a powder snow
+    /// block it was not in before. Leather armour stops both. It tops out at 140.
     fn update_frozen(&mut self, world: &impl CollisionWorld, start: &Aabb) {
         let touched_before = self.powder_touched;
         let (touched, entered) = powder_contact(world, start, &self.aabb());
         self.powder_touched = touched;
         let mut ticks = self.ticks_frozen;
-        if !touched_before && !self.frozen_set {
-            ticks = (ticks - 2).max(0);
-        }
-        self.frozen_set = false;
-        if !self.wears_leather_boots {
+        if !self.wears_leather_armour {
             ticks += i32::from(touched_before) + i32::from(entered);
             ticks = ticks.min(FREEZE_TICKS.max(self.ticks_frozen));
         }
@@ -1314,7 +1322,8 @@ impl Player {
 
         // Leather boots climb out of powder snow like a ladder (`powder_walk_boots`).
         if (res.horizontal_collision || input.jump)
-            && (self.feet_climbable(world) || (self.wears_leather_boots && self.powder_last_tick))
+            && (self.feet_climbable(world)
+                || (self.wears_leather_boots && (self.powder_last_tick || self.in_powder_snow)))
         {
             self.velocity[1] = 0.2;
         }
@@ -1331,12 +1340,12 @@ impl Player {
 
         // The bounce is decided by the block landed on, after the move: from above, `support`
         // still names the air the player fell through (`slime_landing`).
-        if res.collided_y
-            && pre_vy < 0.0
-            && !input.shift
-            && self.block_below(world).kind == BlockKind::Slime
-        {
-            self.velocity[1] = -pre_vy;
+        if res.collided_y && pre_vy < 0.0 && !input.shift {
+            match self.block_below(world).kind {
+                BlockKind::Slime => self.velocity[1] = -pre_vy,
+                BlockKind::Bed => self.velocity[1] = -pre_vy * BED_BOUNCE,
+                _ => {}
+            }
         }
 
         let slide_scale = self.slide_down_honey(world);
@@ -1822,9 +1831,12 @@ impl Player {
         mut dz: f64,
         world: &impl CollisionWorld,
     ) -> (f64, f64) {
-        let base = self.aabb();
-        let drop = -self.attributes.step_height - 0.01;
-        while dx != 0.0 && !has_collision(&base.offset(dx, drop, 0.0), world) {
+        // Only what is under the feet holds the player: a wall beside the body at foot level
+        // does not (`1.21.11-sneak-edge`).
+        let mut base = self.aabb();
+        base.max_y = base.min_y;
+        base.min_y -= self.attributes.step_height + 0.01;
+        while dx != 0.0 && !has_collision(&base.offset(dx, 0.0, 0.0), world) {
             if dx.abs() <= SNEAK_EDGE_STEP {
                 dx = 0.0;
             } else if dx > 0.0 {
@@ -1833,7 +1845,7 @@ impl Player {
                 dx += SNEAK_EDGE_STEP;
             }
         }
-        while dz != 0.0 && !has_collision(&base.offset(0.0, drop, dz), world) {
+        while dz != 0.0 && !has_collision(&base.offset(0.0, 0.0, dz), world) {
             if dz.abs() <= SNEAK_EDGE_STEP {
                 dz = 0.0;
             } else if dz > 0.0 {
@@ -1842,7 +1854,7 @@ impl Player {
                 dz += SNEAK_EDGE_STEP;
             }
         }
-        while dx != 0.0 && dz != 0.0 && !has_collision(&base.offset(dx, drop, dz), world) {
+        while dx != 0.0 && dz != 0.0 && !has_collision(&base.offset(dx, 0.0, dz), world) {
             dx = if dx.abs() <= SNEAK_EDGE_STEP {
                 0.0
             } else if dx > 0.0 {
@@ -1874,6 +1886,28 @@ impl Player {
             dmg *= 0.2;
         }
         (dmg.max(0.0) as f32).ceil()
+    }
+
+    /// The server put the player into the bed at `bed`: the real client moves there, looks
+    /// level to the south whichever way the bed faces and keeps falling until the mattress
+    /// holds it (`1.21.11-survival-loop`, `21_bed_sleep` and `40` to `42`).
+    pub fn lie_down(&mut self, bed: [i32; 3]) {
+        self.position = [
+            f64::from(bed[0]) + 0.5,
+            f64::from(bed[1]) + SLEEPING_HEIGHT,
+            f64::from(bed[2]) + 0.5,
+        ];
+        self.velocity[0] = 0.0;
+        self.velocity[2] = 0.0;
+        self.yaw = 0.0;
+        self.pitch = 0.0;
+        self.pose = Pose::Sleeping;
+    }
+
+    pub fn get_up(&mut self) {
+        if self.pose == Pose::Sleeping {
+            self.pose = Pose::Standing;
+        }
     }
 
     fn build_move_packet(&mut self) -> Option<MovePacket> {

@@ -9,8 +9,8 @@ use mako_physics_v774::{
 };
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_render::v774::{
-    EntityMeshV774, MobQuad, PROJECTILE_TEX_SIZE, arrow_quads, flight_rotation, glint_scroll,
-    shake_tilt, trident_quads,
+    EntityMeshV774, MobQuad, PROJECTILE_TEX_SIZE, arrow_quads, flight_rotation, shake_tilt,
+    trident_quads,
 };
 use mako_world_v774::{Entity, TICK_SECONDS, World};
 use rustc_hash::FxHashMap;
@@ -58,7 +58,7 @@ const TRIDENT_CELL: u16 = 3;
 /// The cell of the glint texture, right after the projectile textures (`entities::glint_slot`).
 pub const GLINT_CELL: u16 = PROJECTILE_TEXTURES.len() as u16;
 /// Arrow metadata index 11: the potion colour, -1 for a plain arrow.
-const ARROW_COLOR_INDEX: u8 = 11;
+pub(crate) const ARROW_COLOR_INDEX: u8 = 11;
 
 /// The item a thrown-item projectile shows when its metadata has no stack
 /// (Minecraft Wiki, "Java Edition protocol/Entity metadata": Thrown Item
@@ -215,8 +215,6 @@ pub struct Projectiles {
     return_sounds: Vec<[f64; 3]>,
     /// The particles arrows left since the game last took the list.
     trails: Vec<Trail>,
-    /// Seconds the glint of enchanted tridents has scrolled.
-    glint_seconds: f32,
 }
 
 impl Projectiles {
@@ -265,7 +263,6 @@ impl Projectiles {
         local: (i32, [f64; 3]),
     ) {
         self.track(world);
-        self.glint_seconds = (self.glint_seconds + dt.clamp(0.0, 1.0)) % 600.0;
         self.accumulator += f64::from(dt.max(0.0));
         let mut ticks = 0;
         while self.accumulator >= TICK_SECONDS {
@@ -368,13 +365,7 @@ impl Projectiles {
                         brightness,
                         false,
                     );
-                    let inverse = rotation.inverse();
-                    mesh.push_glint(
-                        &self.quads,
-                        |corner| inverse.transform_point3(corner - position),
-                        first_cell + GLINT_CELL,
-                        glint_scroll(self.glint_seconds),
-                    );
+                    mesh.push_entity_glint(&self.quads, first_cell + GLINT_CELL);
                     return;
                 }
                 TRIDENT_CELL

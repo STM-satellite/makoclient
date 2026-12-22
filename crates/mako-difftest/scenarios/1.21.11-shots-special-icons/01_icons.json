@@ -1,0 +1,107 @@
+{
+ "name": "icons",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -30.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:shield"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:chest"
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:trapped_chest"
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:ender_chest"
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:red_bed"
+  },
+  {
+   "slot": 5,
+   "item": "minecraft:shulker_box"
+  },
+  {
+   "slot": 6,
+   "item": "minecraft:skeleton_skull"
+  },
+  {
+   "slot": 7,
+   "item": "minecraft:zombie_head"
+  },
+  {
+   "slot": 8,
+   "item": "minecraft:creeper_head"
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "command": "item replace entity @p weapon.offhand with minecraft:shield"
+  },
+  {
+   "tick": 2,
+   "command": "item replace entity @p inventory.0 with minecraft:shield"
+  },
+  {
+   "tick": 2,
+   "command": "item replace entity @p inventory.1 with minecraft:wither_skeleton_skull"
+  },
+  {
+   "tick": 2,
+   "command": "item replace entity @p inventory.2 with minecraft:player_head"
+  },
+  {
+   "tick": 2,
+   "command": "item replace entity @p inventory.3 with minecraft:red_shulker_box"
+  },
+  {
+   "tick": 2,
+   "command": "item replace entity @p inventory.4 with minecraft:shield[base_color=red]"
+  },
+  {
+   "tick": 50,
+   "ui": {
+    "open": "inventory"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "hotbar"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "inventory"
+  }
+ ]
+}

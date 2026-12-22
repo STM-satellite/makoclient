@@ -32,7 +32,10 @@ for t in trace["ticks"]:
     for p in t.get("packets") or []:
         w = bytes.fromhex(p.get("wire", ""))
         if p["type"] == "recv_add_entity" and first_id is None:
-            first_id, _ = varint(w, 0); spawn_tick = t["tick"]
+            first_id, i = varint(w, 0); spawn_tick = t["tick"]
+            # The oracle's flat world lies below the scenario's: the kind's varint, then x y z.
+            _, i = varint(w, i + 16)
+            lift = spawn[1] - struct.unpack(">d", w[i + 8:i + 16])[0]
         elif p["type"] == "recv_move_entity" and first_id is not None:
             eid, i = varint(w, 0)
             if eid != first_id: continue
@@ -42,6 +45,12 @@ for t in trace["ticks"]:
                 add(t["tick"] + off, f"rawmove 0 {dx} {dy} {dz} {yaw} {pitch}")
             elif p["class"] == "Pos":
                 add(t["tick"] + off, f"rawmove 0 {dx} {dy} {dz}")
+        elif p["type"] == "recv_entity_position_sync" and first_id is not None:
+            eid, i = varint(w, 0)
+            if eid != first_id: continue
+            x, y, z = struct.unpack(">ddd", w[i:i + 24])
+            yaw, pitch = struct.unpack(">ff", w[i + 48:i + 56])
+            add(t["tick"] + off, f"move 0 {round(x, 6)} {round(y + lift, 6)} {round(z, 6)} {round(yaw, 3)} {round(pitch, 3)}")
         elif p["type"].startswith("recv_") and "entity" in p["type"] and p["type"] not in ("recv_set_entity_data", "recv_add_entity"):
             print("unhandled", t["tick"], p["type"], p.get("class"), file=sys.stderr)
 sp = spawn_tick + off
@@ -56,5 +65,5 @@ steps = scen["steps"]
 o = {k: v for k, v in scen.items() if k not in ("events", "steps", "remote_motion")}
 o["harness_tick_clock"] = True
 o["events"] = evs
-o["steps"] = [dict(steps[0], ticks=off + 10)] + steps[1:]
+o["steps"] = [dict(steps[0], ticks=off + steps[0]["ticks"])] + steps[1:]
 json.dump(o, open(out_path, "w"), indent=1)

@@ -1,0 +1,44 @@
+{
+ "name": "10_pig_back",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 28.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "entities": [
+  {
+   "type": "mob",
+   "name": "minecraft:pig",
+   "x": 0.5,
+   "y": 4.0,
+   "z": 2.6
+  }
+ ]
+}

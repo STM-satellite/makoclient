@@ -11,6 +11,7 @@ const FORCEFIELD_TEXTURE: &str = "assets/minecraft/textures/misc/forcefield.png"
 pub const GLINT_TEXTURE: &str = "assets/minecraft/textures/misc/enchanted_item_glint.png";
 /// The 1.21.11 jar's glint (the 1.8.9 name above is not in it): 128 x 128.
 pub const GLINT_TEXTURE_V774: &str = "assets/minecraft/textures/misc/enchanted_glint_item.png";
+const ARMOUR_GLINT_TEXTURE_V774: &str = "assets/minecraft/textures/misc/enchanted_glint_armor.png";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MobTextureSpec {
@@ -188,10 +189,16 @@ impl VersionJar {
     /// The 1.21.11 enchantment glint as a [`GLINT_SIZE`] square: the jar's 128 x 128 picture with
     /// every 2 x 2 texels averaged (a 64 x 64 one is taken as it is).
     pub fn glint_texture_v774(&mut self) -> Option<Image> {
-        let image = self
-            .read(GLINT_TEXTURE_V774)
-            .and_then(|bytes| decode_png(&bytes))
-            .ok()?;
+        self.glint_picture(GLINT_TEXTURE_V774)
+    }
+
+    /// The same for the 1.21.11 glint over worn armour.
+    pub fn armour_glint_texture_v774(&mut self) -> Option<Image> {
+        self.glint_picture(ARMOUR_GLINT_TEXTURE_V774)
+    }
+
+    fn glint_picture(&mut self, path: &str) -> Option<Image> {
+        let image = self.read(path).and_then(|bytes| decode_png(&bytes)).ok()?;
         let side = image.width;
         if image.height != side || image.rgba.len() != (side * side * 4) as usize {
             return None;

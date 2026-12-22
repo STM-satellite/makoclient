@@ -1,14 +1,19 @@
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_8, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, PI, TAU};
 
 use glam::{Mat4, Vec3};
 use mako_assets::{Image, VersionJar};
 
+use super::swim_stroke;
 pub use crate::mob_parts::MAX_PARTS;
 use crate::mob_parts::{Cube, NO_PARENT, c};
-use crate::player_model::{Joint, MODEL_LIFT, PIXEL, PartKind, SkinBox, box_faces};
+use crate::player_model::{Joint, PIXEL, PartKind, SkinBox, box_faces};
 
 const HALF_PI: f32 = FRAC_PI_2;
+const FRAC_PI_9: f32 = PI / 9.0;
 const LIMB_FREQUENCY: f32 = 0.6662;
+/// How far above the feet a model's origin sits, before the entity's scale
+/// (`1.21.11-model-pose`; 1.8.9 lifts by a little more).
+const MODEL_LIFT: f32 = 1.501;
 const LEG_SWING: f32 = 1.4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,8 +48,8 @@ pub enum PartAnim {
     RaisedArm {
         side: f32,
     },
-    /// Raised like a zombie's with empty hands; with an item in either hand (a skeleton's bow)
-    /// the arms hang and swing like a walker's, the held one lifted a little.
+    /// Swinging like a walker's; while the mob is aggressive both arms come forward and level,
+    /// or take the bow aim when a bow is held.
     SkeletonArm {
         side: f32,
     },
@@ -296,8 +301,8 @@ static SKELETON_PARTS: [MobPart; 6] = [
 static WITHER_PARTS: [MobPart; 6] = [
     part("head", &ZOMBIE_HEAD, [0.0, 0.0, 0.0]).look(),
     part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
-    part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).arm(PI),
-    part("left_arm", &SKELETON_ARM_L, [5.0, 2.0, 0.0]).arm(0.0),
+    part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: 1.0 }),
+    part("left_arm", &SKELETON_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: -1.0 }),
     part("right_leg", &SKELETON_LEG, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING),
     part("left_leg", &SKELETON_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
 ];
@@ -305,10 +310,14 @@ static WITHER_PARTS: [MobPart; 6] = [
 const OUTER: f32 = 0.25;
 const STRAY_HEAD_OUT: [Cube; 1] = [ZOMBIE_HEAD[0].grow(OUTER)];
 const STRAY_BODY_OUT: [Cube; 1] = [ZOMBIE_BODY.grow(OUTER)];
-const STRAY_ARM_OUT: [Cube; 1] = [SKELETON_ARM[0].grow(OUTER)];
-const STRAY_ARM_L_OUT: [Cube; 1] = [SKELETON_ARM_L[0].grow(OUTER)];
-const STRAY_LEG_OUT: [Cube; 1] = [SKELETON_LEG[0].grow(OUTER)];
-const STRAY_LEG_L_OUT: [Cube; 1] = [SKELETON_LEG_L[0].grow(OUTER)];
+// The clothes are cut for a player's four wide limbs, not the bones' two; the leg offsets put
+// a player's hip at 1.9 pixels under the skeleton's leg at 2.
+const STRAY_ARM_OUT: [Cube; 1] = [BIPED_ARM_R[0].grow(OUTER)];
+const STRAY_ARM_L_OUT: [Cube; 1] = [BIPED_ARM_L[0].grow(OUTER)];
+const STRAY_LEG_OUT: [Cube; 1] = [c([0.0, 16.0], [-1.9, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(OUTER)];
+const STRAY_LEG_L_OUT: [Cube; 1] = [c([0.0, 16.0], [-2.1, 0.0, -2.0], [4.0, 12.0, 4.0])
+    .flip()
+    .grow(OUTER)];
 
 /// The stray: a skeleton with a clothing layer in its own texture, inflated by a quarter pixel.
 static STRAY_PARTS: [MobPart; 12] = [
@@ -450,7 +459,7 @@ const COW_HEAD: [Cube; 4] = [
     c([0.0, 0.0], [-4.0, -4.0, -6.0], [8.0, 8.0, 6.0]),
     c([22.0, 0.0], [-5.0, -5.0, -4.0], [1.0, 3.0, 1.0]),
     c([22.0, 0.0], [4.0, -5.0, -4.0], [1.0, 3.0, 1.0]),
-    c([0.0, 32.0], [-3.0, -1.0, -7.0], [6.0, 3.0, 1.0]),
+    c([0.0, 32.0], [-3.0, -1.0, -7.0], [6.0, 3.0, 2.0]),
 ];
 const COW_BODY: [Cube; 2] = [
     c([18.0, 4.0], [-6.0, -10.0, -7.0], [12.0, 18.0, 10.0]),
@@ -661,8 +670,19 @@ static PLAYER_PARTS: [MobPart; 9] = [
 // Cape and elytra (a 64x32 texture each, addressed in its own texels): hung on the body, drawn
 // only when `MobPose::accessories` asks for them. Rest angles are fitted to real frames.
 const CAPE_REST: f32 = 0.1;
+/// How much further down its back a crouching wearer's wings sit, in model pixels.
+const WING_SNEAK_DROP: f32 = 3.0;
+/// How far forward a player holds a spear's arm: 43 to 47 degrees in real frames (oracle run
+/// 51038635567, `hold_side`), where any other item's arm is at 18.
+const SPEAR_ARM: f32 = FRAC_PI_4;
 const WING_REST_X: f32 = 0.2618;
 const WING_REST_Z: f32 = 0.2618;
+/// The wings of a glider in level flight: 20 degrees back and straight out.
+const WING_GLIDE_X: f32 = FRAC_PI_9;
+const WING_GLIDE_Z: f32 = HALF_PI;
+// A crouching wearer's wings spread: 40 and 45 degrees in the world, the body's lean taken off.
+const WING_SNEAK_X: f32 = 0.1981;
+const WING_SNEAK_Z: f32 = FRAC_PI_4;
 const CAPE_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, 0.0, -1.0], [10.0, 16.0, 1.0])];
 const WING_L: [Cube; 1] = [c([22.0, 0.0], [-10.0, 0.0, 0.0], [10.0, 20.0, 2.0])
     .grow(1.0)
@@ -1151,7 +1171,13 @@ pub(crate) fn push_cube(
         let corners = face
             .corners
             .map(|corner| m.transform_point3(corner * PIXEL));
-        let [u0, v0, u1, v1] = face.uv;
+        let [u0, mut v0, u1, mut v1] = face.uv;
+        // A box's underside runs the same way up as its top: the cow's net has a pink row in
+        // the underside's square next to the udder, and the real client shows it there
+        // (`1.21.11-shots-crystal/53_cow_top`).
+        if face.normal == Vec3::Y {
+            std::mem::swap(&mut v0, &mut v1);
+        }
         out.push(MobQuad {
             corners,
             uvs: [
@@ -1275,6 +1301,13 @@ pub struct MobPose {
     /// An item in the right and left hand: the arm is raised a little
     /// (vanilla `ArmPose.ITEM`).
     pub holding: [bool; 2],
+    /// The item in the right or left hand is a spear: a player holds that arm further out.
+    pub spear: [bool; 2],
+    /// The mob is attacking someone: zombies lift their arms higher, skeletons raise them or
+    /// aim the bow.
+    pub aggressive: bool,
+    /// The item in the right hand is a bow.
+    pub bow: bool,
     /// A player crouching: the body leans, the arms and legs follow.
     pub sneaking: bool,
     /// A rider on a mount: the legs are bent forward and spread, the arms follow a little.
@@ -1295,6 +1328,16 @@ pub struct MobPose {
     pub upside_down: f32,
     /// Bit 0: a cape hangs on the back; bit 1: an elytra is worn (folded wings).
     pub accessories: u8,
+    /// How far the cape swings back and to the side beyond its rest, in radians.
+    pub cape: [f32; 2],
+    /// Flying with an elytra: the body lies along the look direction.
+    pub gliding: bool,
+    /// How far a glider has leant over, 0 to 1.
+    pub glide_lean: f32,
+    /// A glider's roll about its own axis, radians.
+    pub glide_roll: f32,
+    /// How far the elytra wings are spread, 0 to 1.
+    pub wing_spread: f32,
 }
 
 impl Default for MobPose {
@@ -1306,11 +1349,14 @@ impl Default for MobPose {
             head_pitch: 0.0,
             limb_swing: 0.0,
             limb_amount: 0.0,
+            aggressive: false,
+            bow: false,
             age: 0.0,
             swing: 0.0,
             swing_off_hand: false,
             on_ground: false,
             holding: [false; 2],
+            spear: [false; 2],
             sneaking: false,
             riding: false,
             swim: 0.0,
@@ -1323,6 +1369,11 @@ impl Default for MobPose {
             stand_poses: None,
             upside_down: 0.0,
             accessories: 0,
+            cape: [0.0; 2],
+            gliding: false,
+            glide_lean: 0.0,
+            glide_roll: 0.0,
+            wing_spread: 0.0,
         }
     }
 }
@@ -1364,6 +1415,11 @@ fn triangle(p: f32, q: f32) -> f32 {
 /// `1.21.11-shots-passive2/p2_rider*`.
 const RIDING_LEG: (f32, f32) = (-1.4137, 0.3142);
 const RIDING_ARM: f32 = -0.343;
+/// The arm of an attacking piglin that holds a melee weapon (`1.21.11-model-pose`).
+const PIGLIN_WEAPON_ARM: f32 = -1.8;
+
+/// A player's legs are turned and rolled out by this much at all times (`1.21.11-model-pose`).
+const LEG_TURN: f32 = 0.005;
 
 fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let stride = pose.limb_swing * LIMB_FREQUENCY;
@@ -1379,7 +1435,8 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let bob = (pose.age * 0.067).sin() * 0.05;
     // Measured on the real client (`1.21.11-shots-swing`, run 50550152530): held-out zombie arms
     // drop during a swing, about 45 degrees one tick in and 60 at the middle.
-    let raise = -FRAC_PI_2 + (f * 1.2 - f1 * 0.4);
+    let strike = f * 1.2 - f1 * 0.4;
+    let raise = -PI / if pose.aggressive { 1.5 } else { 2.25 } + strike;
     let golem_t = triangle(pose.limb_swing, 13.0);
     const SPIDER_Z: [f32; 8] = [
         -PI / 4.0,
@@ -1413,6 +1470,20 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
         ((stride + PI / 2.0).sin() * 0.4).abs() * amount,
         ((stride + PI * 1.5).sin() * 0.4).abs() * amount,
     ];
+    let swim_amount = pose.swim.clamp(0.0, 1.0);
+    // Only the player models carry a cape and folded wings.
+    let player = parts
+        .iter()
+        .any(|p| matches!(p.anim, PartAnim::Accessory { .. }));
+    let undead = parts.iter().any(|p| {
+        matches!(
+            p.anim,
+            PartAnim::RaisedArm { .. } | PartAnim::SkeletonArm { .. }
+        )
+    });
+    let piglin = ["left_ear", "right_arm"]
+        .iter()
+        .all(|name| parts.iter().any(|p| p.name == *name));
     for (i, part) in parts.iter().enumerate() {
         let a = &mut joints[i].angles;
         match part.anim {
@@ -1434,8 +1505,24 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     "left_arm" => Some(1),
                     _ => None,
                 };
-                if side.is_some_and(|side| pose.holding[side]) {
-                    a.x = a.x * 0.5 - PI / 10.0;
+                if let Some(side) = side.filter(|&side| pose.holding[side]) {
+                    let raise = if player && pose.spear[side] {
+                        SPEAR_ARM
+                    } else {
+                        PI / 10.0
+                    };
+                    a.x = a.x * 0.5 - raise;
+                }
+                if (player || piglin)
+                    && let Some(side) = side
+                {
+                    let mirror = if side == 0 { 1.0 } else { -1.0 };
+                    a.x += mirror * bob;
+                    a.z += mirror * sway;
+                    // A piglin that attacks lifts the arm with its weapon.
+                    if piglin && pose.aggressive && side == 0 && pose.holding[0] {
+                        a.x = PIGLIN_WEAPON_ARM;
+                    }
                 }
             }
             PartAnim::RaisedArm { side } => {
@@ -1446,21 +1533,20 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 }
             }
             PartAnim::SkeletonArm { side } => {
-                if pose.holding[0] || pose.holding[1] {
-                    let (phase, held) = if side > 0.0 {
-                        (PI, pose.holding[0])
-                    } else {
-                        (0.0, pose.holding[1])
-                    };
-                    a.x = (stride + phase).cos() * amount;
-                    if held {
-                        a.x = a.x * 0.5 - PI / 10.0;
-                    }
-                } else if side > 0.0 {
-                    *a = Vec3::new(raise + bob, -(0.1 - f * 0.6), sway);
+                if pose.aggressive && pose.bow {
+                    let off = if side > 0.0 { -0.1 } else { 0.5 };
+                    a.x = pose.head_pitch.to_radians() - FRAC_PI_2;
+                    a.y = pose.head_yaw.to_radians() + off;
+                } else if pose.aggressive {
+                    a.x = -FRAC_PI_2 - strike;
+                    a.y = -side * (0.1 - f * 0.6);
                 } else {
-                    *a = Vec3::new(raise - bob, 0.1 - f * 0.6, -sway);
+                    // A skeleton's held item does not lift its arm.
+                    let phase = if side > 0.0 { PI } else { 0.0 };
+                    a.x = (stride + phase).cos() * amount;
                 }
+                a.x += side * bob;
+                a.z = side * sway;
             }
             PartAnim::CrossbowArm { side } => {
                 let phase = if side > 0.0 { PI } else { 0.0 };
@@ -1505,10 +1591,16 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             }
             PartAnim::Accessory { bit, side } => {
                 if bit == 0 {
-                    a.x = CAPE_REST;
+                    // Turned half round, so the hem goes back on a negative pitch.
+                    a.x = -(CAPE_REST + pose.cape[0]);
+                    a.z = -pose.cape[1];
+                } else if pose.sneaking {
+                    a.x = WING_SNEAK_X;
+                    a.z = side * WING_SNEAK_Z;
                 } else {
-                    a.x = WING_REST_X;
-                    a.z = side * WING_REST_Z;
+                    let spread = pose.wing_spread;
+                    a.x = WING_REST_X + spread * (WING_GLIDE_X - WING_REST_X);
+                    a.z = side * (WING_REST_Z + spread * (WING_GLIDE_Z - WING_REST_Z));
                 }
             }
             PartAnim::Tail => {
@@ -1523,6 +1615,23 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     deg[2].to_radians(),
                 );
             }
+        }
+        if (player || undead || piglin)
+            && let PartAnim::Limb { .. } = part.anim
+        {
+            let mirror = match part.name {
+                "right_leg" => 1.0,
+                "left_leg" => -1.0,
+                _ => 0.0,
+            };
+            joints[i].angles.y = mirror * LEG_TURN;
+            joints[i].angles.z = mirror * LEG_TURN;
+        }
+        if swim_amount > 0.0 && part.name == "head" && part.anim == PartAnim::Look {
+            joints[i].angles.x = swim_stroke::head_pitch(pose.head_pitch, swim_amount);
+        }
+        if pose.gliding && part.name == "head" {
+            joints[i].angles.x = -FRAC_PI_4;
         }
         if pose.riding && !pose.sneaking {
             let joint = &mut joints[i];
@@ -1551,10 +1660,47 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     joint.pivot.y = part.pivot[1] + 0.2;
                     joint.pivot.z = part.pivot[2] + 4.0;
                 }
+                "right_wing" | "left_wing" if matches!(part.anim, PartAnim::Accessory { .. }) => {
+                    joint.pivot.y = part.pivot[1] + WING_SNEAK_DROP;
+                }
                 _ => {}
             }
         }
     }
+}
+
+/// Blends a swimmer's arms and legs into the stroke. It comes after the attack swing, and the
+/// swinging arm keeps the swing (`1.21.11-model-pose`).
+fn swim_limbs(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
+    let amount = pose.swim.clamp(0.0, 1.0);
+    if amount <= 0.0 {
+        return;
+    }
+    let stroke = swim_stroke::stroke(pose.limb_swing);
+    let swinging = (pose.swing > 0.0).then_some(if pose.swing_off_hand {
+        "left_arm"
+    } else {
+        "right_arm"
+    });
+    for (joint, part) in joints.iter_mut().zip(parts) {
+        let angles = &mut joint.angles;
+        let target = match (part.name, part.anim) {
+            (name, PartAnim::Arm { .. }) if swinging == Some(name) => continue,
+            ("right_arm", PartAnim::Arm { .. }) => stroke.right_arm,
+            ("left_arm", PartAnim::Arm { .. }) => stroke.left_arm,
+            ("right_leg", PartAnim::Limb { .. }) => Vec3::new(stroke.right_leg, angles.y, angles.z),
+            ("left_leg", PartAnim::Limb { .. }) => Vec3::new(stroke.left_leg, angles.y, angles.z),
+            _ => continue,
+        };
+        *angles = swim_stroke::blend(*angles, target, amount);
+    }
+}
+
+/// The joints of a model in one state: the walk and idle motion, the attack, then the stroke.
+fn pose_joints(joints: &mut [Joint], parts: &[MobPart], walk: &MobPose, pose: &MobPose) {
+    animate(joints, parts, walk);
+    attack_swing(joints, parts, pose);
+    swim_limbs(joints, parts, pose);
 }
 
 /// The attack swing of the humanoid models (players, mannequins, zombies, skeletons and the
@@ -1571,7 +1717,11 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     else {
         return;
     };
-    let raised = |i: usize| matches!(parts[i].anim, PartAnim::RaisedArm { .. });
+    let raised = |i: usize| match parts[i].anim {
+        PartAnim::RaisedArm { .. } => true,
+        PartAnim::SkeletonArm { .. } => pose.aggressive,
+        _ => false,
+    };
     let swings = |i: usize| {
         matches!(
             parts[i].anim,
@@ -1607,7 +1757,8 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let eased = 1.0 - rest * rest * rest * rest;
     let lift = (eased * PI).sin();
     let arc = (progress * PI).sin();
-    let follow = arc * -(pose.head_pitch.to_radians() - 0.7) * 0.75;
+    let head = find("head").map_or(pose.head_pitch.to_radians(), |head| joints[head].angles.x);
+    let follow = arc * -(head - 0.7) * 0.75;
     let a = &mut joints[arm].angles;
     a.x -= lift * 1.2 + follow;
     a.y += twist * 2.0;
@@ -1618,6 +1769,13 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
 /// the body turns from upright toward lying along the ground (crawling) or along the look
 /// direction (in water) by the swim amount.
 fn swim_lean(pose: &MobPose) -> Mat4 {
+    // A glider turns about its feet, without the swimmer's shift, over its first ten ticks
+    // (real-client model matrices).
+    if pose.gliding {
+        let full = SWIM_LEAN_DEGREES - pose.head_pitch;
+        return Mat4::from_rotation_x((pose.glide_lean * full).to_radians())
+            * Mat4::from_rotation_y(pose.glide_roll);
+    }
     if pose.swim <= 0.0 {
         return Mat4::IDENTITY;
     }
@@ -1780,8 +1938,7 @@ impl MobModel {
             riding: pose.riding && !hanging_legs,
             ..*pose
         };
-        animate(&mut joints, self.parts, &walk_pose);
-        attack_swing(&mut joints, self.parts, pose);
+        pose_joints(&mut joints, self.parts, &walk_pose, pose);
         #[cfg(any(debug_assertions, feature = "dev"))]
         {
             let names = self.parts.iter().map(|p| p.name);
@@ -2639,6 +2796,25 @@ mod tests {
     }
 
     #[test]
+    fn a_player_holds_a_spear_further_forward_than_another_item() {
+        let model = mob_model("minecraft:player").unwrap();
+        let hand = model.part_index("right_arm").unwrap();
+        let forward = |spear| {
+            let mut quads = Vec::new();
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            let pose = MobPose {
+                holding: [true, false],
+                spear: [spear, false],
+                ..pose()
+            };
+            model.quads_and_parts(&pose, &mut quads, &mut mats);
+            mats[hand].transform_vector3(Vec3::Y).normalize()
+        };
+        let apart = forward(true).angle_between(forward(false));
+        assert!((apart - (SPEAR_ARM - PI / 10.0)).abs() < 1e-3, "{apart}");
+    }
+
+    #[test]
     fn a_skeleton_swings_its_free_arm() {
         let model = mob_model("minecraft:skeleton").unwrap();
         let arm_x = |swing: f32| {
@@ -2657,6 +2833,386 @@ mod tests {
                 .sum::<f32>()
         };
         assert!((arm_x(0.5) - arm_x(0.0)).abs() > 0.05);
+    }
+
+    fn swim_joints(pose: &MobPose) -> [Joint; MAX_PARTS] {
+        let model = mob_model("minecraft:player").unwrap();
+        let mut joints = [Joint {
+            pivot: Vec3::ZERO,
+            angles: Vec3::ZERO,
+        }; MAX_PARTS];
+        pose_joints(&mut joints, model.parts, pose, pose);
+        joints
+    }
+
+    #[test]
+    fn a_swimmer_strokes_in_water_and_on_land_and_blends_with_the_amount() {
+        let base = MobPose {
+            limb_swing: 5.0,
+            limb_amount: 0.8,
+            ..pose()
+        };
+        let upright = swim_joints(&base);
+        let wet = |swim: f32| {
+            swim_joints(&MobPose {
+                swim,
+                swimming: true,
+                swim_in_water: true,
+                ..base
+            })
+        };
+        let on_land = swim_joints(&MobPose {
+            swim: 1.0,
+            swimming: true,
+            ..base
+        });
+        assert_eq!(on_land, wet(1.0));
+        assert_eq!(upright, wet(0.0));
+        let model = mob_model("minecraft:player").unwrap();
+        let arm = model.part_index("right_arm").unwrap();
+        let leg = model.part_index("left_leg").unwrap();
+        let full = wet(1.0);
+        let half = wet(0.5);
+        assert_ne!(full[arm].angles, upright[arm].angles);
+        assert_ne!(full[leg].angles, upright[leg].angles);
+        let middle = (full[arm].angles + upright[arm].angles) * 0.5;
+        assert!((half[arm].angles - middle).abs().max_element() < 1e-5);
+        let stroke = swim_stroke::stroke(5.0);
+        assert!((full[arm].angles - stroke.right_arm).abs().max_element() < 1e-5);
+        assert!((full[leg].angles.x - stroke.left_leg).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_swimmer_who_attacks_keeps_the_swing_on_top_of_the_stroke() {
+        let model = mob_model("minecraft:player").unwrap();
+        let arm = model.part_index("right_arm").unwrap();
+        let wet = MobPose {
+            limb_swing: 5.0,
+            limb_amount: 0.8,
+            swim: 1.0,
+            swimming: true,
+            swim_in_water: true,
+            ..pose()
+        };
+        let mut idle = [Joint {
+            pivot: Vec3::ZERO,
+            angles: Vec3::ZERO,
+        }; MAX_PARTS];
+        let mut hitting = idle;
+        pose_joints(&mut idle, model.parts, &wet, &wet);
+        let swinging = MobPose { swing: 0.4, ..wet };
+        pose_joints(&mut hitting, model.parts, &swinging, &swinging);
+        assert_ne!(idle[arm].angles, hitting[arm].angles);
+    }
+
+    /// The swing progress of a record, exact where the recorded one is rounded to 4 decimals:
+    /// it moves in sixths of a swing, one a tick, blended by the partial tick.
+    fn swing(record: &serde_json::Value) -> f32 {
+        let recorded = record["state"]["attackTime"].as_f64().unwrap();
+        let partial = record["partial"].as_f64().unwrap();
+        if recorded == 0.0 {
+            return 0.0;
+        }
+        let exact = ((recorded * 6.0 - partial).round() + partial) / 6.0;
+        assert!((exact - recorded).abs() < 1e-4, "{exact} {recorded}");
+        exact as f32
+    }
+
+    /// Every part of every player model the real client drew while swimming, crawling and
+    /// swinging, against ours for the same state (`1.21.11-model-pose`).
+    #[test]
+    fn player_parts_match_the_recorded_model_poses() {
+        let model = mob_model("minecraft:player").unwrap();
+        let dir = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mako-difftest/traces/1.21.11-model-pose/"
+        );
+        let camera = Vec3::new(0.5, 5.62, 0.5);
+        let mut compared = 0;
+        let mut off = Vec::new();
+        for name in ["swim", "swim_player", "swing_mobs"] {
+            let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
+            let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
+            for tick in trace["ticks"].as_array().unwrap() {
+                for record in tick["models"].as_array().unwrap() {
+                    if record["model"] != "PlayerModel" {
+                        continue;
+                    }
+                    let state = &record["state"];
+                    let number = |key: &str| state[key].as_f64().unwrap() as f32;
+                    let flag = |key: &str| state[key].as_bool().unwrap();
+                    let pose = MobPose {
+                        position: Vec3::new(number("x"), number("y"), number("z")) - camera,
+                        body_yaw: number("bodyRot"),
+                        head_yaw: number("yRot"),
+                        head_pitch: number("xRot"),
+                        limb_swing: number("walkAnimationPos"),
+                        limb_amount: number("walkAnimationSpeed"),
+                        age: number("ageInTicks"),
+                        swing: swing(record),
+                        swing_off_hand: state["attackArm"] == "LEFT",
+                        holding: [
+                            state["rightArmPose"] == "ITEM",
+                            state["leftArmPose"] == "ITEM",
+                        ],
+                        sneaking: flag("isCrouching"),
+                        swim: number("swimAmount"),
+                        swimming: flag("isVisuallySwimming"),
+                        swim_in_water: flag("isInWater"),
+                        ..pose()
+                    };
+                    let mut joints = [Joint {
+                        pivot: Vec3::ZERO,
+                        angles: Vec3::ZERO,
+                    }; MAX_PARTS];
+                    for (joint, part) in joints.iter_mut().zip(model.parts) {
+                        joint.pivot = Vec3::from(part.pivot);
+                        joint.angles = Vec3::from(part.angles);
+                    }
+                    pose_joints(&mut joints, model.parts, &pose, &pose);
+                    let at = format!("{name} tick {} id {}", tick["tick"], record["id"]);
+                    for part in [
+                        "head",
+                        "body",
+                        "right_arm",
+                        "left_arm",
+                        "right_leg",
+                        "left_leg",
+                    ] {
+                        let joint = joints[model.part_index(part).unwrap()];
+                        // A part the record leaves out is all zeros.
+                        let real: Vec<f32> = (0..6)
+                            .map(|i| record["parts"][part][i].as_f64().unwrap_or(0.0) as f32)
+                            .collect();
+                        let pivot = (joint.pivot - Vec3::from_slice(&real[..3])).abs();
+                        let angles = (joint.angles - Vec3::from_slice(&real[3..]))
+                            .to_array()
+                            .map(|a| (a + PI).rem_euclid(TAU) - PI);
+                        if pivot.max_element() > 1e-3 || angles.iter().any(|a| a.abs() > 1e-3) {
+                            off.push(format!(
+                                "{at} {part}: ours {:?} {:?}, real {real:?}",
+                                joint.pivot, joint.angles
+                            ));
+                        }
+                    }
+                    let mut quads = Vec::new();
+                    let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+                    model.quads_and_parts(&pose, &mut quads, &mut mats);
+                    let body = model.part_index("body").unwrap();
+                    let ours = mats[body] * joints[body].matrix().inverse();
+                    let real: Vec<f32> = (0..16)
+                        .map(|i| record["matrix"][i].as_f64().unwrap() as f32)
+                        .collect();
+                    if !ours.abs_diff_eq(Mat4::from_cols_slice(&real), 1e-3) {
+                        off.push(format!("{at} matrix: ours {ours:?}, real {real:?}"));
+                    }
+                    compared += 1;
+                }
+            }
+        }
+        assert!(compared > 500, "{compared}");
+        assert!(
+            off.is_empty(),
+            "{} of {compared} differ: {:#?}",
+            off.len(),
+            &off[..off.len().min(12)]
+        );
+    }
+
+    /// The matrix each player model was drawn at while gliding in the real client
+    /// (`1.21.11-model-pose`): others at rest from a fixed camera, and the own body in flight,
+    /// whose camera moves, so only its turn is compared.
+    #[test]
+    fn a_glider_leans_and_rolls_like_the_recorded_models() {
+        let model = mob_model("minecraft:player").unwrap();
+        let dir = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mako-difftest/traces/1.21.11-model-pose/"
+        );
+        let load = |name: &str| -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(format!("{dir}{name}.json")).unwrap())
+                .unwrap()
+        };
+        let others = load("glide");
+        let own = load("own_glide_records");
+        let number = |value: &serde_json::Value| value.as_f64().unwrap() as f32;
+        let records = others["ticks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|tick| tick["models"].as_array().unwrap())
+            .filter(|record| record["state"]["isFallFlying"] == true)
+            .map(|record| (record, false))
+            .chain(own["records"].as_array().unwrap().iter().map(|r| (r, true)));
+        let mut compared = 0;
+        for (record, own) in records {
+            let state = &record["state"];
+            let ticks = number(&state["fallFlyingTimeInTicks"]);
+            let pose = MobPose {
+                position: Vec3::new(
+                    number(&state["x"]),
+                    number(&state["y"]),
+                    number(&state["z"]),
+                ) - Vec3::new(0.5, 5.62, 0.5),
+                body_yaw: number(&state["bodyRot"]),
+                head_pitch: number(&state["xRot"]),
+                gliding: true,
+                glide_lean: (ticks * ticks / 100.0).min(1.0),
+                glide_roll: if own {
+                    number(&state["flyingYRot"])
+                } else {
+                    0.0
+                },
+                ..MobPose::default()
+            };
+            let mut quads = Vec::new();
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            model.quads_and_parts(&pose, &mut quads, &mut mats);
+            let body = model.part_index("body").unwrap();
+            let ours = mats[body] * swim_joints(&pose)[body].matrix().inverse();
+            let values: [f32; 16] = std::array::from_fn(|i| number(&record["matrix"][i]));
+            let real = Mat4::from_cols_array(&values);
+            // The first ticks of a flight move too fast between frames to compare.
+            if ticks < 10.0 && !own {
+                continue;
+            }
+            let columns = if own { 3 } else { 4 };
+            for i in 0..columns {
+                assert!(
+                    ours.col(i).abs_diff_eq(real.col(i), 2e-2),
+                    "{own} {ticks} column {i}: ours {ours:?}, real {real:?}"
+                );
+            }
+            compared += 1;
+        }
+        assert!(compared > 100, "{compared}");
+    }
+
+    /// The arms, legs and head of the undead the real client drew, idle, walking, attacking
+    /// and swinging (`1.21.11-model-pose`).
+    #[test]
+    fn undead_parts_match_the_recorded_model_poses() {
+        let dir = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mako-difftest/traces/1.21.11-model-pose/"
+        );
+        let mut compared = 0;
+        let mut off = Vec::new();
+        for name in ["swing_mobs", "undead_arms"] {
+            let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
+            let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
+            for tick in trace["ticks"].as_array().unwrap() {
+                for record in tick["models"].as_array().unwrap() {
+                    let Some(model) = mob_model(record["type"].as_str().unwrap()) else {
+                        continue;
+                    };
+                    if record["model"] == "PlayerModel" {
+                        continue;
+                    }
+                    let state = &record["state"];
+                    let number = |key: &str| state[key].as_f64().unwrap() as f32;
+                    let flag = |key: &str| state[key].as_bool().unwrap_or(false);
+                    let camera = Vec3::new(0.5, 5.62, 0.5);
+                    let pose = MobPose {
+                        position: Vec3::new(number("x"), number("y"), number("z")) - camera,
+                        body_yaw: number("bodyRot"),
+                        head_yaw: number("yRot"),
+                        head_pitch: number("xRot"),
+                        limb_swing: number("walkAnimationPos"),
+                        limb_amount: number("walkAnimationSpeed"),
+                        age: number("ageInTicks"),
+                        swing: swing(record),
+                        swing_off_hand: state["attackArm"] == "LEFT" && swing(record) > 0.0,
+                        holding: [
+                            state["rightArmPose"] == "ITEM"
+                                || flag("isHoldingBow")
+                                || state["armPose"] == "ATTACKING_WITH_MELEE_WEAPON",
+                            state["leftArmPose"] == "ITEM",
+                        ],
+                        aggressive: flag("isAggressive")
+                            || state["armPose"] == "ATTACKING_WITH_MELEE_WEAPON",
+                        bow: flag("isHoldingBow"),
+                        ..pose()
+                    };
+                    let mut joints = [Joint {
+                        pivot: Vec3::ZERO,
+                        angles: Vec3::ZERO,
+                    }; MAX_PARTS];
+                    for (joint, part) in joints.iter_mut().zip(model.parts) {
+                        joint.pivot = Vec3::from(part.pivot);
+                        joint.angles = Vec3::from(part.angles);
+                    }
+                    pose_joints(&mut joints, model.parts, &pose, &pose);
+                    for part in [
+                        "head",
+                        "body",
+                        "right_arm",
+                        "left_arm",
+                        "right_leg",
+                        "left_leg",
+                    ] {
+                        let joint = joints[model.part_index(part).unwrap()];
+                        let real: Vec<f32> = (0..6)
+                            .map(|i| record["parts"][part][i].as_f64().unwrap_or(0.0) as f32)
+                            .collect();
+                        let present = !record["parts"][part].is_null();
+                        let pivot = (joint.pivot - Vec3::from_slice(&real[..3])).abs();
+                        let angles = (joint.angles - Vec3::from_slice(&real[3..]))
+                            .to_array()
+                            .map(|a| (a + PI).rem_euclid(TAU) - PI);
+                        if present
+                            && (pivot.max_element() > 1e-3 || angles.iter().any(|a| a.abs() > 2e-3))
+                        {
+                            off.push(format!(
+                                "{} tick {} {part}: ours {:?} {:?}, real {real:?}",
+                                record["type"], tick["tick"], joint.pivot, joint.angles
+                            ));
+                        }
+                    }
+                    let mut quads = Vec::new();
+                    let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+                    model.quads_and_parts(&pose, &mut quads, &mut mats);
+                    let body = model.part_index("body").unwrap();
+                    let ours = mats[body] * joints[body].matrix().inverse();
+                    let real: Vec<f32> = (0..16)
+                        .map(|i| record["matrix"][i].as_f64().unwrap() as f32)
+                        .collect();
+                    // The real client scales husks and wither skeletons inside the model, about
+                    // the feet, so its recorded matrix leaves the scale out.
+                    let scale = match record["type"].as_str() {
+                        Some("minecraft:husk") => 1.0625,
+                        Some("minecraft:zombie_villager") => 0.9375,
+                        Some("minecraft:wither_skeleton") => 1.2,
+                        _ => 1.0,
+                    };
+                    let real = Mat4::from_cols_slice(&real)
+                        * Mat4::from_translation(Vec3::Y * 1.501 * (1.0 - scale))
+                        * Mat4::from_scale(Vec3::splat(scale));
+                    // The zombies knock the recording player about, so there the camera is
+                    // not where the test takes it to be and the translation says nothing.
+                    let still = |mut m: Mat4| {
+                        if name == "undead_arms" {
+                            m.w_axis = glam::Vec4::W;
+                        }
+                        m
+                    };
+                    if !still(ours).abs_diff_eq(still(real), 2e-3) {
+                        off.push(format!(
+                            "{} tick {} matrix: ours {ours:?}, real {real:?}",
+                            record["type"], tick["tick"]
+                        ));
+                    }
+                    compared += 1;
+                }
+            }
+        }
+        assert!(compared > 500, "{compared}");
+        assert!(
+            off.is_empty(),
+            "{} of {compared} differ: {:#?}",
+            off.len(),
+            &off[..off.len().min(20)]
+        );
     }
 
     #[test]
@@ -2698,6 +3254,52 @@ mod tests {
         assert_eq!(count(0), (0, 0));
         assert!(count(1).0 > 0 && count(1).1 == 0);
         assert!(count(2).0 == 0 && count(2).1 > 0);
+    }
+
+    #[test]
+    fn a_cape_swung_for_a_step_to_the_right_trails_to_the_left() {
+        let pose = MobPose {
+            accessories: 1,
+            cape: [0.0, 0.3],
+            ..pose()
+        };
+        let mut quads = Vec::new();
+        mob_model("minecraft:player")
+            .unwrap()
+            .quads_into(&pose, &mut quads);
+        let cloak = quads.iter().filter(|q| q.part == "cloak");
+        let xs: Vec<f32> = cloak
+            .flat_map(|q| q.corners)
+            .map(|c| c.x - pose.position.x)
+            .collect();
+        let middle = xs.iter().sum::<f32>() / xs.len() as f32;
+        // Yaw 0 faces +Z, so the left side is +X.
+        assert!(middle > 0.05, "{middle}");
+    }
+
+    #[test]
+    fn a_capes_hem_hangs_behind_the_back_and_further_when_crouching() {
+        let hem = |sneaking: bool| {
+            let pose = MobPose {
+                accessories: 1,
+                sneaking,
+                ..pose()
+            };
+            let mut quads = Vec::new();
+            mob_model("minecraft:player")
+                .unwrap()
+                .quads_into(&pose, &mut quads);
+            let cloak = quads.iter().filter(|q| q.part == "cloak");
+            let lowest = cloak
+                .flat_map(|q| q.corners)
+                .map(|c| c - pose.position)
+                .min_by(|a, b| a.y.total_cmp(&b.y))
+                .unwrap();
+            // Yaw 0 faces +Z, so behind is -Z.
+            -lowest.z
+        };
+        assert!(hem(false) > 0.15, "{}", hem(false));
+        assert!(hem(true) > hem(false) + 0.2);
     }
 
     #[test]
@@ -3105,7 +3707,8 @@ mod tests {
     fn cow_muzzle_and_udder() {
         let m = mob_model("minecraft:cow").unwrap();
         let head = &m.parts[0];
-        assert_eq!(head.cubes[3].size, [6.0, 3.0, 1.0]);
+        // The net in the texture is 16 texels wide: twice the width of 6 and twice the depth.
+        assert_eq!(head.cubes[3].size, [6.0, 3.0, 2.0]);
         assert_eq!(head.cubes[3].uv, [0.0, 32.0]);
         let body = &m.parts[1];
         assert_eq!(body.cubes[0].size, [12.0, 18.0, 10.0]);

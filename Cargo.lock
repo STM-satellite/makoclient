@@ -4685,11 +4685,13 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "glam",
+ "jiff",
  "log",
  "mako-assets",
  "mako-audio",
  "mako-auth",
  "mako-client-base",
+ "mako-client-survival",
  "mako-integrated-server",
  "mako-inventory",
  "mako-mods",
@@ -4732,6 +4734,7 @@ dependencies = [
  "serde_json",
  "sha1",
  "tempfile",
+ "winit",
 ]
 
 [[package]]
@@ -4909,6 +4912,7 @@ dependencies = [
  "mako-protocol",
  "mako-world-v774",
  "rustc-hash 2.1.3",
+ "serde_json",
 ]
 
 [[package]]

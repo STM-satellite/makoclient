@@ -1,0 +1,37 @@
+{
+ "name": "terrain_snowy_taiga",
+ "harness_generated": {
+  "seed": 465,
+  "radius": 6
+ },
+ "harness_hold_player": true,
+ "start": {
+  "x": 0.5,
+  "y": 151.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 22.0
+ },
+ "blocks": [
+  {
+   "from": [
+    0,
+    150,
+    0
+   ],
+   "to": [
+    0,
+    150,
+    0
+   ],
+   "state": "minecraft:glass"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": "",
+   "screenshot": "view"
+  }
+ ]
+}

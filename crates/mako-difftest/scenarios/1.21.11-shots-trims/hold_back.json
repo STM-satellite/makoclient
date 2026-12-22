@@ -1,0 +1,63 @@
+{
+ "name": "hold_back",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    5,
+    7
+   ],
+   "to": [
+    6,
+    5,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:mannequin 3.5 4 4.5 {Rotation:[0f,0f],equipment:{offhand:{id:\"minecraft:shield\"}}}",
+    "summon minecraft:mannequin 2.0 4 4.5 {Rotation:[0f,0f],equipment:{offhand:{id:\"minecraft:diamond_sword\"}}}",
+    "summon minecraft:mannequin 0.5 4 4.5 {Rotation:[0f,0f],equipment:{offhand:{id:\"minecraft:torch\"}}}",
+    "summon minecraft:mannequin -1.0 4 4.5 {Rotation:[0f,0f],equipment:{offhand:{id:\"minecraft:trident\"}}}",
+    "summon minecraft:mannequin -2.5 4 4.5 {Rotation:[0f,0f],equipment:{offhand:{id:\"minecraft:bow\"}}}",
+    "summon minecraft:mannequin 2.0 6 7.5 {Rotation:[0f,0f],equipment:{mainhand:{id:\"minecraft:shield\"}}}",
+    "summon minecraft:mannequin 0.5 6 7.5 {Rotation:[0f,0f],equipment:{mainhand:{id:\"minecraft:trident\"}}}",
+    "summon minecraft:mannequin -1.0 6 7.5 {Rotation:[0f,0f],equipment:{mainhand:{id:\"minecraft:iron_spear\"}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

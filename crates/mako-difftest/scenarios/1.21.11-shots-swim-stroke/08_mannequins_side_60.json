@@ -1,0 +1,73 @@
+{
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "swim": true,
+ "fall": true,
+ "camera_pos": true,
+ "start": {
+  "x": 0.5,
+  "y": 8.0,
+  "z": 0.5,
+  "yaw": -90.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -6
+   ],
+   "to": [
+    10,
+    12,
+    10
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:mannequin 5.5 5.5 0.5 {NoAI:1b,Silent:1b,Rotation:[0f,60f],hide_description:1b,pose:\"swimming\"}",
+    "summon minecraft:mannequin 5.5 8.0 0.5 {NoAI:1b,Silent:1b,Rotation:[0f,85f],hide_description:1b,pose:\"swimming\"}",
+    "summon minecraft:mannequin 5.5 10.5 0.5 {NoAI:1b,Silent:1b,Rotation:[0f,-60f],hide_description:1b,pose:\"swimming\"}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ],
+ "name": "08_mannequins_side_60"
+}

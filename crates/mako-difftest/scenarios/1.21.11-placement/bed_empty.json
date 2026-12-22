@@ -8,5 +8,6 @@
     {"from": [-3,4,0], "to": [-3,4,0], "state": "minecraft:red_bed[facing=east,part=head,occupied=false]"},
     {"from": [-4,4,0], "to": [-4,4,0], "state": "minecraft:red_bed[facing=east,part=foot,occupied=false]"}
   ],
-  "steps": [{"ticks": 3, "keys": ""}, {"ticks": 1, "keys": "V"}, {"ticks": 10, "keys": ""}]
+  "steps": [{"ticks": 3, "keys": ""}, {"ticks": 1, "keys": "V"}, {"ticks": 10, "keys": ""}],
+ "server_swings": [5]
 }

@@ -1,0 +1,453 @@
+{
+ "version": "1.21.11",
+ "sha1": "13b8b2582fe10bbde29eab27f073a6ae2b56e01c",
+ "scenarios": [
+  {
+   "name": "warmup",
+   "stage": "play",
+   "frames": [
+    {
+     "ms": 4,
+     "state": "config",
+     "id": 2,
+     "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+    },
+    {
+     "ms": 4,
+     "state": "config",
+     "id": 0,
+     "hex": "05656e5f75731000017f01000100"
+    },
+    {
+     "ms": 73,
+     "state": "config",
+     "id": 7,
+     "hex": "01096d696e65637261667404636f726507312e32312e3131"
+    },
+    {
+     "ms": 1915,
+     "state": "config",
+     "id": 3,
+     "hex": ""
+    },
+    {
+     "ms": 18,
+     "state": "play",
+     "id": 10,
+     "hex": "3fe00000"
+    },
+    {
+     "ms": 227,
+     "state": "play",
+     "id": 0,
+     "hex": "01"
+    },
+    {
+     "ms": 245,
+     "state": "play",
+     "id": 13,
+     "hex": "05656e5f75731000017f01000100"
+    },
+    {
+     "ms": 595,
+     "state": "play",
+     "id": 43,
+     "hex": ""
+    },
+    {
+     "ms": 10014,
+     "state": "play",
+     "id": 27,
+     "hex": "000000000000271d"
+    }
+   ],
+   "statuses": [],
+   "play_start": 0,
+   "sent": [],
+   "final": true
+  },
+  {
+   "name": "settled_then_second",
+   "stage": "play",
+   "frames": [
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 2,
+     "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+    },
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 0,
+     "hex": "05656e5f75731000017f01000100"
+    },
+    {
+     "ms": 47,
+     "state": "config",
+     "id": 7,
+     "hex": "01096d696e65637261667404636f726507312e32312e3131"
+    },
+    {
+     "ms": 1372,
+     "state": "config",
+     "id": 6,
+     "hex": "6d616b6f5061636b000000000000000103"
+    },
+    {
+     "ms": 1453,
+     "state": "config",
+     "id": 6,
+     "hex": "6d616b6f5061636b000000000000000104"
+    },
+    {
+     "ms": 2777,
+     "state": "config",
+     "id": 6,
+     "hex": "6d616b6f5061636b000000000000000100"
+    },
+    {
+     "ms": 20115,
+     "state": "config",
+     "id": 3,
+     "hex": ""
+    },
+    {
+     "ms": 1,
+     "state": "play",
+     "id": 10,
+     "hex": "40a80000"
+    },
+    {
+     "ms": 43,
+     "state": "play",
+     "id": 0,
+     "hex": "01"
+    },
+    {
+     "ms": 80,
+     "state": "play",
+     "id": 43,
+     "hex": ""
+    },
+    {
+     "ms": 8051,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000203"
+    },
+    {
+     "ms": 8085,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000204"
+    },
+    {
+     "ms": 9180,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000100"
+    },
+    {
+     "ms": 9180,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000200"
+    },
+    {
+     "ms": 10036,
+     "state": "play",
+     "id": 27,
+     "hex": "0000000000002733"
+    },
+    {
+     "ms": 20036,
+     "state": "play",
+     "id": 27,
+     "hex": "0000000000004e44"
+    },
+    {
+     "ms": 30056,
+     "state": "play",
+     "id": 27,
+     "hex": "0000000000007568"
+    },
+    {
+     "ms": 31098,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000200"
+    },
+    {
+     "ms": 40084,
+     "state": "play",
+     "id": 27,
+     "hex": "0000000000009c94"
+    }
+   ],
+   "statuses": [
+    {
+     "ms": 1372,
+     "state": "config",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 3
+    },
+    {
+     "ms": 1453,
+     "state": "config",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 4
+    },
+    {
+     "ms": 2777,
+     "state": "config",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 0
+    },
+    {
+     "ms": 8051,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 3
+    },
+    {
+     "ms": 8085,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 4
+    },
+    {
+     "ms": 9180,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 0
+    },
+    {
+     "ms": 9180,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 0
+    },
+    {
+     "ms": 31098,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 0
+    }
+   ],
+   "config_events": 1,
+   "play_start": 0,
+   "sent": [
+    {
+     "ms": 8036,
+     "kind": "pack"
+    },
+    {
+     "ms": 30033,
+     "kind": "pop"
+    },
+    {
+     "ms": 40007,
+     "kind": "pop"
+    }
+   ],
+   "final": true
+  },
+  {
+   "name": "quick_finish",
+   "stage": "play",
+   "frames": [
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 2,
+     "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+    },
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 0,
+     "hex": "05656e5f75731000017f01000100"
+    },
+    {
+     "ms": 75,
+     "state": "config",
+     "id": 7,
+     "hex": "01096d696e65637261667404636f726507312e32312e3131"
+    },
+    {
+     "ms": 1118,
+     "state": "config",
+     "id": 3,
+     "hex": ""
+    },
+    {
+     "ms": 41,
+     "state": "play",
+     "id": 10,
+     "hex": "40a80000"
+    },
+    {
+     "ms": 75,
+     "state": "play",
+     "id": 0,
+     "hex": "01"
+    },
+    {
+     "ms": 10004,
+     "state": "play",
+     "id": 27,
+     "hex": "0000000000002714"
+    },
+    {
+     "ms": 20011,
+     "state": "play",
+     "id": 27,
+     "hex": "0000000000004e2b"
+    },
+    {
+     "ms": 30006,
+     "state": "play",
+     "id": 43,
+     "hex": ""
+    },
+    {
+     "ms": 30041,
+     "state": "play",
+     "id": 27,
+     "hex": "0000000000007558"
+    },
+    {
+     "ms": 40053,
+     "state": "play",
+     "id": 27,
+     "hex": "0000000000009c74"
+    }
+   ],
+   "statuses": [],
+   "config_events": 1,
+   "play_start": 0,
+   "sent": [],
+   "final": true
+  },
+  {
+   "name": "quick_finish_then_second",
+   "stage": "play",
+   "frames": [
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 2,
+     "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+    },
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 0,
+     "hex": "05656e5f75731000017f01000100"
+    },
+    {
+     "ms": 33,
+     "state": "config",
+     "id": 7,
+     "hex": "01096d696e65637261667404636f726507312e32312e3131"
+    },
+    {
+     "ms": 1071,
+     "state": "config",
+     "id": 3,
+     "hex": ""
+    },
+    {
+     "ms": 38,
+     "state": "play",
+     "id": 10,
+     "hex": "40a80000"
+    },
+    {
+     "ms": 72,
+     "state": "play",
+     "id": 0,
+     "hex": "01"
+    },
+    {
+     "ms": 4227,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000203"
+    },
+    {
+     "ms": 4263,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000204"
+    },
+    {
+     "ms": 5348,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000200"
+    },
+    {
+     "ms": 5380,
+     "state": "play",
+     "id": 43,
+     "hex": ""
+    },
+    {
+     "ms": 10032,
+     "state": "play",
+     "id": 27,
+     "hex": "000000000000272f"
+    },
+    {
+     "ms": 20080,
+     "state": "play",
+     "id": 27,
+     "hex": "0000000000004e6f"
+    },
+    {
+     "ms": 30125,
+     "state": "play",
+     "id": 27,
+     "hex": "00000000000075ac"
+    },
+    {
+     "ms": 40137,
+     "state": "play",
+     "id": 27,
+     "hex": "0000000000009cc8"
+    }
+   ],
+   "statuses": [
+    {
+     "ms": 4227,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 3
+    },
+    {
+     "ms": 4263,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 4
+    },
+    {
+     "ms": 5348,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 0
+    }
+   ],
+   "config_events": 1,
+   "play_start": 0,
+   "sent": [
+    {
+     "ms": 3006,
+     "kind": "pack"
+    }
+   ],
+   "final": true
+  }
+ ]
+}

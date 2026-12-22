@@ -1,0 +1,83 @@
+{
+ "name": "undead_arms",
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    30
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    9,
+    -6
+   ],
+   "to": [
+    12,
+    9,
+    30
+   ],
+   "state": "minecraft:sea_lantern"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "difficulty normal"
+   ]
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Sw",
+    "count": 1,
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "effect give @p minecraft:resistance 1000 4 true"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "summon minecraft:zombie -6 4 9 {PersistenceRequired:1b}",
+    "summon minecraft:drowned -4 4 10 {PersistenceRequired:1b}",
+    "summon minecraft:zombie_villager -2 4 11 {PersistenceRequired:1b}",
+    "summon minecraft:zombified_piglin 0 4 10 {PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:golden_sword\",count:1}}}",
+    "summon minecraft:skeleton 2 4 11 {PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}",
+    "summon minecraft:bogged 4 4 10 {PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}",
+    "summon minecraft:piglin 6 4 9 {PersistenceRequired:1b,IsImmuneToZombification:1b,equipment:{mainhand:{id:\"minecraft:golden_sword\",count:1}}}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": ""
+  }
+ ]
+}

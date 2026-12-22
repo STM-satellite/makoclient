@@ -1,3 +1,4 @@
+use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
@@ -18,6 +19,8 @@ const MAX_OUTBOX: usize = 50;
 const MAX_BODY: usize = 64 * 1024;
 const MAX_BACKTRACE: usize = 48 * 1024;
 const MARKER: &str = "running";
+/// Locked by a running game for as long as it lives, so a second one does not report it as ended.
+const MARKER_LOCK: &str = "running.lock";
 /// Written by the launcher when the game process ends: `exit=<code>`, `exit=signal <n>` or `exit=stopped`.
 const LAST_EXIT: &str = "last-exit";
 const NOTE_EVERY: Duration = Duration::from_secs(30);
@@ -144,6 +147,8 @@ static HEARTBEAT_STATE: AtomicU8 = AtomicU8::new(2);
 static HEARTBEAT_LAST_SECS: AtomicU64 = AtomicU64::new(0);
 static START_INSTANT: OnceLock<Instant> = OnceLock::new();
 static MARKER_WRITER: OnceLock<Sender<MarkerWrite>> = OnceLock::new();
+static HELD_LOCK: OnceLock<File> = OnceLock::new();
+static OTHER_RUNNING: AtomicBool = AtomicBool::new(false);
 
 enum MarkerWrite {
     Write(PathBuf, String),
@@ -317,7 +322,18 @@ pub fn start(consent: Consent) {
     let Some(dir) = dir() else {
         return;
     };
-    prepare(&dir, consent);
+    match claim(&dir) {
+        Some(lock) => {
+            if let Some(lock) = lock {
+                let _ = HELD_LOCK.set(lock);
+            }
+            prepare(&dir, consent);
+        }
+        None => {
+            OTHER_RUNNING.store(true, Ordering::Relaxed);
+            apply_consent(&dir, consent);
+        }
+    }
     if consent.analytics || consent.crash_reports || consent.daily_count {
         let outbox = dir.join(OUTBOX);
         let _ = std::thread::Builder::new()
@@ -382,7 +398,23 @@ fn random_hex() -> Option<String> {
     Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn prepare(dir: &Path, consent: Consent) {
+/// `None` when another running game holds the marker. `Some(None)` when the folder cannot be locked, which
+/// is treated as running alone.
+fn claim(dir: &Path) -> Option<Option<File>> {
+    let file = std::fs::create_dir_all(dir)
+        .and_then(|()| File::create(dir.join(MARKER_LOCK)))
+        .ok();
+    let Some(file) = file else {
+        return Some(None);
+    };
+    match file.try_lock() {
+        Ok(()) => Some(Some(file)),
+        Err(TryLockError::WouldBlock) => None,
+        Err(TryLockError::Error(_)) => Some(None),
+    }
+}
+
+fn apply_consent(dir: &Path, consent: Consent) {
     let outbox = dir.join(OUTBOX);
     if !consent.analytics {
         let _ = std::fs::remove_file(dir.join(INSTALL_ID));
@@ -397,6 +429,11 @@ fn prepare(dir: &Path, consent: Consent) {
         let _ = std::fs::remove_file(dir.join(DAILY));
         remove_kind(&outbox, "daily");
     }
+}
+
+fn prepare(dir: &Path, consent: Consent) {
+    apply_consent(dir, consent);
+    let outbox = dir.join(OUTBOX);
     let marker = dir.join(MARKER);
     let last_exit = std::fs::read_to_string(dir.join(LAST_EXIT)).ok();
     let _ = std::fs::remove_file(dir.join(LAST_EXIT));
@@ -515,6 +552,9 @@ pub fn deliberate_exit() {
 
 fn remove_marker(dir: &Path) {
     end_run();
+    if OTHER_RUNNING.load(Ordering::Relaxed) {
+        return;
+    }
     let marker = dir.join(MARKER);
     if let Some(writer) = MARKER_WRITER.get() {
         let _ = writer.send(MarkerWrite::Remove(marker.clone()));
@@ -1423,6 +1463,16 @@ mod tests {
         assert!(!dir.path().join(LAST_EXIT).exists());
         let fresh = Note::parse(&std::fs::read_to_string(dir.path().join(MARKER)).unwrap());
         assert!(fresh.is_some_and(|note| !note.in_game));
+    }
+
+    #[test]
+    fn a_second_game_cannot_take_the_marker_of_a_running_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = claim(dir.path());
+        assert!(first.as_ref().is_some_and(Option::is_some));
+        assert!(claim(dir.path()).is_none());
+        drop(first);
+        assert!(claim(dir.path()).is_some_and(|lock| lock.is_some()));
     }
 
     #[test]

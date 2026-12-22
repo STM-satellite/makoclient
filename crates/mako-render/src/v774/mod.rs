@@ -1,8 +1,10 @@
 pub mod biome_tint;
 pub mod block_entities;
+pub mod block_things;
 pub mod dev_pose;
 pub mod entities;
 pub mod flames;
+pub mod glide;
 pub mod hand;
 pub mod hanging;
 pub mod mesher;
@@ -11,11 +13,12 @@ pub mod models;
 pub mod passive_models;
 mod passive_more;
 pub mod projectiles;
+mod swim_stroke;
 pub mod vehicles;
 
 pub use entities::{
-    CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, GLINT_TEX_SIZE, SHEET_HEIGHT,
-    SHEET_SIZE, SHEET_SLOTS, glint_scroll, sheet_uv,
+    CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, GLINT_TEX_SIZE, GlintClock,
+    SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, sheet_uv,
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
 pub use mesher::{DEFAULT_BIOME_BLEND, MesherV774, mesh_column, tint_rgb};
@@ -27,6 +30,7 @@ pub use mob_models::{
 pub use models::{MAX_V774_TILES, ModelSetV774, TintKind, V774Model, V774Quad};
 pub use passive_models::{Layer, Layers, Look, PASSIVE_MODELS, PModel, passive_model};
 pub use projectiles::{
-    PROJECTILE_TEX_SIZE, arrow_quads, flight_rotation, shake_tilt, trident_quads,
+    PROJECTILE_TEX_SIZE, arrow_quads, flight_rotation, held_trident_quads, shake_tilt,
+    trident_quads,
 };
 pub use vehicles::{VEHICLE_MODELS, VehiclePose, is_vehicle, pose_vehicle, vehicle_model};

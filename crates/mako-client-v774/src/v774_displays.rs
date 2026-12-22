@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use glam::{DVec3, Mat4, Quat, Vec3};
 use mako_protocol::v774::nbt::Nbt;
-use mako_render::{Camera, EntityMesh, rgb};
+use mako_render::{Camera, EntityMesh, Frustum, rgb};
 use mako_world_v774::World;
 use mako_world_v774::display::{self, Align, Billboard, Kind, Transformation};
 use rustc_hash::FxHashMap;
@@ -30,9 +30,12 @@ const LINE_HEIGHT: f32 = 10.0;
 /// shift of our frames onto the real ones was 1 to 2 screen pixels, a unit being 1.7 at 5 blocks).
 const TEXT_SHIFT: f32 = 1.0;
 const TICK: f32 = 0.05;
+const FAR: f32 = 4096.0;
 /// Blocks at view range 1.
 const BASE_RANGE: f64 = 64.0;
 const MAX_STATES: usize = 1024;
+/// The longest teleport duration (Minecraft Wiki, "Display").
+const MAX_GLIDE_TICKS: i32 = 59;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Line {
@@ -46,6 +49,38 @@ struct Layout {
     line_width: i32,
     lines: Vec<Line>,
     width: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placement {
+    pub position: DVec3,
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+#[derive(Debug)]
+struct Glide {
+    from: Placement,
+    to: Placement,
+    start: f32,
+    duration: f32,
+    seen: u64,
+}
+
+impl Glide {
+    fn at(&self, clock: f32) -> Placement {
+        let p = if self.duration <= 0.0 {
+            1.0
+        } else {
+            ((clock - self.start) / self.duration).clamp(0.0, 1.0)
+        };
+        let turn = |a: f32, b: f32| a + ((b - a + 180.0).rem_euclid(360.0) - 180.0) * p;
+        Placement {
+            position: self.from.position.lerp(self.to.position, f64::from(p)),
+            yaw: turn(self.from.yaw, self.to.yaw),
+            pitch: turn(self.from.pitch, self.to.pitch),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -62,6 +97,7 @@ struct Move {
 #[derive(Debug, Default)]
 pub struct Interpolator {
     moves: FxHashMap<i32, Move>,
+    glides: FxHashMap<i32, Glide>,
     frame: u64,
     clock: f32,
 }
@@ -75,10 +111,37 @@ impl Interpolator {
             let frame = self.frame;
             self.moves.retain(|_, m| m.seen + 1 >= frame);
         }
+        if self.glides.len() > MAX_STATES {
+            let frame = self.frame;
+            self.glides.retain(|_, g| g.seen + 1 >= frame);
+        }
     }
 
     pub fn clear(&mut self) {
         self.moves.clear();
+        self.glides.clear();
+    }
+
+    /// Where display `id` is drawn this frame: a new position or rotation from the server is
+    /// approached over `ticks` (the synched teleport duration).
+    pub fn place(&mut self, id: i32, target: Placement, ticks: i32) -> Placement {
+        let clock = self.clock;
+        let frame = self.frame;
+        let glide = self.glides.entry(id).or_insert(Glide {
+            from: target,
+            to: target,
+            start: clock,
+            duration: 0.0,
+            seen: frame,
+        });
+        glide.seen = frame;
+        if glide.to != target {
+            glide.from = glide.at(clock);
+            glide.to = target;
+            glide.start = clock;
+            glide.duration = ticks.clamp(0, MAX_GLIDE_TICKS) as f32 * TICK;
+        }
+        glide.at(clock)
     }
 
     /// The transformation display `id` is drawn with this frame.
@@ -111,9 +174,21 @@ impl Interpolator {
     }
 }
 
+/// Whether a display at `position` (relative to the render origin) is drawn: its culling box of
+/// `width` and `height` must be in view, and a box without a size is never culled.
+pub fn in_view(base: &display::DisplayBase, position: Vec3, frustum: &Frustum) -> bool {
+    let (width, height) = (base.width, base.height);
+    if !(width > 0.0 && height > 0.0) {
+        return true;
+    }
+    let half = Vec3::new(width / 2.0, 0.0, width / 2.0);
+    frustum.intersects_aabb(position - half, position + half + Vec3::Y * height)
+}
+
 pub struct DisplayScene<'a> {
     pub world: &'a World,
     pub camera: &'a Camera,
+    pub aspect: f32,
     pub lang: &'a Lang,
     pub dt: f32,
     /// Light colour for a sky and a block light level.
@@ -293,6 +368,8 @@ impl Displays {
         let origin = camera.render_origin().as_dvec3();
         let forward = camera.forward();
         mesh.set_origin(camera.render_origin());
+        let view_proj = camera.relative_view_proj_reaching(scene.aspect, Mat4::IDENTITY, FAR);
+        let frustum = Frustum::from_view_proj(&view_proj);
         for entity in world.entities.iter() {
             let Some(name) = world.entity_name(entity.id) else {
                 continue;
@@ -301,7 +378,16 @@ impl Displays {
                 continue;
             };
             let base = display::base(entity);
-            let position = DVec3::from_array(entity.position);
+            let at = self.motion.place(
+                entity.id,
+                Placement {
+                    position: DVec3::from_array(entity.position),
+                    yaw: entity.yaw,
+                    pitch: entity.pitch,
+                },
+                base.position_duration,
+            );
+            let position = at.position;
             let range = BASE_RANGE * f64::from(base.view_range.clamp(0.0, 64.0));
             if position.distance_squared(eye) >= range * range {
                 continue;
@@ -336,10 +422,13 @@ impl Displays {
             };
             *seen = self.frame;
             let relative = (position - origin).as_vec3();
+            if !in_view(&base, relative, &frustum) {
+                continue;
+            }
             // The box ends at the last line's glyph row, so n lines are n * 10 - 1 tall.
             let height = layout.lines.len() as f32 * LINE_HEIGHT - 1.0;
             let m = Mat4::from_translation(relative)
-                * billboard_rotation(base.billboard, entity.yaw, entity.pitch, forward)
+                * billboard_rotation(base.billboard, at.yaw, at.pitch, forward)
                 * transform_matrix(&current)
                 * Mat4::from_scale(Vec3::splat(TEXT_SCALE))
                 * Mat4::from_translation(Vec3::new(TEXT_SHIFT, height, 0.0));
@@ -466,6 +555,26 @@ mod tests {
     }
 
     #[test]
+    fn a_teleported_display_glides_over_its_duration() {
+        let mut displays = Interpolator::default();
+        let at = |x: f64, yaw: f32| Placement {
+            position: DVec3::new(x, 0.0, 0.0),
+            yaw,
+            pitch: 0.0,
+        };
+        assert_eq!(displays.place(1, at(0.0, 170.0), 10), at(0.0, 170.0));
+        displays.advance(0.05);
+        assert_eq!(displays.place(1, at(4.0, -170.0), 10), at(0.0, 170.0));
+        displays.advance(0.25);
+        let half = displays.place(1, at(4.0, -170.0), 10);
+        assert!((half.position.x - 2.0).abs() < 1e-4, "{half:?}");
+        assert!((half.yaw - 180.0).abs() < 1e-3, "{half:?}");
+        displays.advance(1.0);
+        assert_eq!(displays.place(1, at(4.0, -170.0), 10).position.x, 4.0);
+        assert_eq!(displays.place(1, at(8.0, -170.0), 0).position.x, 8.0);
+    }
+
+    #[test]
     fn billboards_turn_the_front_toward_the_viewer() {
         let toward_camera = |m: Mat4| m.transform_vector3(Vec3::Z);
         // Looking along +Z, so the front must point along -Z.
@@ -522,6 +631,7 @@ mod tests {
             DisplayScene {
                 world,
                 camera,
+                aspect: 16.0 / 9.0,
                 lang,
                 dt: 0.0,
                 light,

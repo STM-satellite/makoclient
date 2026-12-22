@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use mako_protocol::v774::chunk::SECTION_BLOCKS;
 use mako_world_v774::{BlockRegistry, BlockState, ItemRegistry, Section};
 
+use crate::overworld::GENERATOR_VERSION;
 use crate::save::{GameMode, PlayerState, SaveError, clean_name, folder_name, valid_folder};
 use crate::save::{now_ms, write_atomic};
 
@@ -67,6 +68,16 @@ pub struct WorldMetaV774 {
     /// 0 peaceful to 3 hard; worlds saved before it was kept are Normal.
     #[serde(default = "normal_difficulty")]
     pub difficulty: u8,
+    /// The terrain generator of a generated world; worlds saved before there was a second
+    /// one keep the first.
+    #[serde(default = "first_generator")]
+    pub generator: u32,
+    #[serde(default)]
+    pub weather: crate::v774::weather::SavedWeather,
+}
+
+fn first_generator() -> u32 {
+    1
 }
 
 fn normal_difficulty() -> u8 {
@@ -91,6 +102,8 @@ impl WorldMetaV774 {
             world_type,
             time_of_day: 6000,
             difficulty: normal_difficulty(),
+            generator: GENERATOR_VERSION,
+            weather: Default::default(),
         })
     }
 
@@ -110,6 +123,15 @@ pub struct SavedVitalsV774 {
     pub exhaustion: f32,
     pub food_timer: i64,
     pub fall_distance: f32,
+    #[serde(default = "full_air")]
+    pub air: i32,
+    /// Ticks left burning (negative: not burning).
+    #[serde(default)]
+    pub fire: i32,
+}
+
+fn full_air() -> i32 {
+    crate::v774::vitals::MAX_AIR
 }
 
 impl SavedVitalsV774 {
@@ -124,6 +146,8 @@ impl SavedVitalsV774 {
             && (0..=80).contains(&self.food_timer)
             && self.fall_distance.is_finite()
             && (0.0..=1.0e6).contains(&self.fall_distance)
+            && (-20..=crate::v774::vitals::MAX_AIR).contains(&self.air)
+            && (-20..=6000).contains(&self.fire)
     }
 }
 
@@ -175,6 +199,11 @@ pub struct PlayerDataV774 {
     /// Total experience points.
     #[serde(default)]
     pub experience: i32,
+    #[serde(default)]
+    pub score: i32,
+    /// The head of the bed the player last used.
+    #[serde(default)]
+    pub bed: Option<[i32; 3]>,
     /// The unlocked recipes (`minecraft:stick`); `None` in worlds saved before unlocks.
     #[serde(default)]
     pub recipes: Option<Vec<String>>,
@@ -196,6 +225,8 @@ impl PlayerDataV774 {
             selected: 0,
             inventory: Vec::new(),
             experience: 0,
+            score: 0,
+            bed: None,
             recipes: None,
         }
     }
@@ -255,6 +286,14 @@ pub struct SavedMobV774 {
     pub age: u32,
     #[serde(default)]
     pub persistent: bool,
+    #[serde(default)]
+    pub colour: u8,
+    #[serde(default)]
+    pub sheared: bool,
+    #[serde(default)]
+    pub growth: i32,
+    #[serde(default)]
+    pub breed_wait: u32,
 }
 
 impl SavedMobV774 {
@@ -1535,6 +1574,8 @@ mod tests {
             exhaustion: 2.0,
             food_timer: 30,
             fall_distance: 4.5,
+            air: 120,
+            fire: 40,
         });
         data.position = Some(PlayerState {
             x: 12.5,
@@ -1644,6 +1685,8 @@ mod tests {
             exhaustion: 0.0,
             food_timer: 0,
             fall_distance: 0.0,
+            air: 300,
+            fire: 0,
         });
         write_player(&dir, 9, &bad_vitals).expect("write");
         assert!(matches!(
@@ -1695,6 +1738,10 @@ mod tests {
             health: 7.5,
             age: 100,
             persistent: true,
+            colour: 0,
+            sheared: false,
+            growth: 0,
+            breed_wait: 0,
         };
         let data = SavedMobsV774 {
             mobs: vec![good.clone()],

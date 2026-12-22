@@ -51,6 +51,9 @@ pub struct SkyState {
     pub eye_y: f32,
     /// Height of the camera, which the dark void plane is measured from.
     pub camera_y: f32,
+    /// Whether the dark plane under the horizon is drawn. 1.21.11 leaves the fog colour there
+    /// while the camera is above the horizon height.
+    pub void_plane: bool,
     pub flat: bool,
     pub fog_start: f32,
     /// The 1.21 water fog: the biome's water fog colour and a denser fog than 1.8.9's.
@@ -77,6 +80,7 @@ impl Default for SkyState {
             fog_brightness: 1.0,
             eye_y: 64.0,
             camera_y: 65.62,
+            void_plane: true,
             flat: false,
             fog_start: FOG_START_FRACTION,
             modern_water_fog: false,
@@ -104,7 +108,7 @@ const WATER_BREATHING_FOG_SCALE: f32 = 0.3;
 const WATER_BREATHING_FOG_LIFT: f32 = 0.6;
 const VOID_FOG_FACTOR: f32 = 0.031_25;
 const FLAT_VOID_FOG_FACTOR: f32 = 1.0;
-const VANILLA_HORIZON: f32 = 63.0;
+pub const VANILLA_HORIZON: f32 = 63.0;
 const SUNRISE_FOG_MIN_CHUNKS: u32 = 4;
 const SKYLIGHT_SUBTRACT_MAX: f32 = 11.0;
 const EYE_FOG_CHASE: f32 = 0.1;
@@ -451,6 +455,7 @@ pub struct Environment {
     /// How far the dark void plane lies below the eye: the eye height above the horizon (63, 0 in a
     /// superflat world), or 0 at and below it (the plane then stays 16 blocks down).
     pub void_drop: f32,
+    pub void_plane: bool,
 }
 
 impl Environment {
@@ -560,6 +565,7 @@ impl Environment {
             bodies_hidden: hidden,
             fog_start: state.fog_start.clamp(FOG_START_FRACTION, 0.99),
             void_drop: (state.camera_y - if state.flat { 0.0 } else { VANILLA_HORIZON }).max(0.0),
+            void_plane: state.void_plane,
         }
     }
 

@@ -2,8 +2,8 @@
 //!
 //! The piece and material come from the item name, and the textures from
 //! `textures/entity/equipment/humanoid*/` in the player's jar. Not read yet: a
-//! custom `equippable` component that points an item at other textures, and
-//! armour trims.
+//! custom `equippable` component that points an item at other textures. Trims
+//! are baked by `trims`.
 
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::v774::ArmourPiece;
@@ -82,6 +82,8 @@ pub struct Worn {
     pub tint: [f32; 3],
     /// The undyed leather overlay drawn over the tinted base.
     pub overlay: Option<u16>,
+    /// The material's equipment asset name, which decides a trim's darker palette.
+    pub asset: &'static str,
 }
 
 /// The material of an armour item worn in `piece`, by item name.
@@ -124,6 +126,7 @@ pub fn worn(item: &str, stack: &Slot, piece: ArmourPiece) -> Option<Worn> {
             cell,
             tint: [1.0; 3],
             overlay: None,
+            asset: MATERIALS[index],
         });
     }
     let rgb = dye(stack);
@@ -133,6 +136,7 @@ pub fn worn(item: &str, stack: &Slot, piece: ArmourPiece) -> Option<Worn> {
         cell,
         tint: [channel(16), channel(8), channel(0)],
         overlay: Some(overlay),
+        asset: MATERIALS[index],
     })
 }
 

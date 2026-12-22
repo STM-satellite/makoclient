@@ -14,7 +14,7 @@ use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::{ItemRegistry, RegistryLookups};
 use serde_json::Value;
 
-use crate::v774_chat::{FlatSpan, flatten_in};
+use crate::v774_chat::{FlatSpan, MARK_ITALIC, flatten_in, flatten_marked};
 
 type Lang = HashMap<String, String>;
 
@@ -203,7 +203,8 @@ pub fn display_name(
     let color = rarity(slot, lookups, items).color();
     for component in &slot.added {
         if let DataComponent::CustomName(name) = component {
-            let spans = flatten_in(name, lang, color);
+            // A name given by a player or server slants, unlike an item_name.
+            let spans = flatten_marked(name, lang, color, MARK_ITALIC);
             if !spans.is_empty() {
                 return spans;
             }
@@ -285,6 +286,21 @@ mod tests {
 
     fn text(spans: &[FlatSpan]) -> String {
         spans.iter().map(|span| span.text.as_str()).collect()
+    }
+
+    #[test]
+    fn a_custom_name_is_italic_and_keeps_the_rarity_colour() {
+        let items = registry();
+        let name = |italic: Option<i8>| {
+            let mut fields = vec![("text".to_string(), Nbt::String("Fork".into()))];
+            fields.extend(italic.map(|on| ("italic".to_string(), Nbt::Byte(on))));
+            let mut slot = stack(&items, "minecraft:golden_apple");
+            slot.added = vec![DataComponent::CustomName(Nbt::Compound(fields))];
+            display_name(&slot, &RegistryLookups::empty(), &items, &lang())
+        };
+        assert_eq!(name(None)[0].marks, MARK_ITALIC);
+        assert_eq!(name(None)[0].color, 0x55ffff);
+        assert_eq!(name(Some(0))[0].marks, 0);
     }
 
     #[test]

@@ -1,0 +1,59 @@
+{
+ "music": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "name": "01_fade",
+ "steps": [
+  {
+   "ticks": 900,
+   "keys": ""
+  }
+ ],
+ "options": {
+  "musicFrequency": 2.0
+ },
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "stopsound @a music"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "fillbiome -12 0 -12 12 12 12 minecraft:pale_garden"
+   ]
+  },
+  {
+   "tick": 500,
+   "commands": [
+    "fillbiome -12 0 -12 12 12 12 minecraft:plains"
+   ]
+  }
+ ],
+ "master_volume": 1.0,
+ "cleanup": [
+  "fillbiome -12 0 -12 12 12 12 minecraft:plains"
+ ]
+}

@@ -409,6 +409,9 @@ pub struct GameOptions {
     pub gui_scale: u8,
     pub fullscreen: bool,
     pub fullscreen_mode: FullscreenMode,
+    /// 1.21.11 "Fullscreen Resolution": a video mode as `WxH@Hz:bits`, `None` for
+    /// "Current".
+    pub fullscreen_resolution: Option<String>,
     pub gamma: f32,
     pub sensitivity: f32,
     pub invert_mouse: bool,
@@ -439,6 +442,8 @@ pub struct GameOptions {
     pub chat_height_unfocused: f32,
     pub reduced_debug_info: bool,
     pub advanced_item_tooltips: bool,
+    /// F3+P: the game pauses when its window loses focus.
+    pub pause_on_lost_focus: bool,
     pub skin_parts: u8,
     pub keys: KeyBinds,
     pub last_server: String,
@@ -465,6 +470,7 @@ impl Default for GameOptions {
             gui_scale: 0,
             fullscreen: false,
             fullscreen_mode: FullscreenMode::Borderless,
+            fullscreen_resolution: None,
             gamma: 0.0,
             sensitivity: 0.5,
             invert_mouse: false,
@@ -495,6 +501,7 @@ impl Default for GameOptions {
             chat_height_unfocused: 0.44366196,
             reduced_debug_info: false,
             advanced_item_tooltips: false,
+            pause_on_lost_focus: true,
             skin_parts: 0x7f,
             keys: KeyBinds::default(),
             last_server: String::new(),
@@ -603,6 +610,7 @@ impl GameOptions {
         self.inactivity_fps = defaults.inactivity_fps;
         self.fullscreen = defaults.fullscreen;
         self.fullscreen_mode = defaults.fullscreen_mode;
+        self.fullscreen_resolution = defaults.fullscreen_resolution.clone();
         self.fancy_graphics = defaults.fancy_graphics;
         self.smooth_lighting = defaults.smooth_lighting;
         self.clouds = defaults.clouds;
@@ -1117,6 +1125,10 @@ impl GameOptions {
                     self.fullscreen = v;
                 }
             }
+            "fullscreenResolution" => {
+                let value = value.trim();
+                self.fullscreen_resolution = (!value.is_empty()).then(|| value.to_string());
+            }
             "resourcePacks" => {
                 if let Ok(names) = serde_json::from_str::<Vec<String>>(value) {
                     self.resource_packs = names;
@@ -1274,6 +1286,11 @@ impl GameOptions {
                     self.reduced_debug_info = v;
                 }
             }
+            "pauseOnLostFocus" => {
+                if let Some(v) = parse_bool(value) {
+                    self.pause_on_lost_focus = v;
+                }
+            }
             "advancedItemTooltips" => {
                 if let Some(v) = parse_bool(value) {
                     self.advanced_item_tooltips = v;
@@ -1333,6 +1350,9 @@ impl GameOptions {
         line("guiScale", self.gui_scale.to_string());
         line("fullscreen", self.fullscreen.to_string());
         line("fullscreenMode", self.fullscreen_mode.as_str().to_string());
+        if let Some(mode) = &self.fullscreen_resolution {
+            line("fullscreenResolution", mode.clone());
+        }
         line("gamma", format!("{}", self.gamma));
         line("mouseSensitivity", format!("{}", self.sensitivity));
         line("invertYMouse", self.invert_mouse.to_string());
@@ -1368,6 +1388,7 @@ impl GameOptions {
             format!("{}", self.chat_height_unfocused),
         );
         line("reducedDebugInfo", self.reduced_debug_info.to_string());
+        line("pauseOnLostFocus", self.pause_on_lost_focus.to_string());
         line(
             "advancedItemTooltips",
             self.advanced_item_tooltips.to_string(),
@@ -1492,6 +1513,7 @@ mod tests {
             inactivity_fps: InactivityFps::Minimized,
             gui_scale: 2,
             fullscreen: true,
+            fullscreen_resolution: Some("1920x1080@60:24".to_string()),
             fancy_graphics: false,
             clouds: Clouds::Off,
             gamma: 0.25,

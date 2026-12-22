@@ -2,7 +2,7 @@ use std::fmt::Write as _;
 use std::io;
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::menu::config_dir;
 use crate::telemetry::{anonymize, cap};
@@ -57,7 +57,14 @@ fn device_lost(message: &str) {
     if let Some(dir) = config_dir().map(|dir| dir.join(DIR)) {
         capture(&dir, message, "graphics device");
     }
+    crate::gpu_recovery::device_lost();
     std::process::exit(DEVICE_LOST_EXIT);
+}
+
+static SOFTWARE_RENDERER: AtomicBool = AtomicBool::new(false);
+
+pub fn note_software_renderer() {
+    SOFTWARE_RENDERER.store(true, Ordering::Relaxed);
 }
 
 fn gpu_summary() -> String {
@@ -65,7 +72,15 @@ fn gpu_summary() -> String {
     if gpu.name.is_empty() {
         return "not initialised".to_owned();
     }
-    format!("{} ({}, driver {})", gpu.name, gpu.backend, gpu.driver)
+    describe_gpu(&gpu, SOFTWARE_RENDERER.load(Ordering::Relaxed))
+}
+
+fn describe_gpu(gpu: &crate::telemetry::Gpu, software: bool) -> String {
+    let kind = if software { ", software renderer" } else { "" };
+    format!(
+        "{} ({}, driver {}{kind})",
+        gpu.name, gpu.backend, gpu.driver
+    )
 }
 
 fn capture(dir: &Path, message: &str, location: &str) {
@@ -143,6 +158,20 @@ pub fn write(dir: &Path, name: &str, report: &Report<'_>) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_report_names_a_software_renderer() {
+        let gpu = crate::telemetry::Gpu {
+            name: "llvmpipe".into(),
+            backend: "Vulkan".into(),
+            driver: "Mesa".into(),
+        };
+        assert_eq!(
+            describe_gpu(&gpu, true),
+            "llvmpipe (Vulkan, driver Mesa, software renderer)"
+        );
+        assert_eq!(describe_gpu(&gpu, false), "llvmpipe (Vulkan, driver Mesa)");
+    }
 
     fn sample() -> Report<'static> {
         Report {

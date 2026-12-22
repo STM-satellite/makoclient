@@ -1,0 +1,37 @@
+{
+ "name": "terrain_savanna",
+ "harness_generated": {
+  "seed": 705,
+  "radius": 6
+ },
+ "harness_hold_player": true,
+ "start": {
+  "x": 0.5,
+  "y": 140.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 22.0
+ },
+ "blocks": [
+  {
+   "from": [
+    0,
+    139,
+    0
+   ],
+   "to": [
+    0,
+    139,
+    0
+   ],
+   "state": "minecraft:glass"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": "",
+   "screenshot": "view"
+  }
+ ]
+}

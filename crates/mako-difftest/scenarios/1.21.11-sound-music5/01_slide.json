@@ -1,0 +1,292 @@
+{
+ "music": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "name": "01_slide",
+ "steps": [
+  {
+   "ticks": 96,
+   "keys": "",
+   "screenshot": "t096"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t097"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t098"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t099"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t100"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t101"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t102"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t103"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t104"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t105"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t106"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t107"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t108"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t109"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t110"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t111"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t112"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t113"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t114"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t115"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t116"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t117"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t118"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t119"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t120"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t121"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t122"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t123"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t124"
+  },
+  {
+   "ticks": 76,
+   "keys": "",
+   "screenshot": "t200"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t202"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t204"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t206"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t208"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t210"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t212"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t214"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t216"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t218"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t220"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t222"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t224"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t226"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t228"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t230"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t232"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t234"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t236"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t238"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t240"
+  }
+ ],
+ "options": {
+  "musicFrequency": 2.0,
+  "musicToast": 2.0
+ },
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "stopsound @a music"
+   ]
+  }
+ ],
+ "master_volume": 1.0,
+ "toasts": true
+}

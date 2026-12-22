@@ -1,0 +1,72 @@
+{
+ "name": "v_invisible",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect give @p minecraft:invisibility infinite 0 true"
+   ]
+  },
+  {
+   "tick": 30,
+   "ui": {
+    "open": "inventory"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "armor": [
+  {
+   "slot": 2,
+   "item": "minecraft:iron_chestplate",
+   "count": 1
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:iron_helmet",
+   "count": 1
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_pickaxe",
+   "count": 1
+  }
+ ],
+ "offhand": {
+  "slot": 0,
+  "item": "minecraft:diamond_pickaxe",
+  "count": 1
+ }
+}

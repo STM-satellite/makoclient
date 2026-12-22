@@ -1,0 +1,170 @@
+{
+ "name": "sampler_distance",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -24,
+    3,
+    -8
+   ],
+   "to": [
+    24,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    0,
+    4,
+    6
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    0,
+    4,
+    10
+   ],
+   "to": [
+    0,
+    4,
+    10
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    0,
+    4,
+    14
+   ],
+   "to": [
+    0,
+    4,
+    14
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    0,
+    4,
+    20
+   ],
+   "to": [
+    0,
+    4,
+    20
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    0,
+    4,
+    26
+   ],
+   "to": [
+    0,
+    4,
+    26
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    0
+   ],
+   "to": [
+    -4,
+    4,
+    0
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    0
+   ],
+   "to": [
+    -9,
+    4,
+    0
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    -18,
+    4,
+    0
+   ],
+   "to": [
+    -18,
+    4,
+    0
+   ],
+   "state": "minecraft:soul_torch"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 1600,
+   "keys": ""
+  }
+ ],
+ "events": [],
+ "cleanup": [
+  "fill -24 4 -10 24 12 40 minecraft:air",
+  "kill @e[type=!player]"
+ ]
+}

@@ -1,0 +1,1166 @@
+acacia_button||0
+acacia_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+acacia_fence|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+acacia_fence_gate|open:false,true|128 0
+acacia_hanging_sign|rotation:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9|64 192 192 192 64 192 192 192 192 192 64 192 192 192 64 192
+acacia_leaves||0
+acacia_log||262143
+acacia_planks||262143
+acacia_pressure_plate||0
+acacia_sapling||0
+acacia_shelf|facing:east,north,south,west|66576 33288 16644 133152
+acacia_sign||0
+acacia_slab|type:bottom,double,top|4161 262143 8322
+acacia_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+acacia_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+acacia_wall_hanging_sign||192
+acacia_wall_sign||0
+acacia_wood||262143
+activator_rail||0
+air||0
+allium||0
+amethyst_block||262143
+amethyst_cluster|facing:down,east,north,south,up,west|128 0 0 0 64 0
+ancient_debris||262143
+andesite||262143
+andesite_slab|type:bottom,double,top|4161 262143 8322
+andesite_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+andesite_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+anvil||192
+attached_melon_stem||0
+attached_pumpkin_stem||0
+azalea||8386
+azalea_leaves||0
+azure_bluet||0
+bamboo||0
+bamboo_block||262143
+bamboo_button||0
+bamboo_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+bamboo_fence|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+bamboo_fence_gate|open:false,true|128 0
+bamboo_hanging_sign|rotation:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9|64 192 192 192 64 192 192 192 192 192 64 192 192 192 64 192
+bamboo_mosaic||262143
+bamboo_mosaic_slab|type:bottom,double,top|4161 262143 8322
+bamboo_mosaic_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+bamboo_planks||262143
+bamboo_pressure_plate||0
+bamboo_sapling||0
+bamboo_shelf|facing:east,north,south,west|66576 33288 16644 133152
+bamboo_sign||0
+bamboo_slab|type:bottom,double,top|4161 262143 8322
+bamboo_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+bamboo_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+bamboo_wall_hanging_sign||192
+bamboo_wall_sign||0
+barrel||262143
+barrier||262143
+basalt||262143
+beacon||262143
+bedrock||262143
+bee_nest||262143
+beehive||262143
+beetroots||0
+bell|attachment:ceiling,double_wall,floor,single_wall;facing:east,north,south,west|128 128 128 128 0 0 0 0 960 3264 3264 960 0 0 0 0
+big_dripleaf||0
+big_dripleaf_stem||0
+birch_button||0
+birch_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+birch_fence|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+birch_fence_gate|open:false,true|128 0
+birch_hanging_sign|rotation:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9|64 192 192 192 64 192 192 192 192 192 64 192 192 192 64 192
+birch_leaves||0
+birch_log||262143
+birch_planks||262143
+birch_pressure_plate||0
+birch_sapling||0
+birch_shelf|facing:east,north,south,west|66576 33288 16644 133152
+birch_sign||0
+birch_slab|type:bottom,double,top|4161 262143 8322
+birch_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+birch_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+birch_wall_hanging_sign||192
+birch_wall_sign||0
+birch_wood||262143
+black_banner||0
+black_bed||0
+black_candle||64
+black_candle_cake||64
+black_carpet||4161
+black_concrete||262143
+black_concrete_powder||262143
+black_glazed_terracotta||262143
+black_shulker_box||262143
+black_stained_glass||262143
+black_stained_glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+black_terracotta||262143
+black_wall_banner||0
+black_wool||262143
+blackstone||262143
+blackstone_slab|type:bottom,double,top|4161 262143 8322
+blackstone_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+blackstone_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+blast_furnace||262143
+blue_banner||0
+blue_bed||0
+blue_candle||64
+blue_candle_cake||64
+blue_carpet||4161
+blue_concrete||262143
+blue_concrete_powder||262143
+blue_glazed_terracotta||262143
+blue_ice||262143
+blue_orchid||0
+blue_shulker_box||262143
+blue_stained_glass||262143
+blue_stained_glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+blue_terracotta||262143
+blue_wall_banner||0
+blue_wool||262143
+bone_block||262143
+bookshelf||262143
+brain_coral||0
+brain_coral_block||262143
+brain_coral_fan||0
+brain_coral_wall_fan||0
+brewing_stand||64
+brick_slab|type:bottom,double,top|4161 262143 8322
+brick_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+bricks||262143
+brown_banner||0
+brown_bed||0
+brown_candle||64
+brown_candle_cake||64
+brown_carpet||4161
+brown_concrete||262143
+brown_concrete_powder||262143
+brown_glazed_terracotta||262143
+brown_mushroom||0
+brown_mushroom_block||262143
+brown_shulker_box||262143
+brown_stained_glass||262143
+brown_stained_glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+brown_terracotta||262143
+brown_wall_banner||0
+brown_wool||262143
+bubble_column||0
+bubble_coral||0
+bubble_coral_block||262143
+bubble_coral_fan||0
+bubble_coral_wall_fan||0
+budding_amethyst||262143
+bush||0
+cactus||64
+cactus_flower||0
+cake|bites:0,1,2,3,4,5,6|64 64 64 64 0 0 0
+calcite||262143
+calibrated_sculk_sensor||4161
+campfire||4161
+candle||64
+candle_cake||64
+carrots||0
+cartography_table||262143
+carved_pumpkin||262143
+cauldron||8192
+cave_air||0
+cave_vines||0
+cave_vines_plant||0
+chain_command_block||262143
+cherry_button||0
+cherry_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+cherry_fence|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+cherry_fence_gate|open:false,true|128 0
+cherry_hanging_sign|rotation:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9|64 192 192 192 64 192 192 192 192 192 64 192 192 192 64 192
+cherry_leaves||0
+cherry_log||262143
+cherry_planks||262143
+cherry_pressure_plate||0
+cherry_sapling||0
+cherry_shelf|facing:east,north,south,west|66576 33288 16644 133152
+cherry_sign||0
+cherry_slab|type:bottom,double,top|4161 262143 8322
+cherry_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+cherry_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+cherry_wall_hanging_sign||192
+cherry_wall_sign||0
+cherry_wood||262143
+chest|facing:east,north,south,west;type:left,right,single|576 320 64 2112 1088 64 1088 2112 64 320 576 64
+chipped_anvil||192
+chiseled_bookshelf||262143
+chiseled_copper||262143
+chiseled_deepslate||262143
+chiseled_nether_bricks||262143
+chiseled_polished_blackstone||262143
+chiseled_quartz_block||262143
+chiseled_red_sandstone||262143
+chiseled_resin_bricks||262143
+chiseled_sandstone||262143
+chiseled_stone_bricks||262143
+chiseled_tuff||262143
+chiseled_tuff_bricks||262143
+chorus_flower||64
+chorus_plant|down:false,true;up:false,true|0 128 64 192
+clay||262143
+closed_eyeblossom||0
+coal_block||262143
+coal_ore||262143
+coarse_dirt||262143
+cobbled_deepslate||262143
+cobbled_deepslate_slab|type:bottom,double,top|4161 262143 8322
+cobbled_deepslate_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+cobbled_deepslate_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+cobblestone||262143
+cobblestone_slab|type:bottom,double,top|4161 262143 8322
+cobblestone_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+cobblestone_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+cobweb||0
+cocoa||0
+command_block||262143
+comparator||4161
+composter||262013
+conduit||0
+copper_bars|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+copper_block||262143
+copper_bulb||262143
+copper_chain|axis:x,y,z|0 192 0
+copper_chest|facing:east,north,south,west;type:left,right,single|576 320 64 2112 1088 64 1088 2112 64 320 576 64
+copper_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+copper_golem_statue||64
+copper_grate||262143
+copper_lantern|hanging:false,true|64 0
+copper_ore||262143
+copper_torch||0
+copper_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+copper_wall_torch||0
+cornflower||0
+cracked_deepslate_bricks||262143
+cracked_deepslate_tiles||262143
+cracked_nether_bricks||262143
+cracked_polished_blackstone_bricks||262143
+cracked_stone_bricks||262143
+crafter||262143
+crafting_table||262143
+creaking_heart||262143
+creeper_head||64
+creeper_wall_head||0
+crimson_button||0
+crimson_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+crimson_fence|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+crimson_fence_gate|open:false,true|128 0
+crimson_fungus||0
+crimson_hanging_sign|rotation:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9|64 192 192 192 64 192 192 192 192 192 64 192 192 192 64 192
+crimson_hyphae||262143
+crimson_nylium||262143
+crimson_planks||262143
+crimson_pressure_plate||0
+crimson_roots||0
+crimson_shelf|facing:east,north,south,west|66576 33288 16644 133152
+crimson_sign||0
+crimson_slab|type:bottom,double,top|4161 262143 8322
+crimson_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+crimson_stem||262143
+crimson_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+crimson_wall_hanging_sign||192
+crimson_wall_sign||0
+crying_obsidian||262143
+cut_copper||262143
+cut_copper_slab|type:bottom,double,top|4161 262143 8322
+cut_copper_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+cut_red_sandstone||262143
+cut_red_sandstone_slab|type:bottom,double,top|4161 262143 8322
+cut_sandstone||262143
+cut_sandstone_slab|type:bottom,double,top|4161 262143 8322
+cyan_banner||0
+cyan_bed||0
+cyan_candle||64
+cyan_candle_cake||64
+cyan_carpet||4161
+cyan_concrete||262143
+cyan_concrete_powder||262143
+cyan_glazed_terracotta||262143
+cyan_shulker_box||262143
+cyan_stained_glass||262143
+cyan_stained_glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+cyan_terracotta||262143
+cyan_wall_banner||0
+cyan_wool||262143
+damaged_anvil||192
+dandelion||0
+dark_oak_button||0
+dark_oak_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+dark_oak_fence|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+dark_oak_fence_gate|open:false,true|128 0
+dark_oak_hanging_sign|rotation:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9|64 192 192 192 64 192 192 192 192 192 64 192 192 192 64 192
+dark_oak_leaves||0
+dark_oak_log||262143
+dark_oak_planks||262143
+dark_oak_pressure_plate||0
+dark_oak_sapling||0
+dark_oak_shelf|facing:east,north,south,west|66576 33288 16644 133152
+dark_oak_sign||0
+dark_oak_slab|type:bottom,double,top|4161 262143 8322
+dark_oak_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+dark_oak_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+dark_oak_wall_hanging_sign||192
+dark_oak_wall_sign||0
+dark_oak_wood||262143
+dark_prismarine||262143
+dark_prismarine_slab|type:bottom,double,top|4161 262143 8322
+dark_prismarine_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+daylight_detector||4161
+dead_brain_coral||0
+dead_brain_coral_block||262143
+dead_brain_coral_fan||0
+dead_brain_coral_wall_fan||0
+dead_bubble_coral||0
+dead_bubble_coral_block||262143
+dead_bubble_coral_fan||0
+dead_bubble_coral_wall_fan||0
+dead_bush||0
+dead_fire_coral||0
+dead_fire_coral_block||262143
+dead_fire_coral_fan||0
+dead_fire_coral_wall_fan||0
+dead_horn_coral||0
+dead_horn_coral_block||262143
+dead_horn_coral_fan||0
+dead_horn_coral_wall_fan||0
+dead_tube_coral||0
+dead_tube_coral_block||262143
+dead_tube_coral_fan||0
+dead_tube_coral_wall_fan||0
+decorated_pot||192
+deepslate||262143
+deepslate_brick_slab|type:bottom,double,top|4161 262143 8322
+deepslate_brick_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+deepslate_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+deepslate_bricks||262143
+deepslate_coal_ore||262143
+deepslate_copper_ore||262143
+deepslate_diamond_ore||262143
+deepslate_emerald_ore||262143
+deepslate_gold_ore||262143
+deepslate_iron_ore||262143
+deepslate_lapis_ore||262143
+deepslate_redstone_ore||262143
+deepslate_tile_slab|type:bottom,double,top|4161 262143 8322
+deepslate_tile_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+deepslate_tile_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+deepslate_tiles||262143
+detector_rail||0
+diamond_block||262143
+diamond_ore||262143
+diorite||262143
+diorite_slab|type:bottom,double,top|4161 262143 8322
+diorite_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+diorite_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+dirt||262143
+dirt_path||8001
+dispenser||262143
+dragon_egg||192
+dragon_head||64
+dragon_wall_head||0
+dried_ghast||64
+dried_kelp_block||262143
+dripstone_block||262143
+dropper||262143
+emerald_block||262143
+emerald_ore||262143
+enchanting_table||8001
+end_gateway||0
+end_portal||0
+end_portal_frame|eye:false,true|8001 8129
+end_rod|facing:down,east,north,south,up,west|192 0 0 0 192 0
+end_stone||262143
+end_stone_brick_slab|type:bottom,double,top|4161 262143 8322
+end_stone_brick_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+end_stone_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+end_stone_bricks||262143
+ender_chest||64
+exposed_chiseled_copper||262143
+exposed_copper||262143
+exposed_copper_bars|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+exposed_copper_bulb||262143
+exposed_copper_chain|axis:x,y,z|0 192 0
+exposed_copper_chest|facing:east,north,south,west;type:left,right,single|576 320 64 2112 1088 64 1088 2112 64 320 576 64
+exposed_copper_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+exposed_copper_golem_statue||64
+exposed_copper_grate||262143
+exposed_copper_lantern|hanging:false,true|64 0
+exposed_copper_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+exposed_cut_copper||262143
+exposed_cut_copper_slab|type:bottom,double,top|4161 262143 8322
+exposed_cut_copper_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+exposed_lightning_rod|facing:down,east,north,south,up,west|192 0 0 0 192 0
+farmland||8001
+fern||0
+fire||0
+fire_coral||0
+fire_coral_block||262143
+fire_coral_fan||0
+fire_coral_wall_fan||0
+firefly_bush||0
+fletching_table||262143
+flower_pot||64
+flowering_azalea||8386
+flowering_azalea_leaves||0
+frogspawn||0
+frosted_ice||262143
+furnace||262143
+gilded_blackstone||262143
+glass||262143
+glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+glow_lichen||0
+glowstone||262143
+gold_block||262143
+gold_ore||262143
+granite||262143
+granite_slab|type:bottom,double,top|4161 262143 8322
+granite_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+granite_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+grass_block||262143
+gravel||262143
+gray_banner||0
+gray_bed||0
+gray_candle||64
+gray_candle_cake||64
+gray_carpet||4161
+gray_concrete||262143
+gray_concrete_powder||262143
+gray_glazed_terracotta||262143
+gray_shulker_box||262143
+gray_stained_glass||262143
+gray_stained_glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+gray_terracotta||262143
+gray_wall_banner||0
+gray_wool||262143
+green_banner||0
+green_bed||0
+green_candle||64
+green_candle_cake||64
+green_carpet||4161
+green_concrete||262143
+green_concrete_powder||262143
+green_glazed_terracotta||262143
+green_shulker_box||262143
+green_stained_glass||262143
+green_stained_glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+green_terracotta||262143
+green_wall_banner||0
+green_wool||262143
+grindstone|face:ceiling,floor,wall|64 128 0
+hanging_roots||0
+hay_block||262143
+heavy_core||64
+heavy_weighted_pressure_plate||0
+honey_block||64
+honeycomb_block||262143
+hopper|facing:down,east,north,south,west|8256 8192 8192 8192 8192
+horn_coral||0
+horn_coral_block||262143
+horn_coral_fan||0
+horn_coral_wall_fan||0
+ice||262143
+infested_chiseled_stone_bricks||262143
+infested_cobblestone||262143
+infested_cracked_stone_bricks||262143
+infested_deepslate||262143
+infested_mossy_stone_bricks||262143
+infested_stone||262143
+infested_stone_bricks||262143
+iron_bars|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+iron_block||262143
+iron_chain|axis:x,y,z|0 192 0
+iron_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+iron_ore||262143
+iron_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+jack_o_lantern||262143
+jigsaw||262143
+jukebox||262143
+jungle_button||0
+jungle_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+jungle_fence|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+jungle_fence_gate|open:false,true|128 0
+jungle_hanging_sign|rotation:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9|64 192 192 192 64 192 192 192 192 192 64 192 192 192 64 192
+jungle_leaves||0
+jungle_log||262143
+jungle_planks||262143
+jungle_pressure_plate||0
+jungle_sapling||0
+jungle_shelf|facing:east,north,south,west|66576 33288 16644 133152
+jungle_sign||0
+jungle_slab|type:bottom,double,top|4161 262143 8322
+jungle_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+jungle_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+jungle_wall_hanging_sign||192
+jungle_wall_sign||0
+jungle_wood||262143
+kelp||0
+kelp_plant||0
+ladder|facing:east,north,south,west|66576 33288 16644 133152
+lantern|hanging:false,true|64 0
+lapis_block||262143
+lapis_ore||262143
+large_amethyst_bud|facing:down,east,north,south,up,west|128 0 0 0 64 0
+large_fern||0
+lava||0
+lava_cauldron||8192
+leaf_litter||0
+lectern||4161
+lever||0
+light||0
+light_blue_banner||0
+light_blue_bed||0
+light_blue_candle||64
+light_blue_candle_cake||64
+light_blue_carpet||4161
+light_blue_concrete||262143
+light_blue_concrete_powder||262143
+light_blue_glazed_terracotta||262143
+light_blue_shulker_box||262143
+light_blue_stained_glass||262143
+light_blue_stained_glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+light_blue_terracotta||262143
+light_blue_wall_banner||0
+light_blue_wool||262143
+light_gray_banner||0
+light_gray_bed||0
+light_gray_candle||64
+light_gray_candle_cake||64
+light_gray_carpet||4161
+light_gray_concrete||262143
+light_gray_concrete_powder||262143
+light_gray_glazed_terracotta||262143
+light_gray_shulker_box||262143
+light_gray_stained_glass||262143
+light_gray_stained_glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+light_gray_terracotta||262143
+light_gray_wall_banner||0
+light_gray_wool||262143
+light_weighted_pressure_plate||0
+lightning_rod|facing:down,east,north,south,up,west|192 0 0 0 192 0
+lilac||0
+lily_of_the_valley||0
+lily_pad||64
+lime_banner||0
+lime_bed||0
+lime_candle||64
+lime_candle_cake||64
+lime_carpet||4161
+lime_concrete||262143
+lime_concrete_powder||262143
+lime_glazed_terracotta||262143
+lime_shulker_box||262143
+lime_stained_glass||262143
+lime_stained_glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+lime_terracotta||262143
+lime_wall_banner||0
+lime_wool||262143
+lodestone||262143
+loom||262143
+magenta_banner||0
+magenta_bed||0
+magenta_candle||64
+magenta_candle_cake||64
+magenta_carpet||4161
+magenta_concrete||262143
+magenta_concrete_powder||262143
+magenta_glazed_terracotta||262143
+magenta_shulker_box||262143
+magenta_stained_glass||262143
+magenta_stained_glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+magenta_terracotta||262143
+magenta_wall_banner||0
+magenta_wool||262143
+magma_block||262143
+mangrove_button||0
+mangrove_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+mangrove_fence|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+mangrove_fence_gate|open:false,true|128 0
+mangrove_hanging_sign|rotation:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9|64 192 192 192 64 192 192 192 192 192 64 192 192 192 64 192
+mangrove_leaves||0
+mangrove_log||262143
+mangrove_planks||262143
+mangrove_pressure_plate||0
+mangrove_propagule||0
+mangrove_roots||262143
+mangrove_shelf|facing:east,north,south,west|66576 33288 16644 133152
+mangrove_sign||0
+mangrove_slab|type:bottom,double,top|4161 262143 8322
+mangrove_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+mangrove_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+mangrove_wall_hanging_sign||192
+mangrove_wall_sign||0
+mangrove_wood||262143
+medium_amethyst_bud|facing:down,east,north,south,up,west|128 0 0 0 64 0
+melon||262143
+melon_stem||0
+moss_block||262143
+moss_carpet||4161
+mossy_cobblestone||262143
+mossy_cobblestone_slab|type:bottom,double,top|4161 262143 8322
+mossy_cobblestone_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+mossy_cobblestone_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+mossy_stone_brick_slab|type:bottom,double,top|4161 262143 8322
+mossy_stone_brick_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+mossy_stone_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+mossy_stone_bricks||262143
+moving_piston||0
+mud||262143
+mud_brick_slab|type:bottom,double,top|4161 262143 8322
+mud_brick_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+mud_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+mud_bricks||262143
+muddy_mangrove_roots||262143
+mushroom_stem||262143
+mycelium||262143
+nether_brick_fence|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+nether_brick_slab|type:bottom,double,top|4161 262143 8322
+nether_brick_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+nether_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+nether_bricks||262143
+nether_gold_ore||262143
+nether_portal||0
+nether_quartz_ore||262143
+nether_sprouts||0
+nether_wart||0
+nether_wart_block||262143
+netherite_block||262143
+netherrack||262143
+note_block||262143
+oak_button||0
+oak_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+oak_fence|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+oak_fence_gate|open:false,true|128 0
+oak_hanging_sign|rotation:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9|64 192 192 192 64 192 192 192 192 192 64 192 192 192 64 192
+oak_leaves||0
+oak_log||262143
+oak_planks||262143
+oak_pressure_plate||0
+oak_sapling||0
+oak_shelf|facing:east,north,south,west|66576 33288 16644 133152
+oak_sign||0
+oak_slab|type:bottom,double,top|4161 262143 8322
+oak_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+oak_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+oak_wall_hanging_sign||192
+oak_wall_sign||0
+oak_wood||262143
+observer||262143
+obsidian||262143
+ochre_froglight||262143
+open_eyeblossom||0
+orange_banner||0
+orange_bed||0
+orange_candle||64
+orange_candle_cake||64
+orange_carpet||4161
+orange_concrete||262143
+orange_concrete_powder||262143
+orange_glazed_terracotta||262143
+orange_shulker_box||262143
+orange_stained_glass||262143
+orange_stained_glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+orange_terracotta||262143
+orange_tulip||0
+orange_wall_banner||0
+orange_wool||262143
+oxeye_daisy||0
+oxidized_chiseled_copper||262143
+oxidized_copper||262143
+oxidized_copper_bars|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+oxidized_copper_bulb||262143
+oxidized_copper_chain|axis:x,y,z|0 192 0
+oxidized_copper_chest|facing:east,north,south,west;type:left,right,single|576 320 64 2112 1088 64 1088 2112 64 320 576 64
+oxidized_copper_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+oxidized_copper_golem_statue||64
+oxidized_copper_grate||262143
+oxidized_copper_lantern|hanging:false,true|64 0
+oxidized_copper_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+oxidized_cut_copper||262143
+oxidized_cut_copper_slab|type:bottom,double,top|4161 262143 8322
+oxidized_cut_copper_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+oxidized_lightning_rod|facing:down,east,north,south,up,west|192 0 0 0 192 0
+packed_ice||262143
+packed_mud||262143
+pale_hanging_moss||0
+pale_moss_block||262143
+pale_moss_carpet|bottom:false,true|0 4161
+pale_oak_button||0
+pale_oak_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+pale_oak_fence|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+pale_oak_fence_gate|open:false,true|128 0
+pale_oak_hanging_sign|rotation:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9|64 192 192 192 64 192 192 192 192 192 64 192 192 192 64 192
+pale_oak_leaves||0
+pale_oak_log||262143
+pale_oak_planks||262143
+pale_oak_pressure_plate||0
+pale_oak_sapling||0
+pale_oak_shelf|facing:east,north,south,west|66576 33288 16644 133152
+pale_oak_sign||0
+pale_oak_slab|type:bottom,double,top|4161 262143 8322
+pale_oak_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+pale_oak_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+pale_oak_wall_hanging_sign||192
+pale_oak_wall_sign||0
+pale_oak_wood||262143
+pearlescent_froglight||262143
+peony||0
+petrified_oak_slab|type:bottom,double,top|4161 262143 8322
+piglin_head||64
+piglin_wall_head||0
+pink_banner||0
+pink_bed||0
+pink_candle||64
+pink_candle_cake||64
+pink_carpet||4161
+pink_concrete||262143
+pink_concrete_powder||262143
+pink_glazed_terracotta||262143
+pink_petals||0
+pink_shulker_box||262143
+pink_stained_glass||262143
+pink_stained_glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+pink_terracotta||262143
+pink_tulip||0
+pink_wall_banner||0
+pink_wool||262143
+piston|extended:false,true;facing:down,east,north,south,up,west|262143 262143 262143 262143 262143 262143 8322 67536 36552 19908 8001 134112
+piston_head|facing:down,east,north,south,up,west|4289 133152 16644 33288 8386 66576
+pitcher_crop|half:lower,upper|64 0
+pitcher_plant||0
+player_head||64
+player_wall_head||0
+podzol||262143
+pointed_dripstone|thickness:base,frustum,middle,tip,tip_merge;vertical_direction:down,up|1472 1472 192 192 192 192 128 64 192 192
+polished_andesite||262143
+polished_andesite_slab|type:bottom,double,top|4161 262143 8322
+polished_andesite_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+polished_basalt||262143
+polished_blackstone||262143
+polished_blackstone_brick_slab|type:bottom,double,top|4161 262143 8322
+polished_blackstone_brick_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+polished_blackstone_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+polished_blackstone_bricks||262143
+polished_blackstone_button||0
+polished_blackstone_pressure_plate||0
+polished_blackstone_slab|type:bottom,double,top|4161 262143 8322
+polished_blackstone_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+polished_blackstone_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+polished_deepslate||262143
+polished_deepslate_slab|type:bottom,double,top|4161 262143 8322
+polished_deepslate_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+polished_deepslate_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+polished_diorite||262143
+polished_diorite_slab|type:bottom,double,top|4161 262143 8322
+polished_diorite_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+polished_granite||262143
+polished_granite_slab|type:bottom,double,top|4161 262143 8322
+polished_granite_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+polished_tuff||262143
+polished_tuff_slab|type:bottom,double,top|4161 262143 8322
+polished_tuff_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+polished_tuff_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+poppy||0
+potatoes||0
+potted_acacia_sapling||64
+potted_allium||64
+potted_azalea_bush||64
+potted_azure_bluet||64
+potted_bamboo||64
+potted_birch_sapling||64
+potted_blue_orchid||64
+potted_brown_mushroom||64
+potted_cactus||64
+potted_cherry_sapling||64
+potted_closed_eyeblossom||64
+potted_cornflower||64
+potted_crimson_fungus||64
+potted_crimson_roots||64
+potted_dandelion||64
+potted_dark_oak_sapling||64
+potted_dead_bush||64
+potted_fern||64
+potted_flowering_azalea_bush||64
+potted_jungle_sapling||64
+potted_lily_of_the_valley||64
+potted_mangrove_propagule||64
+potted_oak_sapling||64
+potted_open_eyeblossom||64
+potted_orange_tulip||64
+potted_oxeye_daisy||64
+potted_pale_oak_sapling||64
+potted_pink_tulip||64
+potted_poppy||64
+potted_red_mushroom||64
+potted_red_tulip||64
+potted_spruce_sapling||64
+potted_torchflower||64
+potted_warped_fungus||64
+potted_warped_roots||64
+potted_white_tulip||64
+potted_wither_rose||64
+powder_snow||0
+powder_snow_cauldron||8192
+powered_rail||0
+prismarine||262143
+prismarine_brick_slab|type:bottom,double,top|4161 262143 8322
+prismarine_brick_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+prismarine_bricks||262143
+prismarine_slab|type:bottom,double,top|4161 262143 8322
+prismarine_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+prismarine_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+pumpkin||262143
+pumpkin_stem||0
+purple_banner||0
+purple_bed||0
+purple_candle||64
+purple_candle_cake||64
+purple_carpet||4161
+purple_concrete||262143
+purple_concrete_powder||262143
+purple_glazed_terracotta||262143
+purple_shulker_box||262143
+purple_stained_glass||262143
+purple_stained_glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+purple_terracotta||262143
+purple_wall_banner||0
+purple_wool||262143
+purpur_block||262143
+purpur_pillar||262143
+purpur_slab|type:bottom,double,top|4161 262143 8322
+purpur_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+quartz_block||262143
+quartz_bricks||262143
+quartz_pillar||262143
+quartz_slab|type:bottom,double,top|4161 262143 8322
+quartz_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+rail||0
+raw_copper_block||262143
+raw_gold_block||262143
+raw_iron_block||262143
+red_banner||0
+red_bed||0
+red_candle||64
+red_candle_cake||64
+red_carpet||4161
+red_concrete||262143
+red_concrete_powder||262143
+red_glazed_terracotta||262143
+red_mushroom||0
+red_mushroom_block||262143
+red_nether_brick_slab|type:bottom,double,top|4161 262143 8322
+red_nether_brick_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+red_nether_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+red_nether_bricks||262143
+red_sand||262143
+red_sandstone||262143
+red_sandstone_slab|type:bottom,double,top|4161 262143 8322
+red_sandstone_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+red_sandstone_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+red_shulker_box||262143
+red_stained_glass||262143
+red_stained_glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+red_terracotta||262143
+red_tulip||0
+red_wall_banner||0
+red_wool||262143
+redstone_block||262143
+redstone_lamp||262143
+redstone_ore||262143
+redstone_torch||0
+redstone_wall_torch||0
+redstone_wire||0
+reinforced_deepslate||262143
+repeater||4161
+repeating_command_block||262143
+resin_block||262143
+resin_brick_slab|type:bottom,double,top|4161 262143 8322
+resin_brick_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+resin_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+resin_bricks||262143
+resin_clump||0
+respawn_anchor||262143
+rooted_dirt||262143
+rose_bush||0
+sand||262143
+sandstone||262143
+sandstone_slab|type:bottom,double,top|4161 262143 8322
+sandstone_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+sandstone_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+scaffolding||8322
+sculk||262143
+sculk_catalyst||262143
+sculk_sensor||4161
+sculk_shrieker||4161
+sculk_vein||0
+sea_lantern||262143
+sea_pickle||64
+seagrass||0
+short_dry_grass||0
+short_grass||0
+shroomlight||262143
+shulker_box||262143
+skeleton_skull||64
+skeleton_wall_skull||0
+slime_block||262143
+small_amethyst_bud|facing:down,east,north,south,up,west|128 0 0 0 64 0
+small_dripleaf||0
+smithing_table||262143
+smoker||262143
+smooth_basalt||262143
+smooth_quartz||262143
+smooth_quartz_slab|type:bottom,double,top|4161 262143 8322
+smooth_quartz_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+smooth_red_sandstone||262143
+smooth_red_sandstone_slab|type:bottom,double,top|4161 262143 8322
+smooth_red_sandstone_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+smooth_sandstone||262143
+smooth_sandstone_slab|type:bottom,double,top|4161 262143 8322
+smooth_sandstone_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+smooth_stone||262143
+smooth_stone_slab|type:bottom,double,top|4161 262143 8322
+sniffer_egg||192
+snow|layers:1,2,3,4,5,6,7,8|4161 4161 4161 4161 8001 8001 8001 262143
+snow_block||262143
+soul_campfire||4161
+soul_fire||0
+soul_lantern|hanging:false,true|64 0
+soul_sand||262143
+soul_soil||262143
+soul_torch||0
+soul_wall_torch||0
+spawner||262143
+sponge||262143
+spore_blossom||0
+spruce_button||0
+spruce_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+spruce_fence|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+spruce_fence_gate|open:false,true|128 0
+spruce_hanging_sign|rotation:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9|64 192 192 192 64 192 192 192 192 192 64 192 192 192 64 192
+spruce_leaves||0
+spruce_log||262143
+spruce_planks||262143
+spruce_pressure_plate||0
+spruce_sapling||0
+spruce_shelf|facing:east,north,south,west|66576 33288 16644 133152
+spruce_sign||0
+spruce_slab|type:bottom,double,top|4161 262143 8322
+spruce_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+spruce_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+spruce_wall_hanging_sign||192
+spruce_wall_sign||0
+spruce_wood||262143
+sticky_piston|extended:false,true;facing:down,east,north,south,up,west|262143 262143 262143 262143 262143 262143 8322 67536 36552 19908 8001 134112
+stone||262143
+stone_brick_slab|type:bottom,double,top|4161 262143 8322
+stone_brick_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+stone_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+stone_bricks||262143
+stone_button||0
+stone_pressure_plate||0
+stone_slab|type:bottom,double,top|4161 262143 8322
+stone_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+stonecutter||4161
+stripped_acacia_log||262143
+stripped_acacia_wood||262143
+stripped_bamboo_block||262143
+stripped_birch_log||262143
+stripped_birch_wood||262143
+stripped_cherry_log||262143
+stripped_cherry_wood||262143
+stripped_crimson_hyphae||262143
+stripped_crimson_stem||262143
+stripped_dark_oak_log||262143
+stripped_dark_oak_wood||262143
+stripped_jungle_log||262143
+stripped_jungle_wood||262143
+stripped_mangrove_log||262143
+stripped_mangrove_wood||262143
+stripped_oak_log||262143
+stripped_oak_wood||262143
+stripped_pale_oak_log||262143
+stripped_pale_oak_wood||262143
+stripped_spruce_log||262143
+stripped_spruce_wood||262143
+stripped_warped_hyphae||262143
+stripped_warped_stem||262143
+structure_block||262143
+structure_void||0
+sugar_cane||0
+sunflower||0
+suspicious_gravel||262143
+suspicious_sand||262143
+sweet_berry_bush||0
+tall_dry_grass||0
+tall_grass||0
+tall_seagrass||0
+target||262143
+terracotta||262143
+test_block||262143
+test_instance_block||262143
+tinted_glass||262143
+tnt||262143
+torch||0
+torchflower||0
+torchflower_crop||0
+trapped_chest|facing:east,north,south,west;type:left,right,single|576 320 64 2112 1088 64 1088 2112 64 320 576 64
+trial_spawner||262143
+tripwire||0
+tripwire_hook||0
+tube_coral||0
+tube_coral_block||262143
+tube_coral_fan||0
+tube_coral_wall_fan||0
+tuff||262143
+tuff_brick_slab|type:bottom,double,top|4161 262143 8322
+tuff_brick_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+tuff_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+tuff_bricks||262143
+tuff_slab|type:bottom,double,top|4161 262143 8322
+tuff_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+tuff_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 1728 704 1728 1728 704 1728 1216 0 1216 1216 192 1216 1728 704 1728 1728 704 1728 1984 960 1984 1984 960 1984 1472 448 1472 1472 448 1472 1984 960 1984 1984 960 1984 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032 3776 2752 3776 3776 2752 3776 3264 2240 3264 3264 2240 3264 3776 2752 3776 3776 2752 3776 4032 3008 4032 4032 3008 4032 3520 2496 3520 3520 2496 3520 4032 3008 4032 4032 3008 4032
+turtle_egg||64
+twisting_vines||0
+twisting_vines_plant||0
+vault||262143
+verdant_froglight||262143
+vine||0
+void_air||0
+wall_torch||0
+warped_button||0
+warped_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+warped_fence|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+warped_fence_gate|open:false,true|128 0
+warped_fungus||0
+warped_hanging_sign|rotation:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9|64 192 192 192 64 192 192 192 192 192 64 192 192 192 64 192
+warped_hyphae||262143
+warped_nylium||262143
+warped_planks||262143
+warped_pressure_plate||0
+warped_roots||0
+warped_shelf|facing:east,north,south,west|66576 33288 16644 133152
+warped_sign||0
+warped_slab|type:bottom,double,top|4161 262143 8322
+warped_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+warped_stem||262143
+warped_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+warped_wall_hanging_sign||192
+warped_wall_sign||0
+warped_wart_block||262143
+water||0
+water_cauldron||8192
+waxed_chiseled_copper||262143
+waxed_copper_bars|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+waxed_copper_block||262143
+waxed_copper_bulb||262143
+waxed_copper_chain|axis:x,y,z|0 192 0
+waxed_copper_chest|facing:east,north,south,west;type:left,right,single|576 320 64 2112 1088 64 1088 2112 64 320 576 64
+waxed_copper_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+waxed_copper_golem_statue||64
+waxed_copper_grate||262143
+waxed_copper_lantern|hanging:false,true|64 0
+waxed_copper_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+waxed_cut_copper||262143
+waxed_cut_copper_slab|type:bottom,double,top|4161 262143 8322
+waxed_cut_copper_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+waxed_exposed_chiseled_copper||262143
+waxed_exposed_copper||262143
+waxed_exposed_copper_bars|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+waxed_exposed_copper_bulb||262143
+waxed_exposed_copper_chain|axis:x,y,z|0 192 0
+waxed_exposed_copper_chest|facing:east,north,south,west;type:left,right,single|576 320 64 2112 1088 64 1088 2112 64 320 576 64
+waxed_exposed_copper_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+waxed_exposed_copper_golem_statue||64
+waxed_exposed_copper_grate||262143
+waxed_exposed_copper_lantern|hanging:false,true|64 0
+waxed_exposed_copper_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+waxed_exposed_cut_copper||262143
+waxed_exposed_cut_copper_slab|type:bottom,double,top|4161 262143 8322
+waxed_exposed_cut_copper_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+waxed_exposed_lightning_rod|facing:down,east,north,south,up,west|192 0 0 0 192 0
+waxed_lightning_rod|facing:down,east,north,south,up,west|192 0 0 0 192 0
+waxed_oxidized_chiseled_copper||262143
+waxed_oxidized_copper||262143
+waxed_oxidized_copper_bars|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+waxed_oxidized_copper_bulb||262143
+waxed_oxidized_copper_chain|axis:x,y,z|0 192 0
+waxed_oxidized_copper_chest|facing:east,north,south,west;type:left,right,single|576 320 64 2112 1088 64 1088 2112 64 320 576 64
+waxed_oxidized_copper_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+waxed_oxidized_copper_golem_statue||64
+waxed_oxidized_copper_grate||262143
+waxed_oxidized_copper_lantern|hanging:false,true|64 0
+waxed_oxidized_copper_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+waxed_oxidized_cut_copper||262143
+waxed_oxidized_cut_copper_slab|type:bottom,double,top|4161 262143 8322
+waxed_oxidized_cut_copper_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+waxed_oxidized_lightning_rod|facing:down,east,north,south,up,west|192 0 0 0 192 0
+waxed_weathered_chiseled_copper||262143
+waxed_weathered_copper||262143
+waxed_weathered_copper_bars|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+waxed_weathered_copper_bulb||262143
+waxed_weathered_copper_chain|axis:x,y,z|0 192 0
+waxed_weathered_copper_chest|facing:east,north,south,west;type:left,right,single|576 320 64 2112 1088 64 1088 2112 64 320 576 64
+waxed_weathered_copper_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+waxed_weathered_copper_golem_statue||64
+waxed_weathered_copper_grate||262143
+waxed_weathered_copper_lantern|hanging:false,true|64 0
+waxed_weathered_copper_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+waxed_weathered_cut_copper||262143
+waxed_weathered_cut_copper_slab|type:bottom,double,top|4161 262143 8322
+waxed_weathered_cut_copper_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+waxed_weathered_lightning_rod|facing:down,east,north,south,up,west|192 0 0 0 192 0
+weathered_chiseled_copper||262143
+weathered_copper||262143
+weathered_copper_bars|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+weathered_copper_bulb||262143
+weathered_copper_chain|axis:x,y,z|0 192 0
+weathered_copper_chest|facing:east,north,south,west;type:left,right,single|576 320 64 2112 1088 64 1088 2112 64 320 576 64
+weathered_copper_door|facing:east,north,south,west;hinge:left,right;open:false,true|66576 16644 66576 33288 33288 66576 33288 133152 16644 133152 16644 66576 133152 33288 133152 16644
+weathered_copper_golem_statue||64
+weathered_copper_grate||262143
+weathered_copper_lantern|hanging:false,true|64 0
+weathered_copper_trapdoor|facing:east,north,south,west;half:bottom,top;open:false,true|4161 66576 8322 66576 4161 33288 8322 33288 4161 16644 8322 16644 4161 133152 8322 133152
+weathered_cut_copper||262143
+weathered_cut_copper_slab|type:bottom,double,top|4161 262143 8322
+weathered_cut_copper_stairs|facing:east,north,south,west;half:bottom,top;shape:inner_left,inner_right,outer_left,outer_right,straight|153957 170601 4161 4161 137313 158118 174762 8322 8322 141474 87381 153957 4161 4161 20805 91542 158118 8322 8322 24966 170601 104025 4161 4161 37449 174762 108186 8322 8322 41610 104025 87381 4161 4161 70737 108186 91542 8322 8322 74898
+weathered_lightning_rod|facing:down,east,north,south,up,west|192 0 0 0 192 0
+weeping_vines||0
+weeping_vines_plant||0
+wet_sponge||262143
+wheat||0
+white_banner||0
+white_bed||0
+white_candle||64
+white_candle_cake||64
+white_carpet||4161
+white_concrete||262143
+white_concrete_powder||262143
+white_glazed_terracotta||262143
+white_shulker_box||262143
+white_stained_glass||262143
+white_stained_glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+white_terracotta||262143
+white_tulip||0
+white_wall_banner||0
+white_wool||262143
+wildflowers||0
+wither_rose||0
+wither_skeleton_skull||64
+wither_skeleton_wall_skull||0
+yellow_banner||0
+yellow_bed||0
+yellow_candle||64
+yellow_candle_cake||64
+yellow_carpet||4161
+yellow_concrete||262143
+yellow_concrete_powder||262143
+yellow_glazed_terracotta||262143
+yellow_shulker_box||262143
+yellow_stained_glass||262143
+yellow_stained_glass_pane|east:false,true;north:false,true;south:false,true;west:false,true|192 1216 704 1728 448 1472 960 1984 2240 3264 2752 3776 2496 3520 3008 4032
+yellow_terracotta||262143
+yellow_wall_banner||0
+yellow_wool||262143
+zombie_head||64
+zombie_wall_head||0

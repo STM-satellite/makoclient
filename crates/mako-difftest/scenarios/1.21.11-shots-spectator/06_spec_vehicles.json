@@ -1,0 +1,99 @@
+{
+ "name": "spec_vehicles",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    6
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "entities": [
+  {
+   "type": "object",
+   "name": "minecraft:hopper_minecart",
+   "x": 0.5,
+   "y": 4.0,
+   "z": 2.5
+  },
+  {
+   "type": "object",
+   "name": "minecraft:oak_chest_boat",
+   "x": -1.5,
+   "y": 4.0,
+   "z": 0.5
+  },
+  {
+   "type": "object",
+   "name": "minecraft:minecart",
+   "x": 0.5,
+   "y": 4.0,
+   "z": -1.5
+  },
+  {
+   "type": "object",
+   "name": "minecraft:tnt_minecart",
+   "x": 2.5,
+   "y": 4.0,
+   "z": 0.5
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "gamemode": "spectator"
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @p",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 32.4,
+   "screenshot": "hopper_minecart"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 33.4,
+   "screenshot": "oak_chest_boat"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 32.4,
+   "screenshot": "minecart"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 32.4,
+   "screenshot": "tnt_minecart"
+  }
+ ]
+}

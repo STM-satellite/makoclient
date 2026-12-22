@@ -1,0 +1,58 @@
+{
+ "name": "item_contexts",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:item_display 2.4 7.2 4.5 {item:{id:\"minecraft:iron_sword\",count:1},item_display:\"ground\"}",
+    "summon minecraft:item_display 0.8999999999999999 7.2 4.5 {item:{id:\"minecraft:stone\",count:1},item_display:\"ground\"}",
+    "summon minecraft:item_display -0.6000000000000001 7.2 4.5 {item:{id:\"minecraft:bow\",count:1},item_display:\"ground\"}",
+    "summon minecraft:item_display 2.4 6.0 4.5 {item:{id:\"minecraft:iron_sword\",count:1},item_display:\"gui\"}",
+    "summon minecraft:item_display 0.8999999999999999 6.0 4.5 {item:{id:\"minecraft:stone\",count:1},item_display:\"gui\"}",
+    "summon minecraft:item_display -0.6000000000000001 6.0 4.5 {item:{id:\"minecraft:bow\",count:1},item_display:\"gui\"}",
+    "summon minecraft:item_display 2.4 4.800000000000001 4.5 {item:{id:\"minecraft:iron_sword\",count:1},item_display:\"head\"}",
+    "summon minecraft:item_display 0.8999999999999999 4.800000000000001 4.5 {item:{id:\"minecraft:stone\",count:1},item_display:\"head\"}",
+    "summon minecraft:item_display -0.6000000000000001 4.800000000000001 4.5 {item:{id:\"minecraft:bow\",count:1},item_display:\"head\"}",
+    "summon minecraft:item_display 2.4 3.6000000000000005 4.5 {item:{id:\"minecraft:iron_sword\",count:1},item_display:\"fixed\"}",
+    "summon minecraft:item_display 0.8999999999999999 3.6000000000000005 4.5 {item:{id:\"minecraft:stone\",count:1},item_display:\"fixed\"}",
+    "summon minecraft:item_display -0.6000000000000001 3.6000000000000005 4.5 {item:{id:\"minecraft:bow\",count:1},item_display:\"fixed\"}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

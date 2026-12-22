@@ -1,0 +1,99 @@
+{
+ "name": "server_links_confirm_long",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [],
+ "events": [
+  {
+   "tick": 2,
+   "harness_server_links": [
+    {
+     "known": 0,
+     "url": "https://example.com/bug-report"
+    },
+    {
+     "known": 1,
+     "url": "https://example.com/community-guidelines"
+    },
+    {
+     "known": 2,
+     "url": "https://example.com/support/a-rather-long-path-segment/a-rather-long-path-segment/a-rather-long-path-segment/a-rather-long-path-segment/a-rather-long-path-segment/end"
+    },
+    {
+     "known": 3,
+     "url": "https://example.com/status"
+    },
+    {
+     "known": 4,
+     "url": "https://example.com/feedback"
+    },
+    {
+     "known": 5,
+     "url": "https://example.com/community"
+    },
+    {
+     "known": 6,
+     "url": "https://example.com/website"
+    },
+    {
+     "known": 7,
+     "url": "https://example.com/forums"
+    },
+    {
+     "known": 8,
+     "url": "https://example.com/news"
+    },
+    {
+     "known": 9,
+     "url": "https://example.com/announcements"
+    },
+    {
+     "label": "Our Discord",
+     "url": "https://example.com/discord"
+    }
+   ]
+  },
+  {
+   "tick": 4,
+   "ui": {
+    "open": "pause"
+   }
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "mouse": "press",
+    "x": 150,
+    "y": 74
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "mouse": "press",
+    "x": 88,
+    "y": 50
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "confirm"
+  }
+ ]
+}

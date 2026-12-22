@@ -1,0 +1,65 @@
+{
+ "name": "fireworks",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 320,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:firework_rocket 0 6 14 {LifeTime:2,FireworksItem:{id:\"minecraft:firework_rocket\",count:1,components:{\"minecraft:fireworks\":{explosions:[{shape:\"small_ball\",colors:[16711680],fade_colors:[65280]}]}}}}"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "summon minecraft:firework_rocket 0 6 14 {LifeTime:2,FireworksItem:{id:\"minecraft:firework_rocket\",count:1,components:{\"minecraft:fireworks\":{explosions:[{shape:\"large_ball\",colors:[16711680],fade_colors:[65280],has_trail:1b}]}}}}"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "summon minecraft:firework_rocket 0 6 14 {LifeTime:2,FireworksItem:{id:\"minecraft:firework_rocket\",count:1,components:{\"minecraft:fireworks\":{explosions:[{shape:\"star\",colors:[16711680],fade_colors:[65280],has_twinkle:1b}]}}}}"
+   ]
+  },
+  {
+   "tick": 240,
+   "commands": [
+    "summon minecraft:firework_rocket 0 6 14 {LifeTime:2,FireworksItem:{id:\"minecraft:firework_rocket\",count:1}}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "fill -24 4 -10 24 12 40 minecraft:air",
+  "kill @e[type=!player]"
+ ]
+}

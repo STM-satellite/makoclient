@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::preferences::{GraphicsApi, Preferences};
+use crate::process;
 
 const WARMUP_SECONDS: &str = "3";
 const MEASURE_SECONDS: &str = "4";
@@ -320,6 +321,8 @@ pub struct Job {
     pub mode: Mode,
     pub crash_reports: bool,
     pub minecraft_dir: Option<PathBuf>,
+    /// The client's `telemetry` folder, so a run the launcher ends is not reported as a crash.
+    pub exit_note_dir: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -416,7 +419,7 @@ impl QuickSetup {
             });
             let step = format!(
                 "Testing {}, step {} of {total}",
-                api_label(api),
+                GraphicsApi::label(api),
                 runs.len() + 1
             );
             let result = job.work_dir.join(format!("run-{}.json", runs.len()));
@@ -457,15 +460,22 @@ impl QuickSetup {
             const CREATE_NO_WINDOW: u32 = 0x08000000;
             command.creation_flags(CREATE_NO_WINDOW);
         }
+        let note = |how: &str| {
+            if let Some(dir) = &job.exit_note_dir {
+                process::write_exit_note(dir, how);
+            }
+        };
         let mut child = command.spawn().context("Could not start the client.")?;
         let started = Instant::now();
         loop {
             if self.cancel.load(Ordering::Acquire) {
                 let _ = child.kill();
                 let _ = child.wait();
+                note("stopped");
                 return Ok(None);
             }
             if let Some(status) = child.try_wait().context("Could not check the client.")? {
+                note(&process::describe_exit(&status));
                 if status.code() == Some(CANCEL_EXIT_CODE) {
                     return Ok(None);
                 }
@@ -489,14 +499,6 @@ fn estimate(mode: Mode, apis: usize) -> usize {
     match mode {
         Mode::Balanced => apis + 1,
         Mode::Max | Mode::PowerSaver => apis,
-    }
-}
-
-fn api_label(api: GraphicsApi) -> &'static str {
-    match api {
-        GraphicsApi::Dx12 => "DirectX 12",
-        GraphicsApi::Vulkan => "Vulkan",
-        GraphicsApi::Gl => "OpenGL",
     }
 }
 

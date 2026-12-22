@@ -1,0 +1,68 @@
+{
+ "name": "options_accessibility",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "options"
+   }
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 80,
+    "y": 169
+   }
+  },
+  {
+   "tick": 50,
+   "ui": {
+    "scroll": -30,
+    "centered": true,
+    "x": 0,
+    "y": 120
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "options"
+  },
+  {
+   "ticks": 36,
+   "keys": "",
+   "screenshot": "accessibility"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "accessibility_end"
+  }
+ ]
+}

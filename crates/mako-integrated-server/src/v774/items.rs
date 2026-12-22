@@ -68,6 +68,11 @@ impl Rng {
         (self.next() >> 11) as f64 / (1u64 << 53) as f64
     }
 
+    /// A number in `-spread..spread`, most often near 0.
+    pub fn triangle(&mut self, spread: f64) -> f64 {
+        (self.unit() - self.unit()) * spread
+    }
+
     /// A number in `-spread..spread`.
     pub fn spread(&mut self, spread: f64) -> f64 {
         (self.unit() * 2.0 - 1.0) * spread

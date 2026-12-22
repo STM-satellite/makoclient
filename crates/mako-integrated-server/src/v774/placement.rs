@@ -146,7 +146,7 @@ fn property<'a>(registry: &'a BlockRegistry, state: BlockState, key: &str) -> Op
         .map(|(_, value)| value.as_ref())
 }
 
-fn state_with(
+pub(super) fn state_with(
     registry: &BlockRegistry,
     base: BlockState,
     replacements: &[(&str, &str)],

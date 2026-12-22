@@ -34,7 +34,7 @@ fn centered_weight(ui: &mut Ui, y: f32, text: &str, color: u32, weight: Weight) 
     let (w, _) = ui.size();
     let width = ui.text_width(text, SIZE, weight);
     ui.text(
-        (w / 2.0 - width / 2.0).floor(),
+        (w / 2.0).floor() - (width / 2.0).floor(),
         y,
         text,
         SIZE,
@@ -217,7 +217,7 @@ impl Entry {
             name: pack.name.clone(),
             description: pack.description.clone(),
             builtin: None,
-            icon: pack.icon.clone(),
+            icon: pack.full_icon().map(sheet_icon),
             key: format!("pack:{}", pack.name),
             slot: None,
         }
@@ -251,15 +251,15 @@ pub struct PackScreen {
     unknown_icon: Option<Arc<Image>>,
 }
 
-/// Entry height, list top and panel width, measured on the real frame (oracle run 50579217365,
-/// `packs_screen`, GUI scale 2): entries 36 apart from y 65, icon 32 square at 2 px, text at 35,
-/// panels 198 wide at x 0 and 229 (the middle stays open), headers at y 52, search box 200 x 15
-/// at y 30, list bottom at y 208.
+/// Entry height, list top and panel width, measured on the real frames (oracle runs 50579217365
+/// `packs_screen` and 50610935430 `packs_filter`, GUI scale 2): entries 36 apart from y 65, icon 32
+/// square, text at 36, panels at x 0 (198 wide) and 228, headers at y 53, search box 200 x 15 at
+/// y 30, list bottom at y 207.
 const ROW: f32 = 36.0;
 const COLUMN_W: f32 = 198.0;
 const LIST_TOP: f32 = 65.0;
-const LIST_BOTTOM: f32 = 208.0;
-const TEXT_X: f32 = 35.0;
+const LIST_BOTTOM: f32 = 207.0;
+const TEXT_X: f32 = 36.0;
 const DESC_GREY: u32 = 0xaaaaaa;
 
 /// The Default row, always selected and last: the game's own files.
@@ -282,6 +282,28 @@ const BUILTIN_PACKS: [(&str, &str, &str); 2] = [
 ];
 const GAME_VERSION: &str = "1.21.11";
 const USER_ICON: u32 = 0x808080;
+
+/// The icon sheet takes 128 pixel squares only; a `pack.png` may be any size.
+const SHEET_ICON: u32 = 128;
+
+fn sheet_icon(image: Image) -> Arc<Image> {
+    if image.width == SHEET_ICON && image.height == SHEET_ICON {
+        return Arc::new(image);
+    }
+    let mut rgba = Vec::with_capacity((SHEET_ICON * SHEET_ICON * 4) as usize);
+    for y in 0..SHEET_ICON {
+        for x in 0..SHEET_ICON {
+            let at = (y * image.height / SHEET_ICON) * image.width + x * image.width / SHEET_ICON;
+            let at = at as usize * 4;
+            rgba.extend_from_slice(image.rgba.get(at..at + 4).unwrap_or(&[0; 4]));
+        }
+    }
+    Arc::new(Image {
+        width: SHEET_ICON,
+        height: SHEET_ICON,
+        rgba,
+    })
+}
 
 /// One row of a list as drawn: a pack, or the Default row.
 struct Shown<'a> {
@@ -335,7 +357,8 @@ impl PackScreen {
             let icon = store
                 .as_ref()
                 .and_then(|store| v774_packs::builtin_pack(store, id))
-                .and_then(|pack| pack.icon);
+                .and_then(|pack| pack.full_icon())
+                .map(sheet_icon);
             available.push(Entry {
                 name: name.to_string(),
                 description: description.to_string(),
@@ -365,7 +388,7 @@ impl PackScreen {
                 .ok()
                 .and_then(|mut jar| jar.read(name).ok())
                 .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
-                .map(Arc::new)
+                .map(sheet_icon)
         };
         Self {
             available,
@@ -437,7 +460,11 @@ impl PackScreen {
     }
 
     fn column_x(size: (f32, f32), column: usize) -> f32 {
-        if column == 0 { 0.0 } else { size.0 - COLUMN_W }
+        if column == 0 {
+            0.0
+        } else {
+            size.0 - COLUMN_W - 1.0
+        }
     }
 
     /// Whole entries that fit between the list's top and bottom.
@@ -445,9 +472,14 @@ impl PackScreen {
         ((LIST_BOTTOM - LIST_TOP) / ROW).floor() as usize
     }
 
+    /// The right list's rows and header sit 2 px into its panel.
+    fn row_x(size: (f32, f32), column: usize) -> f32 {
+        Self::column_x(size, column) + 2.0 * column as f32
+    }
+
     fn row_rect(size: (f32, f32), column: usize, row: usize) -> Rect {
         Rect::new(
-            Self::column_x(size, column),
+            Self::row_x(size, column),
             LIST_TOP + row as f32 * ROW,
             COLUMN_W,
             ROW,
@@ -576,7 +608,7 @@ impl PackScreen {
     pub fn draw(&self, ui: &mut Ui, cursor: (f32, f32)) {
         let (w, h) = ui.size();
         let size = (w, h);
-        crate::v774_options::draw_text_at(ui, 3.0, "Select Resource Packs", WHITE);
+        crate::v774_options::draw_text_at(ui, 4.0, "Select Resource Packs", WHITE);
         crate::v774_options::draw_text_at(
             ui,
             17.0,
@@ -598,21 +630,29 @@ impl PackScreen {
         let visible = Self::visible(size);
         for (column, title) in ["Available", "Selected"].into_iter().enumerate() {
             let x = Self::column_x(size, column);
+            let panel_w = COLUMN_W + column as f32;
             ui.rect(
                 x,
-                48.0,
-                COLUMN_W,
-                LIST_BOTTOM - 48.0,
+                49.0,
+                panel_w,
+                LIST_BOTTOM - 49.0,
                 rgba(0x000000, 0.5),
                 0.0,
             );
-            ui.rect(x, 47.0, COLUMN_W, 1.0, rgba(0x000000, 0.75), 0.0);
-            ui.rect(x, LIST_BOTTOM, COLUMN_W, 1.0, rgba(0x000000, 0.75), 0.0);
+            for (y, color, alpha) in [
+                (47.0, WHITE, 0.2),
+                (48.0, 0x000000, 0.75),
+                (LIST_BOTTOM, 0x000000, 0.75),
+                (LIST_BOTTOM + 1.0, WHITE, 0.2),
+            ] {
+                ui.rect(x, y, panel_w, 1.0, rgba(color, alpha), 0.0);
+            }
             let width = ui.text_width(title, SIZE, Weight::SemiBold);
-            let at = (x + COLUMN_W / 2.0 - width / 2.0).floor();
+            let at = (Self::row_x(size, column) + COLUMN_W / 2.0 - 1.0 - width / 2.0).floor() + 1.0;
+            ui.rect(at, 62.0, width + 1.0, 1.0, rgb(0x3f3f3f), 0.0);
             ui.text(at + 1.0, 54.0, title, SIZE, Weight::SemiBold, rgb(0x3f3f3f));
             ui.text(at, 53.0, title, SIZE, Weight::SemiBold, rgb(WHITE));
-            ui.rect(at, 62.0, width, 1.0, rgba(0xffffff, 1.0), 0.0);
+            ui.rect(at - 1.0, 61.0, width + 1.0, 1.0, rgba(0xffffff, 1.0), 0.0);
             ui.set_clip(Some((x, 49.0, COLUMN_W, LIST_BOTTOM - 49.0)));
             let len = self.display_len(column);
             for row in 0..(visible + 1).min(len.saturating_sub(self.scroll[column])) {
@@ -785,6 +825,19 @@ mod tests {
         assert_eq!(screen.display_len(0), 4);
         screen.key(KeyCode::KeyA, Some("def"));
         assert_eq!(screen.display_len(1), 1, "Default matches by name");
+    }
+
+    #[test]
+    fn a_pack_icon_of_any_size_fits_the_sheet() {
+        for side in [1, 32, 64, 128, 256] {
+            let icon = sheet_icon(Image {
+                width: side,
+                height: side,
+                rgba: vec![7; (side * side * 4) as usize],
+            });
+            assert_eq!((icon.width, icon.height), (SHEET_ICON, SHEET_ICON));
+            assert_eq!(icon.rgba.len(), (SHEET_ICON * SHEET_ICON * 4) as usize);
+        }
     }
 
     #[test]

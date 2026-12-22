@@ -1,0 +1,139 @@
+{
+ "name": "05_fire_water",
+ "received_wire": true,
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    6,
+    12
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    1,
+    4,
+    0
+   ],
+   "to": [
+    1,
+    5,
+    0
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    0
+   ],
+   "to": [
+    -1,
+    5,
+    0
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    0,
+    4,
+    1
+   ],
+   "to": [
+    0,
+    5,
+    1
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -1
+   ],
+   "to": [
+    0,
+    5,
+    -1
+   ],
+   "state": "minecraft:glass"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect clear @p minecraft:fire_resistance"
+   ]
+  },
+  {
+   "tick": 5,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     0
+    ],
+    "state": "minecraft:fire"
+   }
+  },
+  {
+   "tick": 30,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     0
+    ],
+    "state": "minecraft:water"
+   }
+  },
+  {
+   "tick": 50,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     0
+    ],
+    "state": "minecraft:air"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": ""
+  }
+ ]
+}

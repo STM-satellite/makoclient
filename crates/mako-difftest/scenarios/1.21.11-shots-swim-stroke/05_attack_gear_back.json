@@ -1,0 +1,227 @@
+{
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_hold_player": true,
+ "swim": true,
+ "fall": true,
+ "camera_pos": true,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword"
+  }
+ ],
+ "armor": [
+  {
+   "slot": 0,
+   "item": "minecraft:iron_boots"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:iron_leggings"
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:iron_chestplate"
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:iron_helmet"
+  }
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 8.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    44
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    -4,
+    14,
+    44
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    14,
+    44
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    12,
+    43
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    14,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    44
+   ],
+   "to": [
+    4,
+    14,
+    44
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": "WRL",
+   "f5": 1
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w00"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w01"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w02"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w03"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w04"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w05"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w06"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w07"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w08"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w09"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w10"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w11"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w12"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w13"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w14"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w15"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w16"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w17"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w18"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRL",
+   "screenshot": "w19"
+  }
+ ],
+ "name": "05_attack_gear_back"
+}

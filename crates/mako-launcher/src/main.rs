@@ -157,15 +157,8 @@ impl Launcher {
             return Ok(());
         };
         let before = self.preferences.clone();
-        let recovery = self.preferences.record_session(ended.failed);
-        if recovery.safe_mode {
-            let mut warning = String::from(
-                "The game crashed twice in a row, so Mako is in safe mode. All mods are off and graphics are on default settings. Nothing was deleted.",
-            );
-            if recovery.api_dropped {
-                warning.push_str(" The graphics API is back on automatic.");
-            }
-            warning.push_str(" Press Turn them back on when you are ready.");
+        let recovery = self.preferences.record_exit(ended.failed, ended.exit_code);
+        if let Some(warning) = recovery.warning() {
             self.warning = Some(warning);
         }
         if self.preferences != before
@@ -255,6 +248,7 @@ fn start_quick_setup(
                 download::GameFiles::Own(dir) => Some(dir),
                 _ => None,
             },
+            exit_note_dir: crash::client_dir().map(|dir| dir.join("telemetry")),
         };
         let handle = app.clone();
         launcher.quick_setup.start(job, move |report, machine| {

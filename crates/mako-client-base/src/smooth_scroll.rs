@@ -48,6 +48,17 @@ impl SmoothScroll {
         self.target = 0.0;
     }
 
+    /// Goes straight to `offset`; the next `set_max` limits it to the content.
+    pub fn jump(&mut self, offset: f32) {
+        let offset = if offset.is_finite() {
+            offset.max(0.0)
+        } else {
+            0.0
+        };
+        self.offset = offset;
+        self.target = offset;
+    }
+
     pub fn finish(&mut self) {
         self.offset = self.target;
     }

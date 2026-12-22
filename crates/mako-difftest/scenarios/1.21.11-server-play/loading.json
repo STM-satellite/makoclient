@@ -1,0 +1,296 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "presses": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "floor_join",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "presses": [],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "state",
+    "name": "at40"
+   }
+  ],
+  "end": 6000,
+  "end_ticks": 140,
+  "all_frames": true,
+  "floor": true
+ },
+ {
+  "name": "floor_1s",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 1000,
+    "kind": "chunk",
+    "floor": true
+   }
+  ],
+  "presses": [],
+  "steps": [
+   {
+    "tick": 5,
+    "do": "state",
+    "name": "early"
+   }
+  ],
+  "end": 8000,
+  "end_ticks": 180,
+  "all_frames": true,
+  "no_chunk": true
+ },
+ {
+  "name": "floor_5s",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 5000,
+    "kind": "chunk",
+    "floor": true
+   }
+  ],
+  "presses": [],
+  "steps": [
+   {
+    "tick": 5,
+    "do": "state",
+    "name": "early"
+   }
+  ],
+  "end": 12000,
+  "end_ticks": 260,
+  "all_frames": true,
+  "no_chunk": true
+ },
+ {
+  "name": "floor_10s",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 10000,
+    "kind": "chunk",
+    "floor": true
+   }
+  ],
+  "presses": [],
+  "steps": [
+   {
+    "tick": 5,
+    "do": "state",
+    "name": "early"
+   }
+  ],
+  "end": 18000,
+  "end_ticks": 380,
+  "all_frames": true,
+  "no_chunk": true
+ },
+ {
+  "name": "empty_1s",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 1000,
+    "kind": "chunk"
+   }
+  ],
+  "presses": [],
+  "steps": [],
+  "end": 34000,
+  "end_ticks": 700,
+  "all_frames": true,
+  "no_chunk": true
+ },
+ {
+  "name": "respawn_keep",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "kind": "raw",
+    "id": 129,
+    "hex": "0101163fd000000000000001096d616b6f3a746573743fb999999999999a00",
+    "at": 2000
+   },
+   {
+    "kind": "raw",
+    "id": 97,
+    "hex": "01000001010164070132090341500000110340800000ff",
+    "at": 2000
+   },
+   {
+    "kind": "respawn",
+    "keep": 3,
+    "at": 3000
+   },
+   {
+    "kind": "chunk",
+    "at": 4000
+   },
+   {
+    "kind": "raw",
+    "id": 129,
+    "hex": "0101163fd000000000000001096d616b6f3a746573743fb999999999999a00",
+    "at": 7000
+   },
+   {
+    "kind": "raw",
+    "id": 97,
+    "hex": "01000001010164070132090341500000110340800000ff",
+    "at": 7000
+   },
+   {
+    "kind": "respawn",
+    "keep": 0,
+    "at": 8000
+   },
+   {
+    "kind": "chunk",
+    "at": 9000
+   },
+   {
+    "kind": "raw",
+    "id": 129,
+    "hex": "0101163fd000000000000001096d616b6f3a746573743fb999999999999a00",
+    "at": 12000
+   },
+   {
+    "kind": "raw",
+    "id": 97,
+    "hex": "01000001010164070132090341500000110340800000ff",
+    "at": 12000
+   },
+   {
+    "kind": "respawn",
+    "keep": 1,
+    "at": 13000
+   },
+   {
+    "kind": "chunk",
+    "at": 14000
+   },
+   {
+    "kind": "raw",
+    "id": 129,
+    "hex": "0101163fd000000000000001096d616b6f3a746573743fb999999999999a00",
+    "at": 17000
+   },
+   {
+    "kind": "raw",
+    "id": 97,
+    "hex": "01000001010164070132090341500000110340800000ff",
+    "at": 17000
+   },
+   {
+    "kind": "respawn",
+    "keep": 2,
+    "at": 18000
+   },
+   {
+    "kind": "chunk",
+    "at": 19000
+   }
+  ],
+  "presses": [],
+  "steps": [
+   {
+    "tick": 55,
+    "do": "state",
+    "name": "before3"
+   },
+   {
+    "tick": 65,
+    "do": "state",
+    "name": "loading3"
+   },
+   {
+    "tick": 68,
+    "do": "shot",
+    "name": "plain_respawn3"
+   },
+   {
+    "tick": 85,
+    "do": "state",
+    "name": "after3"
+   },
+   {
+    "tick": 155,
+    "do": "state",
+    "name": "before0"
+   },
+   {
+    "tick": 165,
+    "do": "state",
+    "name": "loading0"
+   },
+   {
+    "tick": 168,
+    "do": "shot",
+    "name": "plain_respawn0"
+   },
+   {
+    "tick": 185,
+    "do": "state",
+    "name": "after0"
+   },
+   {
+    "tick": 255,
+    "do": "state",
+    "name": "before1"
+   },
+   {
+    "tick": 265,
+    "do": "state",
+    "name": "loading1"
+   },
+   {
+    "tick": 268,
+    "do": "shot",
+    "name": "plain_respawn1"
+   },
+   {
+    "tick": 285,
+    "do": "state",
+    "name": "after1"
+   },
+   {
+    "tick": 355,
+    "do": "state",
+    "name": "before2"
+   },
+   {
+    "tick": 365,
+    "do": "state",
+    "name": "loading2"
+   },
+   {
+    "tick": 368,
+    "do": "shot",
+    "name": "plain_respawn2"
+   },
+   {
+    "tick": 385,
+    "do": "state",
+    "name": "after2"
+   }
+  ],
+  "end": 23000,
+  "end_ticks": 480,
+  "all_frames": true
+ }
+]

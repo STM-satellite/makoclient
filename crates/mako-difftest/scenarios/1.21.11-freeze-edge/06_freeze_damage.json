@@ -1,0 +1,60 @@
+{
+ "name": "freeze_damage",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "freeze": true,
+ "fall": true,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    30,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    5
+   ],
+   "to": [
+    3,
+    6,
+    20
+   ],
+   "state": "minecraft:powder_snow"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "W"
+  },
+  {
+   "ticks": 370,
+   "keys": ""
+  },
+  {
+   "ticks": 60,
+   "keys": "S"
+  },
+  {
+   "ticks": 80,
+   "keys": ""
+  }
+ ],
+ "attrs": true,
+ "received_wire": true
+}

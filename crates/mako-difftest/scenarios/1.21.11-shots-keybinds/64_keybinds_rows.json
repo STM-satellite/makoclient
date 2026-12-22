@@ -1,0 +1,143 @@
+{
+ "name": "keybinds_rows",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "keybinds"
+   }
+  },
+  {
+   "tick": 25,
+   "ui": {
+    "scroll": -1
+   }
+  },
+  {
+   "tick": 31,
+   "ui": {
+    "scroll": -16
+   }
+  },
+  {
+   "tick": 37,
+   "ui": {
+    "scroll": -16
+   }
+  },
+  {
+   "tick": 43,
+   "ui": {
+    "scroll": -16
+   }
+  },
+  {
+   "tick": 49,
+   "ui": {
+    "scroll": -16
+   }
+  },
+  {
+   "tick": 55,
+   "ui": {
+    "scroll": -16
+   }
+  },
+  {
+   "tick": 61,
+   "ui": {
+    "scroll": -16
+   }
+  },
+  {
+   "tick": 67,
+   "ui": {
+    "scroll": -16
+   }
+  },
+  {
+   "tick": 73,
+   "ui": {
+    "scroll": -16
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "rows0"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "notch1"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "rows1"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "rows2"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "rows3"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "rows4"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "rows5"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "rows6"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "rows7"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "rows8"
+  }
+ ]
+}

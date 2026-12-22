@@ -47,7 +47,7 @@ impl Dir {
         })
     }
 
-    const fn normal(self) -> [f32; 3] {
+    pub(crate) const fn normal(self) -> [f32; 3] {
         match self {
             Dir::Up => [0.0, 1.0, 0.0],
             Dir::Down => [0.0, -1.0, 0.0],
@@ -192,22 +192,25 @@ impl Default for BlockstateKind {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Blockstate {
     kind: BlockstateKind,
+    /// Per variant or case, the models a block's position picks between with their weights;
+    /// empty when there is one.
+    alternatives: Vec<Vec<(u32, Variant)>>,
 }
 
 impl Blockstate {
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         let root: Value = serde_json::from_slice(bytes).ok()?;
+        let mut alternatives = Vec::new();
         if let Some(variants) = root.get("variants").and_then(Value::as_object) {
             let mut out = Vec::with_capacity(variants.len());
             for (key, value) in variants {
-                let first = match value {
-                    Value::Array(list) => list.first()?,
-                    other => other,
-                };
-                out.push((key.clone(), parse_variant(first)?));
+                let (first, others) = parse_apply(value)?;
+                out.push((key.clone(), first));
+                alternatives.push(others);
             }
             return Some(Self {
                 kind: BlockstateKind::Variants(out),
+                alternatives,
             });
         }
         let cases = root.get("multipart")?.as_array()?;
@@ -217,16 +220,45 @@ impl Blockstate {
                 Some(w) => Some(parse_when(w, 0)?),
                 None => None,
             };
-            let apply_val = match case.get("apply")? {
-                Value::Array(list) => list.first()?,
-                other => other,
-            };
-            let apply = parse_variant(apply_val)?;
+            let (apply, others) = parse_apply(case.get("apply")?)?;
             out.push(MultipartCase { when, apply });
+            alternatives.push(others);
         }
         Some(Self {
             kind: BlockstateKind::Multipart(out),
+            alternatives,
         })
+    }
+
+    pub fn is_multipart(&self) -> bool {
+        matches!(self.kind, BlockstateKind::Multipart(_))
+    }
+
+    /// The parts of this state's model in order, each with the weighted models a block's
+    /// position picks between. `None` when no part has more than one.
+    pub fn choices<'a>(
+        &'a self,
+        properties: &[(&str, &str)],
+    ) -> Option<Vec<Vec<(u32, &'a Variant)>>> {
+        let resolved = self.resolve(properties);
+        let parts: Vec<_> = resolved
+            .into_iter()
+            .map(|chosen| {
+                let at = match &self.kind {
+                    BlockstateKind::Variants(list) => {
+                        list.iter().position(|(_, v)| std::ptr::eq(v, chosen))
+                    }
+                    BlockstateKind::Multipart(cases) => {
+                        cases.iter().position(|c| std::ptr::eq(&c.apply, chosen))
+                    }
+                };
+                match at.and_then(|at| self.alternatives.get(at)) {
+                    Some(list) if list.len() > 1 => list.iter().map(|(w, v)| (*w, v)).collect(),
+                    _ => vec![(1, chosen)],
+                }
+            })
+            .collect();
+        parts.iter().any(|part| part.len() > 1).then_some(parts)
     }
 
     pub fn variant(&self, key: &str) -> Option<&Variant> {
@@ -312,6 +344,24 @@ fn parse_when(value: &Value, depth: usize) -> Option<When> {
         conds.push((k.clone(), vals));
     }
     Some(When::Match(conds))
+}
+
+/// The most models one list may offer a position.
+const MAX_ALTERNATIVES: usize = 64;
+
+/// A blockstate's `apply` value: the model it shows by default, and every model with its
+/// weight when it is a list.
+fn parse_apply(value: &Value) -> Option<(Variant, Vec<(u32, Variant)>)> {
+    let Value::Array(list) = value else {
+        return Some((parse_variant(value)?, Vec::new()));
+    };
+    let mut alternatives = Vec::with_capacity(list.len().min(MAX_ALTERNATIVES));
+    for entry in list.iter().take(MAX_ALTERNATIVES) {
+        let weight = entry.get("weight").and_then(Value::as_u64).unwrap_or(1);
+        let weight = u32::try_from(weight.clamp(1, 1 << 20)).unwrap_or(1);
+        alternatives.push((weight, parse_variant(entry)?));
+    }
+    Some((alternatives.first()?.1.clone(), alternatives))
 }
 
 fn parse_variant(value: &Value) -> Option<Variant> {
@@ -1092,5 +1142,29 @@ mod tests {
         let merged = bake_variants(&mut reader(&files), &post_and_two).unwrap();
         assert_eq!(merged.quads.len(), 3);
         assert_eq!(merged.quads[0].texture, "oak_planks");
+    }
+
+    #[test]
+    fn a_list_offers_its_models_with_their_weights() {
+        let state = Blockstate::parse(
+            br#"{"variants": {"": [{"model": "a"}, {"model": "b", "y": 90, "weight": 3}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(state.resolve(&[])[0].model, "a");
+        let parts = state.choices(&[]).unwrap();
+        let listed: Vec<_> = parts[0]
+            .iter()
+            .map(|(w, v)| (*w, v.model.as_str()))
+            .collect();
+        assert_eq!(listed, [(1, "a"), (3, "b")]);
+        let plain = Blockstate::parse(br#"{"variants": {"": {"model": "a"}}}"#).unwrap();
+        assert!(plain.choices(&[]).is_none());
+        let multipart = Blockstate::parse(
+            br#"{"multipart": [{"apply": [{"model": "a"}, {"model": "b"}]}, {"apply": {"model": "c"}}]}"#,
+        )
+        .unwrap();
+        assert!(multipart.is_multipart());
+        let parts = multipart.choices(&[]).unwrap();
+        assert_eq!([parts[0].len(), parts[1].len()], [2, 1]);
     }
 }

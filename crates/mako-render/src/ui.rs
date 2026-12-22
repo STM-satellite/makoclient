@@ -11,6 +11,15 @@ use crate::queue_gate::GatedQueue;
 const ATLAS_SIZE: u32 = 1024;
 const GUI_WIDTH: u32 = mako_assets::GUI_ATLAS_SIZE;
 const GUI_HEIGHT: u32 = mako_assets::GUI_ATLAS_HEIGHT;
+/// Rows `set_gui` copies, as (first row, count). The glyph and skull rows between them are
+/// filled while the game runs.
+const GUI_UPLOADS: [(u32, u32); 2] = [
+    (0, mako_assets::GUI_GLYPH_TOP),
+    (
+        mako_assets::GUI_ICONS_EXTRA_TOP,
+        mako_assets::GUI_ICONS_EXTRA_HEIGHT,
+    ),
+];
 /// The size of the pictures callers hand in (server favicons); they are stored at twice that, see `ICON_CELL`.
 pub const ICON_SIZE: u32 = 64;
 /// One slot of the icon texture. 128 keeps a 128x128 picture (the unknown server and pack icons) sharp, as the real
@@ -118,13 +127,18 @@ pub struct Ui {
     width: f32,
     height: f32,
     clip: [f32; 4],
+    icon_nudge: f32,
     glint_time: f32,
     glint_tint: Color,
+    /// The 1.21.11 item glint's clock and Glint Strength.
+    item_glint: (crate::v774::GlintClock, f32),
     cells: HashMap<u64, u32>,
     cells_full: bool,
     cell_uploads: Vec<(u32, Box<[u8; mako_assets::GLYPH_CELL_BYTES]>)>,
     blurs: bool,
     mc: Option<mc_text::McState>,
+    /// The game font while it is set aside, see `swap_mc_font`.
+    parked_mc: Option<mc_text::McState>,
     /// Where each baked particle shape sits in the glyph atlas, small and large; baked on first use.
     particles: [[Option<[f32; 4]>; 2]; PARTICLE_SHAPES],
 }
@@ -154,13 +168,16 @@ impl Ui {
             width: 1.0,
             height: 1.0,
             clip: NO_CLIP,
+            icon_nudge: 0.0,
             glint_time: 0.0,
             glint_tint: VANILLA_GLINT_TINT,
+            item_glint: (crate::v774::GlintClock::new(0.0, 0.5), 0.75),
             cells: HashMap::new(),
             cells_full: false,
             cell_uploads: Vec::new(),
             blurs: false,
             mc: None,
+            parked_mc: None,
             particles: [[None; 2]; PARTICLE_SHAPES],
         }
     }
@@ -171,6 +188,11 @@ impl Ui {
         } else {
             VANILLA_GLINT_TINT
         };
+    }
+
+    /// The moment and the Glint Strength of the 1.21.11 item glint ([`Self::glint_icon`]).
+    pub fn set_item_glint(&mut self, clock: crate::v774::GlintClock, strength: f32) {
+        self.item_glint = (clock, strength);
     }
 
     pub fn set_glint_time(&mut self, seconds: f32) {
@@ -184,6 +206,7 @@ impl Ui {
         self.blur_split = None;
         self.invert = 0..0;
         self.clip = NO_CLIP;
+        self.icon_nudge = 0.0;
         if self.cells_full {
             self.cells_full = false;
             self.cells.clear();
@@ -215,12 +238,36 @@ impl Ui {
         }
     }
 
+    /// Moves where `icon` samples by this many texels until the next `begin`. A 64 texel icon
+    /// drawn 32 pixels wide puts every pixel centre between two texels, and each column of slots
+    /// would round its own way.
+    pub fn set_icon_nudge(&mut self, texels: f32) {
+        self.icon_nudge = texels;
+    }
+
     pub fn set_clip(&mut self, rect: Option<(f32, f32, f32, f32)>) {
         let s = self.scale;
         self.clip = match rect {
             Some((x, y, w, h)) => [x * s, y * s, (x + w) * s, (y + h) * s],
             None => NO_CLIP,
         };
+    }
+
+    /// Clips to `rect` inside the clip already set, and gives that one back for `restore_clip`.
+    pub fn narrow_clip(&mut self, (x, y, w, h): (f32, f32, f32, f32)) -> [f32; 4] {
+        let old = self.clip;
+        let s = self.scale;
+        self.clip = [
+            old[0].max(x * s),
+            old[1].max(y * s),
+            old[2].min((x + w) * s),
+            old[3].min((y + h) * s),
+        ];
+        old
+    }
+
+    pub fn restore_clip(&mut self, clip: [f32; 4]) {
+        self.clip = clip;
     }
 
     pub fn line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: Color) {
@@ -295,6 +342,15 @@ impl Ui {
         (self.quad_count() * 6) as u32
     }
 
+    /// Drops everything drawn so far this frame, for a screen that replaces what is under it.
+    pub fn discard(&mut self) {
+        self.vertices.clear();
+        self.blurs = false;
+        self.model_split = None;
+        self.blur_split = None;
+        self.invert = 0..0;
+    }
+
     pub fn begin_invert(&mut self) {
         let at = self.index_count();
         self.invert = at..at;
@@ -302,6 +358,11 @@ impl Ui {
 
     pub fn end_invert(&mut self) {
         self.invert.end = self.index_count();
+    }
+
+    /// The indices blended with what is behind them.
+    pub fn inverted(&self) -> std::ops::Range<u32> {
+        self.invert.clone()
     }
 
     pub fn split_for_models(&mut self) {
@@ -655,8 +716,8 @@ impl Ui {
         let slot = u32::from(slot);
         let (sw, sh) = (ICON_SHEET.0 as f32, ICON_SHEET.1 as f32);
         let (u0, v0) = (
-            (slot % ICON_COLS * ICON_CELL) as f32 / sw,
-            (slot / ICON_COLS * ICON_CELL) as f32 / sh,
+            ((slot % ICON_COLS * ICON_CELL) as f32 + self.icon_nudge) / sw,
+            ((slot / ICON_COLS * ICON_CELL) as f32 + self.icon_nudge) / sh,
         );
         let (u1, v1) = (u0 + ICON_CELL as f32 / sw, v0 + ICON_CELL as f32 / sh);
         for (px, py, u, v) in [
@@ -802,8 +863,9 @@ impl Ui {
     }
 
     /// The glint over a 1.21.11 icon-sheet item: the icon's alpha masks it, and `strength` (the
-    /// game's glint strength option, 0.75 by default) scales the glint picture.
-    pub fn glint_icon(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16, strength: f32) {
+    /// Glint Strength option scales the glint picture ([`Self::set_item_glint`]).
+    pub fn glint_icon(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16) {
+        let (clock, strength) = self.item_glint;
         if w <= 0.0 || h <= 0.0 || slot >= ICON_SLOTS || strength.is_nan() || strength <= 0.0 {
             return;
         }
@@ -826,7 +888,8 @@ impl Ui {
                 pos: [(x + lx) * s, (y + ly) * s],
                 uv: [u, v],
                 color: tint,
-                local: [lx, ly],
+                // The icon is 16 texels of its item, whatever size it is drawn at.
+                local: clock.item_uv([lx / w * 16.0, ly / h * 16.0]),
                 half: [0.0, 0.0],
                 shape: [0.0, 6.3],
                 clip: self.clip,
@@ -1109,7 +1172,7 @@ impl Ui {
     fn reset_atlas(&mut self) {
         self.glyphs.clear();
         self.particles = [[None; 2]; PARTICLE_SHAPES];
-        if let Some(mc) = &mut self.mc {
+        for mc in [&mut self.mc, &mut self.parked_mc].into_iter().flatten() {
             mc.forget_glyphs();
         }
         self.atlas.fill(0);
@@ -1785,21 +1848,24 @@ impl UiRenderer {
         if rgba.len() != (GUI_WIDTH * GUI_HEIGHT * 4) as usize {
             return false;
         }
-        let rows = mako_assets::GUI_GLYPH_TOP;
-        queue.write_texture(
-            self.gui.as_image_copy(),
-            &rgba[..(GUI_WIDTH * rows * 4) as usize],
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(GUI_WIDTH * 4),
-                rows_per_image: Some(rows),
-            },
-            wgpu::Extent3d {
-                width: GUI_WIDTH,
-                height: rows,
-                depth_or_array_layers: 1,
-            },
-        );
+        for (top, rows) in GUI_UPLOADS {
+            let mut destination = self.gui.as_image_copy();
+            destination.origin.y = top;
+            queue.write_texture(
+                destination,
+                &rgba[(GUI_WIDTH * top * 4) as usize..(GUI_WIDTH * (top + rows) * 4) as usize],
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(GUI_WIDTH * 4),
+                    rows_per_image: Some(rows),
+                },
+                wgpu::Extent3d {
+                    width: GUI_WIDTH,
+                    height: rows,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         true
     }
 
@@ -2084,6 +2150,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_nudged_icon_samples_clear_of_texel_edges_in_every_column() {
+        for scale in [1.0, 2.0, 3.0, 4.0] {
+            let texels: Vec<Vec<u32>> = (0..9u16)
+                .map(|column| {
+                    let mut ui = Ui::new();
+                    ui.begin(1708, 960, scale);
+                    ui.set_icon_nudge(0.125);
+                    let x = 48.0 + 18.0 * f32::from(column);
+                    ui.icon(x, 100.0, 16.0, 16.0, column, [1.0; 4]);
+                    let (left, right) = (&ui.vertices[0], &ui.vertices[1]);
+                    let cell = (u32::from(column) % ICON_COLS * ICON_CELL) as f32;
+                    let width = right.pos[0] - left.pos[0];
+                    (0..width as u32)
+                        .map(|pixel| {
+                            let along = (pixel as f32 + 0.5) / width;
+                            let u = left.uv[0] + along * (right.uv[0] - left.uv[0]);
+                            let at = u * ICON_SHEET.0 as f32 - cell;
+                            assert!(
+                                (0.1..=0.9).contains(&at.fract()),
+                                "scale {scale} column {column} pixel {pixel}: {at}"
+                            );
+                            at as u32
+                        })
+                        .collect()
+                })
+                .collect();
+            assert!(texels.iter().all(|column| *column == texels[0]), "{scale}");
+        }
+    }
+
+    #[test]
+    fn high_resolution_item_icons_are_uploaded() {
+        let first = mako_assets::GUI_ICONS_EXTRA_TOP;
+        let last = first + mako_assets::GUI_ICONS_EXTRA_HEIGHT - 1;
+        for row in [first, last] {
+            assert!(
+                GUI_UPLOADS
+                    .iter()
+                    .any(|(top, rows)| (*top..top + rows).contains(&row))
+            );
+        }
+    }
+
+    #[test]
     fn theme_pictures_fill_the_screen_without_stretching() {
         assert_eq!(cover(16.0 / 9.0, 16.0 / 9.0), (0.5, 0.5));
         let (u, v) = cover(2.0, 1.0);
@@ -2110,9 +2220,10 @@ mod tests {
     fn an_icon_glint_is_one_quad_masked_by_the_icon_and_scaled_by_the_strength() {
         let mut ui = Ui::new();
         ui.begin(100, 100, 2.0);
-        ui.glint_icon(3.0, 4.0, 16.0, 16.0, 5, 0.75);
+        ui.glint_icon(3.0, 4.0, 16.0, 16.0, 5);
         assert_eq!(ui.vertices.len(), 4);
-        assert_eq!(ui.vertices[2].local, [16.0, 16.0]);
+        let clock = crate::v774::GlintClock::new(0.0, 0.5);
+        assert_eq!(ui.vertices[2].local, clock.item_uv([16.0, 16.0]));
         assert_eq!(ui.vertices[2].pos, [38.0, 40.0]);
         assert!(
             ui.vertices
@@ -2120,9 +2231,11 @@ mod tests {
                 .all(|v| v.color == [0.75, 0.75, 0.75, 1.0])
         );
         ui.begin(100, 100, 2.0);
-        ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5, 0.0);
-        ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5, f32::NAN);
-        ui.glint_icon(0.0, 0.0, 16.0, 16.0, u16::MAX, 0.75);
+        ui.glint_icon(0.0, 0.0, 16.0, 16.0, u16::MAX);
+        ui.set_item_glint(clock, 0.0);
+        ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5);
+        ui.set_item_glint(clock, f32::NAN);
+        ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5);
         assert!(ui.vertices.is_empty());
     }
 

@@ -239,7 +239,8 @@ impl ItemUser {
 /// (the item id unless the item has a `use_cooldown` group).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ItemCooldowns {
-    groups: Vec<(String, u32)>,
+    /// Group, ticks left, ticks it started with.
+    groups: Vec<(String, u32, u32)>,
 }
 
 impl ItemCooldowns {
@@ -249,24 +250,35 @@ impl ItemCooldowns {
 
     /// A Cooldown packet; 0 ticks clears the group.
     pub fn set(&mut self, group: &str, ticks: i32) {
-        self.groups.retain(|(name, _)| name != group);
+        self.groups.retain(|(name, ..)| name != group);
         if let Ok(ticks) = u32::try_from(ticks)
             && ticks > 0
         {
-            self.groups.push((group.to_string(), ticks));
+            self.groups.push((group.to_string(), ticks, ticks));
         }
     }
 
     pub fn is_cooling(&self, group: &str) -> bool {
-        self.groups.iter().any(|(name, _)| name == group)
+        self.groups.iter().any(|(name, ..)| name == group)
+    }
+
+    /// How much of the group's cooldown is left, from 1 to 0, `partial` of a
+    /// tick after the last tick.
+    pub fn fraction(&self, group: &str, partial: f32) -> f32 {
+        self.groups
+            .iter()
+            .find(|(name, ..)| name == group)
+            .map_or(0.0, |&(_, left, total)| {
+                ((left as f32 - partial) / total as f32).clamp(0.0, 1.0)
+            })
     }
 
     /// Once per client tick: a cooldown of n ticks covers the n - 1 tick ends after it arrived.
     pub fn tick(&mut self) {
-        for (_, ticks) in &mut self.groups {
+        for (_, ticks, _) in &mut self.groups {
             *ticks -= 1;
         }
-        self.groups.retain(|(_, ticks)| *ticks > 0);
+        self.groups.retain(|(_, ticks, _)| *ticks > 0);
     }
 }
 

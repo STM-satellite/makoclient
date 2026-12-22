@@ -13,9 +13,9 @@ The first model cosmetics. Each folder is one hat in the form the cosmetic catal
 | --- | --- | --- | --- | --- |
 | Shark Fin Beanie (Mako blue, white teeth, stepped fin) | `hat_shark_beanie` | 8 | 64 × 64 | 700 |
 | Gold Crown (ruby and sapphires) | `hat_gold_crown` | 18 | 64 × 64 | 900 |
-| Top Hat (blue band, gold buckle) | `hat_top_hat` | 9 | 64 × 64 | 600 |
+| Top Hat (blue band, gold buckle) | `hat_top_hat` | 13 | 64 × 64 | 600 |
 | Halo (floating ring) | `hat_halo` | 16 | 64 × 64 | 800 |
-| Pirate Tricorn (gold trim, skull) | `hat_tricorn` | 10 | 64 × 64 | 700 |
+| Pirate Tricorn (gold trim, skull) | `hat_tricorn` | 14 | 64 × 64 | 700 |
 | Cozy Winter Hat (ear flaps, pompom) | `hat_winter` | 14 | 64 × 64 | 500 |
 
 All six are our own designs. The prices are placeholders for the founder to change in `item.json`. Nothing here is uploaded: publishing is a separate step (`tools\publish-cosmetics.ps1 brand\cosmetics\hats\hat_halo -DryRun`, then without `-DryRun`).
@@ -25,7 +25,7 @@ All six are our own designs. The prices are placeholders for the founder to chan
 ## Making a hat in Blockbench
 
 1. New model, format **Bedrock Entity**, format version 1.12 or newer. Use a 64 × 64 texture; boxes of the same size can share one texture region.
-2. Build on the standard player: the head cube sits at y 24 to 32, the model faces north (-z). A hat is a bone with a few cubes above and around the head. Put cubes that wrap the head at least 0.6 outside it (`inflate`), so they do not share a plane with the skin's hat layer (0.5).
+2. Build on the standard player: the head cube sits at y 24 to 32, the model faces north (-z). A hat is a bone with a few cubes around and above the head. The head goes into the hat: start it at about y 29, just above the eyes (y 27 to 28), and make it wider than the head, so it does not sit on top. Put cubes that wrap the head at least 0.6 outside it (`inflate`), so they do not share a plane with the skin's hat layer (0.5).
 3. Paint the texture. Cube faces may use box UV or per-face UV; every face must stay inside the texture.
 4. Export the Bedrock geometry as `geometry.json`, save the texture as `texture.png`, and add `item.json` (copy one from this folder).
 5. Check it: `tools\publish-cosmetics.ps1 <folder> -DryRun`. The game checks the same limits again when it loads the item.

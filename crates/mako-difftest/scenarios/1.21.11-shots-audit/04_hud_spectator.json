@@ -1,0 +1,84 @@
+{
+ "name": "hud_spectator",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:chest"
+  },
+  {
+   "from": [
+    3,
+    4,
+    3
+   ],
+   "to": [
+    3,
+    6,
+    3
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "gamemode": "spectator"
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @p",
+  "fill 0 5 3 0 5 3 minecraft:air",
+  "fill 3 4 3 3 6 3 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -40.0,
+   "screenshot": "air"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "pitch": 0.0,
+   "screenshot": "chest"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": -45.0,
+   "pitch": 0.0,
+   "screenshot": "stone"
+  }
+ ]
+}

@@ -1,0 +1,139 @@
+{
+ "name": "rise",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    12
+   ],
+   "to": [
+    14,
+    14,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:mannequin 0.0 4 5.0 {NoAI:1b,Silent:1b,Tags:[\"m\"],Rotation:[90f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"},NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~0.3 ~"
+   ]
+  },
+  {
+   "tick": 21,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~0.3 ~"
+   ]
+  },
+  {
+   "tick": 22,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~0.3 ~"
+   ]
+  },
+  {
+   "tick": 23,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~0.3 ~"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~0.3 ~"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~0.3 ~"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~0.3 ~"
+   ]
+  },
+  {
+   "tick": 27,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~0.3 ~"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~0.3 ~"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~0.3 ~"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "t00"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t04"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t08"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t12"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "t20"
+  }
+ ]
+}

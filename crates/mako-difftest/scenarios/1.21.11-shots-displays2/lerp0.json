@@ -1,0 +1,73 @@
+{
+ "name": "lerp0",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:block_display 3.0 4 6.0 {block_state:{Name:\"minecraft:gold_block\"},teleport_duration:0,Tags:[\"m\"]}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp @e[tag=m] -3.0 4 6.0 90 0"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "t00"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t02"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t04"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t06"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t10"
+  }
+ ]
+}

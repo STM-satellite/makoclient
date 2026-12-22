@@ -4,13 +4,15 @@
 //! `mako-particles`; the sprites come from a sheet built from the player's own
 //! 1.21.11 particle textures.
 
+use mako_particles::firework;
 use mako_particles::spawn::{
     BLOCK_DUST, BUBBLE, CLOUD, CRIT, CRIT_MAGIC, DROPLET, EXPLOSION_NORMAL, FLAME, HEART, SMOKE,
     SMOKE_LARGE,
 };
 use mako_particles::{Anim, Behaviour, Particle, ParticleSystem, Rng, Setting, Sprite, make};
 use mako_protocol::v774::metadata::ParticleData;
-use mako_protocol::v774::play::clientbound::LevelParticles;
+use mako_protocol::v774::play::clientbound::{Explosion, LevelParticles};
+use mako_protocol::v774::slot::FireworkExplosion;
 use mako_render::ParticleBatch;
 use mako_world::World;
 
@@ -26,6 +28,9 @@ const ID_CRIT: i32 = 6;
 const ID_DAMAGE_INDICATOR: i32 = 7;
 const ID_ENCHANTED_HIT: i32 = 18;
 const ID_EXPLOSION_EMITTER: i32 = 22;
+const ID_GUST: i32 = 24;
+const ID_GUST_EMITTER_LARGE: i32 = 26;
+const ID_GUST_EMITTER_SMALL: i32 = 27;
 const ID_EXPLOSION: i32 = 23;
 const ID_FLAME: i32 = 32;
 const ID_HEART: i32 = 45;
@@ -57,8 +62,19 @@ const SPLASH_FRAMES: usize = 4;
 const SPLASH_LIFETIME: i32 = 6;
 
 const NEAR_SQUARED: f64 = 32.0 * 32.0;
-const FAR_SQUARED: f64 = 512.0 * 512.0;
+/// The particle types that are shown at any distance and whatever the Particles option says
+/// (block marker, damage indicator, elder guardian, explosions, gusts, sonic boom, sculk charge
+/// and pop, vibration, campfire smoke, poof, spit, squid inks, sweep, glow, waxing, scraping,
+/// electric spark, trial spawner detection, vault connection, ominous spawning).
+const FORCED: [i32; 28] = [
+    2, 7, 17, 22, 23, 24, 26, 27, 28, 38, 39, 48, 57, 63, 64, 65, 75, 76, 97, 98, 99, 100, 101,
+    102, 106, 107, 108, 110,
+];
 const MAX_PER_PACKET: i32 = 1000;
+const MAX_DEBRIS: i32 = 512;
+const MAX_STARS: usize = 64;
+const ID_FLASH: i32 = 42;
+const MAX_DEBRIS_RADIUS: f64 = 64.0;
 const MAX_EMITTERS: usize = 64;
 /// How much of the player's motion a sprint piece takes (fitted to the real client).
 const SPRINT_PUSH: f64 = 0.0711;
@@ -75,7 +91,9 @@ const ARROW_RING_ONE_IN: u32 = 3;
 /// A ring's start velocity upward and its least life in ticks (first fit, from the same series).
 const ARROW_RING_RISE: [f64; 3] = [0.0, 0.05, 0.0];
 const ARROW_RING_LIFE: i32 = 18;
-const SPLASH_POTION_PIECES: usize = 8;
+const ITEM_BURST_PIECES: usize = 8;
+const ID_SHRIEK: i32 = 103;
+const SHRIEK_EVERY: i32 = 5;
 const SPLASH_POTION_SPELLS: usize = 100;
 const EXPLOSION_EMITTER_TICKS: i32 = 8;
 const EXPLOSION_EMITTER_CHILDREN: usize = 6;
@@ -142,6 +160,7 @@ enum Kind {
     Sweep,
     Explosion,
     ExplosionEmitter,
+    Gusts(bool),
     Damage,
 }
 
@@ -155,6 +174,8 @@ fn kind(id: i32) -> Option<Kind> {
         ID_SWEEP_ATTACK => Kind::Sweep,
         ID_EXPLOSION => Kind::Explosion,
         ID_EXPLOSION_EMITTER => Kind::ExplosionEmitter,
+        ID_GUST_EMITTER_LARGE => Kind::Gusts(true),
+        ID_GUST_EMITTER_SMALL => Kind::Gusts(false),
         ID_SMOKE => Kind::Plain(SMOKE),
         ID_LARGE_SMOKE => Kind::Plain(SMOKE_LARGE),
         ID_POOF => Kind::Plain(EXPLOSION_NORMAL),
@@ -181,6 +202,15 @@ enum EmitterKind {
     Explosion {
         pos: [f64; 3],
     },
+    /// A wind burst's gusts: the large emitter throws three a tick for eight ticks, the small one
+    /// three on its first and fourth.
+    Gusts {
+        pos: [f64; 3],
+        large: bool,
+    },
+    Shriek {
+        pos: [f64; 3],
+    },
     /// The totem of undying burst around an entity: the crit burst's tries with totem particles,
     /// for 29 ticks.
     Totem {
@@ -202,6 +232,12 @@ pub struct Effects {
     emitters: Vec<Emitter>,
     /// How many particles blocks asked for through `spawn_id` (for the emitter tests).
     block_spawns: u64,
+    /// Firework stars still to go off: ticks left, place, shape.
+    stars: Vec<(u32, [f64; 3], firework::Explosion)>,
+    /// Explosion debris made since the last tick.
+    debris: i32,
+    /// The camera, for the 32 block limit of particles the client makes itself.
+    viewer: Option<[f64; 3]>,
     requests: Vec<mako_particles::SpawnRequest>,
 }
 
@@ -227,22 +263,53 @@ impl Effects {
             system: {
                 let mut system = ParticleSystem::new(seed);
                 system.sheet_rows = SHEET_ROWS;
+                system.spark_cell = Some(more::SPARK_CELL as i32);
+                system.sparks_always = true;
                 system
             },
             world: World::new(),
             emitters: Vec::new(),
             requests: Vec::with_capacity(64),
             block_spawns: 0,
+            viewer: None,
+            debris: 0,
+            stars: Vec::new(),
         }
     }
 
     pub fn clear(&mut self) {
         self.system.clear();
         self.emitters.clear();
+        self.stars.clear();
     }
 
     pub fn set_setting(&mut self, setting: Setting) {
         self.system.setting = setting;
+    }
+
+    pub fn set_viewer(&mut self, eye: [f64; 3]) {
+        self.viewer = Some(eye);
+    }
+
+    /// Whether one particle of type `id` at `at` is made. Forced types (`long` or the forced
+    /// list) always are. The rest need to be within 32 blocks of the camera and pass the
+    /// Particles option: Decreased keeps two in three; Minimal keeps none, except one in fifteen
+    /// of those sent as always visible.
+    fn admit(&mut self, id: i32, at: [f64; 3], long: bool, always: bool) -> bool {
+        if long || FORCED.contains(&id) {
+            return true;
+        }
+        let far = self.viewer.is_some_and(|eye| {
+            let distance: f64 = [0, 1, 2].map(|i| (eye[i] - at[i]).powi(2)).iter().sum();
+            distance > NEAR_SQUARED
+        });
+        if far {
+            return false;
+        }
+        if always && self.system.setting == Setting::Minimal {
+            return self.system.rng.below(10) == 0 && self.system.rng.below(3) != 0;
+        }
+        self.system.allowed()
     }
 
     fn spawn(&mut self, kind: Kind, pos: [f64; 3], vel: [f64; 3], sprite: Option<Sprite>) {
@@ -260,7 +327,13 @@ impl Effects {
     ) {
         let rng = &mut self.system.rng;
         let particle = match kind {
-            Kind::More(kind) => more::make(kind, pos, vel, data, item, rng),
+            Kind::More(kind) => more::make(kind, pos, vel, data, item, rng).map(|mut p| {
+                // Falling dust takes the colour the game found for its block.
+                if let (More::FallingDust, Some(Sprite::Block { tint, .. })) = (kind, sprite) {
+                    p.colour = tint;
+                }
+                p
+            }),
             Kind::Plain(id) => make(id, pos, vel, None, rng).map(|p| modern(id, p, vel, rng)),
             Kind::Block => {
                 make(BLOCK_DUST, pos, vel, sprite, rng).map(|p| modern(BLOCK_DUST, p, vel, rng))
@@ -312,7 +385,7 @@ impl Effects {
                     particle
                 })
             }
-            Kind::ExplosionEmitter => None,
+            Kind::ExplosionEmitter | Kind::Gusts(_) => None,
         };
         if let Some(particle) = particle {
             self.system.push(particle);
@@ -347,18 +420,9 @@ impl Effects {
             return;
         };
         let at = packet.position;
-        let distance: f64 = [0, 1, 2]
-            .map(|axis| (eye[axis] - at[axis]).powi(2))
-            .iter()
-            .sum();
-        let limit = if packet.long_distance {
-            FAR_SQUARED
-        } else {
-            NEAR_SQUARED
-        };
-        if distance > limit {
-            return;
-        }
+        let id = packet.particle.id;
+        let (long, always) = (packet.long_distance, packet.always_show);
+        self.viewer = Some(eye);
         let sprite = match (&packet.particle.data, kind) {
             (
                 ParticleData::BlockState(state),
@@ -374,30 +438,32 @@ impl Effects {
                 }
             }
             (_, Kind::Block | Kind::Crumble | Kind::Pillar | Kind::Marker) => return,
+            (ParticleData::BlockState(state), Kind::More(More::FallingDust)) => {
+                match block(*state) {
+                    Some(texture) => Some(Sprite::Block {
+                        rect: texture.rect,
+                        tint: texture.tint,
+                    }),
+                    None => return,
+                }
+            }
+            (_, Kind::More(More::FallingDust)) => return,
             (_, Kind::More(More::Item | More::ItemFixed)) if item.is_none() => return,
             _ => None,
         };
-        if kind == Kind::ExplosionEmitter {
-            self.add_emitter(EmitterKind::Explosion { pos: at });
-            return;
-        }
-        let always = packet.always_show;
         // The count is a plain Int. Zero means one particle that uses the
         // offset as its velocity; a negative count gets the same treatment
         // instead of nothing, and a huge one is capped below.
         if packet.count <= 0 {
             let vel = [0, 1, 2].map(|axis| f64::from(packet.offset[axis] * packet.speed));
-            if always || self.system.allowed() {
-                self.spawn_with(kind, at, vel, sprite, &packet.particle.data, item.as_ref());
+            if self.admit(id, at, long, always) {
+                self.spawn_packet(kind, at, vel, sprite, &packet.particle.data, item.as_ref());
             }
             return;
         }
         let speed = f64::from(packet.speed);
         let count = packet.count.min(MAX_PER_PACKET) as usize;
         for _ in 0..count {
-            if !always && !self.system.allowed() {
-                continue;
-            }
             let rng = &mut self.system.rng;
             let pos =
                 [0, 1, 2].map(|axis| at[axis] + rng.gaussian() * f64::from(packet.offset[axis]));
@@ -406,7 +472,27 @@ impl Effects {
                 rng.gaussian() * speed,
                 rng.gaussian() * speed,
             ];
-            self.spawn_with(kind, pos, vel, sprite, &packet.particle.data, item.as_ref());
+            if self.admit(id, pos, long, always) {
+                self.spawn_packet(kind, pos, vel, sprite, &packet.particle.data, item.as_ref());
+            }
+        }
+    }
+
+    fn spawn_packet(
+        &mut self,
+        kind: Kind,
+        pos: [f64; 3],
+        vel: [f64; 3],
+        sprite: Option<Sprite>,
+        data: &ParticleData,
+        item: Option<&ItemTexture>,
+    ) {
+        if kind == Kind::ExplosionEmitter {
+            self.add_emitter(EmitterKind::Explosion { pos });
+        } else if let Kind::Gusts(large) = kind {
+            self.add_emitter(EmitterKind::Gusts { pos, large });
+        } else {
+            self.spawn_with(kind, pos, vel, sprite, data, item);
         }
     }
 
@@ -497,12 +583,54 @@ impl Effects {
 
     /// Like `spawn_id`, with the particle's own data (the colour of a tinted leaf).
     pub fn spawn_id_with(&mut self, id: i32, pos: [f64; 3], vel: [f64; 3], data: &ParticleData) {
-        if !self.system.allowed() {
+        self.spawn_from_client(id, pos, vel, data, false);
+    }
+
+    /// An entity effect swirl of `colour` (0xRRGGBB).
+    pub fn entity_effect(&mut self, id: i32, pos: [f64; 3], colour: i32) {
+        let data = ParticleData::Color(colour | 0xFF00_0000u32 as i32);
+        self.spawn_id_with(id, pos, [0.0; 3], &data);
+    }
+
+    /// Like `spawn_id` for what the game marks as always visible (bubble columns).
+    pub fn spawn_id_always(&mut self, id: i32, pos: [f64; 3], vel: [f64; 3]) {
+        self.spawn_from_client(id, pos, vel, &ParticleData::None, true);
+    }
+
+    /// The dust trickling out under a block that has nothing to hold it.
+    pub fn falling_dust(&mut self, pos: [f64; 3], colour: [f32; 3]) {
+        if !self.admit(more::ID_FALLING_DUST, pos, false, false) {
+            return;
+        }
+        self.block_spawns += 1;
+        let sprite = Sprite::Block {
+            rect: [0.0; 4],
+            tint: colour,
+        };
+        self.spawn_with(
+            Kind::More(More::FallingDust),
+            pos,
+            [0.0; 3],
+            Some(sprite),
+            &ParticleData::None,
+            None,
+        );
+    }
+
+    fn spawn_from_client(
+        &mut self,
+        id: i32,
+        pos: [f64; 3],
+        vel: [f64; 3],
+        data: &ParticleData,
+        always: bool,
+    ) {
+        if !self.admit(id, pos, false, always) {
             return;
         }
         self.block_spawns += 1;
         if let Some(kind) = kind(id) {
-            self.spawn_with(kind, pos, vel, None, data, None);
+            self.spawn_packet(kind, pos, vel, None, data, None);
         }
     }
 
@@ -566,10 +694,183 @@ impl Effects {
             Dust::ExplosionEmitter => (ID_EXPLOSION_EMITTER, Kind::ExplosionEmitter),
         };
         debug_assert_eq!(Some(kind), self::kind(id));
-        if kind == Kind::ExplosionEmitter {
-            self.add_emitter(EmitterKind::Explosion { pos });
-        } else if self.system.allowed() {
-            self.spawn_with(kind, pos, velocity, None, &ParticleData::None, None);
+        if self.admit(id, pos, false, false) {
+            self.spawn_packet(kind, pos, velocity, None, &ParticleData::None, None);
+        }
+    }
+
+    /// The eight pieces a thrown item breaks into at `at` (splash potions and eyes of ender).
+    pub fn item_burst(&mut self, at: [f64; 3], item: &ItemTexture) {
+        for _ in 0..ITEM_BURST_PIECES {
+            let rng = &mut self.system.rng;
+            // Recorded: sideways speeds spread like a gaussian of 0.16, upward 0.0 to 0.2.
+            let vel = [
+                rng.gaussian() * 0.16,
+                rng.unit() * 0.2,
+                rng.gaussian() * 0.16,
+            ];
+            if let Some(mut piece) = more::make(
+                More::ItemFixed,
+                at,
+                [0.0; 3],
+                &ParticleData::None,
+                Some(item),
+                rng,
+            ) {
+                piece.vel = vel;
+                self.system.push(piece);
+            }
+        }
+    }
+
+    /// One block piece thrown with exactly `vel`, living 20 to 39 ticks (the dust a smash attack
+    /// throws up, measured on level event 2013).
+    pub fn thrown_piece(&mut self, pos: [f64; 3], vel: [f64; 3], texture: Texture) {
+        if !self.system.allowed() {
+            return;
+        }
+        let sprite = Sprite::Block {
+            rect: texture.rect,
+            tint: texture.tint,
+        };
+        let rng = &mut self.system.rng;
+        if let Some(mut piece) = make(BLOCK_DUST, pos, [0.0; 3], Some(sprite), rng) {
+            piece.vel = vel;
+            piece.max_age = 20 + rng.below(20) as i32;
+            self.system.push(piece);
+        }
+    }
+
+    /// The ten shriek rings a sculk shrieker sends up from `pos`, one every five ticks.
+    pub fn shriek(&mut self, pos: [f64; 3]) {
+        self.add_emitter(EmitterKind::Shriek { pos });
+    }
+
+    pub fn gaussian(&mut self) -> f64 {
+        self.system.rng.gaussian()
+    }
+
+    /// A firework rocket going off at `at`: its stars one every two ticks, or a puff of two to
+    /// four poofs without any.
+    pub fn firework(&mut self, at: [f64; 3], stars: &[FireworkExplosion]) {
+        if stars.is_empty() {
+            for _ in 0..2 + (self.unit() * 3.0) as usize {
+                let velocity = [self.gaussian() * 0.05, 0.005, self.gaussian() * 0.05];
+                self.spawn_id(ID_POOF, at, velocity);
+            }
+            return;
+        }
+        let colours = |list: &[i32]| list.iter().map(|c| (*c as u32) & 0x00FF_FFFF).collect();
+        for (i, star) in stars.iter().enumerate().take(MAX_STARS) {
+            if self.stars.len() >= MAX_STARS {
+                break;
+            }
+            let shape = match star.shape {
+                1 => firework::Shape::LargeBall,
+                2 => firework::Shape::Star,
+                3 => firework::Shape::Creeper,
+                4 => firework::Shape::Burst,
+                _ => firework::Shape::SmallBall,
+            };
+            self.stars.push((
+                2 * i as u32,
+                at,
+                firework::Explosion {
+                    shape,
+                    flicker: star.has_twinkle,
+                    trail: star.has_trail,
+                    colours: colours(&star.colors),
+                    fades: colours(&star.fade_colors),
+                },
+            ));
+        }
+    }
+
+    /// The spark a flying rocket leaves each tick.
+    pub fn rocket_trail(&mut self, at: [f64; 3], motion: [f64; 3]) {
+        firework::rocket_trail(&mut self.system, at, motion);
+    }
+
+    fn tick_stars(&mut self) {
+        let mut i = 0;
+        while i < self.stars.len() {
+            if self.stars[i].0 > 0 {
+                self.stars[i].0 -= 1;
+                i += 1;
+                continue;
+            }
+            let (_, at, star) = self.stars.remove(i);
+            let first = star.colours.first().copied().unwrap_or(0);
+            firework::burst(&mut self.system, at, std::slice::from_ref(&star));
+            let data = ParticleData::Color(first as i32);
+            self.spawn_id_with(ID_FLASH, at, [0.0; 3], &data);
+        }
+    }
+
+    /// What an Explosion packet shows: one of its particle at the middle and, with all particles
+    /// on, up to 512 pieces a tick of its block particle list inside the radius, thrown outward.
+    /// `air` tells whether a point is in an air block.
+    pub fn explosion_packet(&mut self, packet: &Explosion, air: impl Fn([f64; 3]) -> bool) {
+        let center = packet.center;
+        if !center.iter().all(|v| v.is_finite()) {
+            return;
+        }
+        let id = packet.particle.id;
+        if let Some(kind) = kind(id)
+            && self.admit(id, center, false, false)
+        {
+            self.spawn_packet(
+                kind,
+                center,
+                [1.0, 0.0, 0.0],
+                None,
+                &packet.particle.data,
+                None,
+            );
+        }
+        let radius = f64::from(packet.radius);
+        let total: i64 = packet
+            .block_particles
+            .iter()
+            .map(|entry| i64::from(entry.weight.max(0)))
+            .sum();
+        if self.system.setting != Setting::All || total == 0 || !radius.is_finite() || radius <= 0.0
+        {
+            return;
+        }
+        let radius = radius.min(MAX_DEBRIS_RADIUS);
+        let count = packet.block_count.clamp(0, MAX_DEBRIS - self.debris);
+        self.debris += count;
+        for _ in 0..count {
+            let rng = &mut self.system.rng;
+            let d = [rng.signed(), rng.signed(), rng.signed()];
+            let length = d.iter().map(|v| v * v).sum::<f64>().sqrt();
+            if length <= 0.0 {
+                continue;
+            }
+            let dir = d.map(|v| v / length);
+            let far = rng.unit().cbrt() * radius;
+            let point = [0, 1, 2].map(|i| center[i] + dir[i] * far);
+            if !air(point) {
+                continue;
+            }
+            let mut pick = (rng.unit() * total as f64) as i64;
+            let Some(entry) = packet.block_particles.iter().find(|entry| {
+                pick -= i64::from(entry.weight.max(0));
+                pick < 0
+            }) else {
+                continue;
+            };
+            let speed = (rng.unit() * rng.unit() * 0.5 / (far / radius + 0.1) + 0.3)
+                * f64::from(entry.speed);
+            let pos = [0, 1, 2].map(|i| center[i] + dir[i] * far * f64::from(entry.scaling));
+            let vel = dir.map(|v| v * speed);
+            let id = entry.particle.id;
+            if let Some(kind) = kind(id)
+                && self.admit(id, pos, false, false)
+            {
+                self.spawn_packet(kind, pos, vel, None, &entry.particle.data, None);
+            }
         }
     }
 
@@ -628,26 +929,7 @@ impl Effects {
     ) {
         let middle = [block[0] + 0.5, block[1], block[2] + 0.5];
         if let Some(texture) = item {
-            for _ in 0..SPLASH_POTION_PIECES {
-                let rng = &mut self.system.rng;
-                // Recorded: sideways speeds spread like a gaussian of 0.16, upward 0.0 to 0.2.
-                let vel = [
-                    rng.gaussian() * 0.16,
-                    rng.unit() * 0.2,
-                    rng.gaussian() * 0.16,
-                ];
-                if let Some(mut piece) = more::make(
-                    More::ItemFixed,
-                    middle,
-                    [0.0; 3],
-                    &ParticleData::None,
-                    Some(&texture),
-                    rng,
-                ) {
-                    piece.vel = vel;
-                    self.system.push(piece);
-                }
-            }
+            self.item_burst(middle, &texture);
         }
         let kind = if instant {
             More::InstantEffect
@@ -808,14 +1090,15 @@ impl Effects {
                         if d.iter().map(|v| v * v).sum::<f64>() > 1.0 {
                             continue;
                         }
-                        if !self.system.allowed() {
-                            continue;
-                        }
                         let pos = [
                             base[0] + width * d[0] / 4.0,
                             base[1] + height * (0.5 + d[1] / 4.0),
                             base[2] + width * d[2] / 4.0,
                         ];
+                        let particle = if magic { ID_ENCHANTED_HIT } else { ID_CRIT };
+                        if !self.admit(particle, pos, false, false) {
+                            continue;
+                        }
                         self.spawn(Kind::Plain(id), pos, [d[0], d[1] + 0.2, d[2]], None);
                     }
                 }
@@ -843,6 +1126,22 @@ impl Effects {
                         self.spawn(Kind::More(More::Totem), pos, [d[0], d[1] + 0.2, d[2]], None);
                     }
                 }
+                EmitterKind::Shriek { pos } => {
+                    if emitter.age % SHRIEK_EVERY == 0 {
+                        self.spawn_id(ID_SHRIEK, pos, [0.0; 3]);
+                    }
+                }
+                EmitterKind::Gusts { pos, large } => {
+                    let spread = if large { 3.0 } else { 1.0 };
+                    if large || emitter.age % 3 == 0 {
+                        for _ in 0..3 {
+                            let rng = &mut self.system.rng;
+                            let at = [0, 1, 2]
+                                .map(|axis| pos[axis] + (rng.unit() - rng.unit()) * spread);
+                            self.spawn_id(ID_GUST, at, [0.0; 3]);
+                        }
+                    }
+                }
                 EmitterKind::Explosion { pos } => {
                     let scale = f64::from(emitter.age as f32 / EXPLOSION_EMITTER_TICKS as f32);
                     for _ in 0..EXPLOSION_EMITTER_CHILDREN {
@@ -860,7 +1159,10 @@ impl Effects {
             let life = match emitter.kind {
                 EmitterKind::Tracking { .. } => TRACKING_TICKS,
                 EmitterKind::Explosion { .. } => EXPLOSION_EMITTER_TICKS,
+                EmitterKind::Gusts { large: true, .. } => 8,
+                EmitterKind::Gusts { .. } => 4,
                 EmitterKind::Totem { .. } => TOTEM_TICKS,
+                EmitterKind::Shriek { .. } => SHRIEK_EVERY * 10,
             };
             emitter.age < life
         });
@@ -870,6 +1172,8 @@ impl Effects {
     /// Advances every particle one game tick. `light` gives the sky and block
     /// light at a block position.
     pub fn tick(&mut self, light: impl Fn(i32, i32, i32) -> [u8; 2]) {
+        self.debris = 0;
+        self.tick_stars();
         self.tick_emitters();
         self.system.tick_with_light(&self.world, light);
         self.system.take_requests(&mut self.requests);
@@ -1286,16 +1590,17 @@ mod tests {
     }
 
     #[test]
-    fn the_particle_setting_thins_out_packets_unless_always_show() {
+    fn minimal_drops_packets_and_keeps_only_a_few_always_show_ones() {
         let mut effects = Effects::new(3);
         effects.set_setting(Setting::Minimal);
-        let mut shown = packet(ID_CRIT, 20, [0.0; 3]);
+        let mut shown = packet(ID_CRIT, 1000, [0.0; 3]);
         shown.always_show = false;
         effects.on_packet(&shown, [0.0; 3], no_block);
         assert_eq!(effects.system.len(), 0);
         shown.always_show = true;
         effects.on_packet(&shown, [0.0; 3], no_block);
-        assert_eq!(effects.system.len(), 20);
+        let kept = effects.system.len();
+        assert!((35..110).contains(&kept), "{kept}");
     }
 
     #[test]

@@ -2013,6 +2013,71 @@ impl Slot {
         Ok(())
     }
 
+    /// The form a client sends in Set Creative Mode Slot: every component's
+    /// data has its length in front (real client, run 50931456060).
+    pub fn read_untrusted(r: &mut &[u8]) -> Result<Self> {
+        let count = read_var_int(r)?;
+        if count < 0 {
+            return Err(Error::NegativeLength(i64::from(count)));
+        }
+        if count == 0 {
+            return Ok(Self::empty());
+        }
+        let item_id = read_var_int(r)?;
+        let added_count = bounded_count(r, MAX_COMPONENTS)?;
+        let removed_count = bounded_count(r, MAX_COMPONENTS)?;
+        let mut added = Vec::with_capacity(added_count.min(32));
+        for _ in 0..added_count {
+            let id = read_var_int(r)?;
+            let len = bounded_count(r, r.len())?;
+            let (data, rest) = r.split_at(len);
+            let mut whole = Vec::with_capacity(len + 5);
+            write_var_int(&mut whole, id);
+            whole.extend_from_slice(data);
+            let mut whole = whole.as_slice();
+            added.push(DataComponent::read_depth(&mut whole, 1)?);
+            if !whole.is_empty() {
+                return Err(Error::TrailingBytes(whole.len()));
+            }
+            *r = rest;
+        }
+        let mut removed = Vec::with_capacity(removed_count.min(32));
+        for _ in 0..removed_count {
+            removed.push(read_var_int(r)?);
+        }
+        Ok(Self {
+            count,
+            item_id,
+            added,
+            removed,
+        })
+    }
+
+    pub fn write_untrusted(&self, out: &mut Vec<u8>) -> Result<()> {
+        if self.count <= 0 {
+            return self.write(out);
+        }
+        check_len(self.added.len(), MAX_COMPONENTS)?;
+        check_len(self.removed.len(), MAX_COMPONENTS)?;
+        write_var_int(out, self.count);
+        write_var_int(out, self.item_id);
+        write_var_int(out, self.added.len() as i32);
+        write_var_int(out, self.removed.len() as i32);
+        let mut whole = Vec::new();
+        for component in &self.added {
+            whole.clear();
+            component.write_depth(&mut whole, 1)?;
+            let mut data = whole.as_slice();
+            write_var_int(out, read_var_int(&mut data)?);
+            write_var_int(out, check_len(data.len(), i32::MAX as usize)?);
+            out.extend_from_slice(data);
+        }
+        for &id in &self.removed {
+            write_var_int(out, id);
+        }
+        Ok(())
+    }
+
     pub fn custom_name(&self) -> Option<&Nbt> {
         self.added.iter().find_map(|c| match c {
             DataComponent::CustomName(name) => Some(name),
@@ -2418,14 +2483,14 @@ pub mod serverbound {
 
         fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
             write_i16(out, self.slot);
-            self.item.write(out)
+            self.item.write_untrusted(out)
         }
 
         fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
             whole_body(r, |s| {
                 Ok(Self {
                     slot: read_i16(s)?,
-                    item: Slot::read(s)?,
+                    item: Slot::read_untrusted(s)?,
                 })
             })
         }

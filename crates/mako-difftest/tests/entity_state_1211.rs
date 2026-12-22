@@ -124,7 +124,7 @@ fn replay(file: &str) -> Result<Report> {
                 "recv_damage_event" => {
                     motions.event(
                         DamageEvent::decode_body(&mut r)?.entity_id,
-                        MotionEvent::Hurt,
+                        MotionEvent::Damage,
                     );
                 }
                 "recv_hurt_animation" => {
@@ -399,6 +399,7 @@ fn compare(
         let motion = motions.get(id).ok_or("tracked")?;
         compare_swing(&at, &typed["swing"], motion, report)?;
         compare_hurt(&at, &typed["hurt"], motion, report)?;
+        compare_walk(&at, typed, motion, report)?;
     }
     Ok(())
 }
@@ -463,6 +464,25 @@ fn compare_hurt(at: &str, hurt: &Value, motion: &Motion, report: &mut Report) ->
             "{at}: hurt flash ours {flash} vs real {}",
             time > 0 || dead > 0
         ));
+    }
+    Ok(())
+}
+
+/// The limb swing, in recordings that hold it.
+fn compare_walk(at: &str, typed: &Value, motion: &Motion, report: &mut Report) -> Result {
+    if typed.get("walk_speed").is_none() {
+        return Ok(());
+    }
+    let theirs = (
+        hex32(&typed["walk_speed"])?,
+        hex32(&typed["walk_position"])?,
+    );
+    let ours = motion.walk();
+    report.hurt += 1;
+    if (ours.0 - theirs.0).abs() > 1e-4 || (ours.1 - theirs.1).abs() > 1e-4 {
+        report
+            .problems
+            .push(format!("{at}: limbs ours {ours:?} vs real {theirs:?}"));
     }
     Ok(())
 }
@@ -579,6 +599,7 @@ fn swing_and_hurt_fields_match_the_real_client() -> Result {
             "swing.json",
             "swing_empty_hands.json",
             "swing_types.json",
+            "swing_rest.json",
             "hurt.json",
             "other_player.json",
         ],

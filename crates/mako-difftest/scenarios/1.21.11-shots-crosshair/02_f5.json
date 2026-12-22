@@ -1,0 +1,46 @@
+{
+ "name": "02_f5",
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "first"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "back"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "front"
+  }
+ ],
+ "camera_pos": true
+}

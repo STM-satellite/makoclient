@@ -1,0 +1,98 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "presses": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "settled_then_second",
+  "stage": "play",
+  "config": [
+   {
+    "at": 0,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Config pack"
+   }
+  ],
+  "script": [
+   {
+    "at": 8000,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Play pack"
+   },
+   {
+    "at": 30000,
+    "kind": "pop",
+    "id": 1
+   },
+   {
+    "at": 40000,
+    "kind": "pop",
+    "id": 2
+   }
+  ],
+  "presses": [
+   0,
+   0
+  ],
+  "steps": [],
+  "end": 50000,
+  "end_ticks": 1040,
+  "config_settle": 20
+ },
+ {
+  "name": "quick_finish",
+  "stage": "play",
+  "config": [
+   {
+    "at": 0,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Config pack"
+   }
+  ],
+  "script": [],
+  "presses": [
+   0
+  ],
+  "steps": [],
+  "end": 45000,
+  "end_ticks": 940,
+  "config_settle": 1
+ },
+ {
+  "name": "quick_finish_then_second",
+  "stage": "play",
+  "config": [
+   {
+    "at": 0,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Config pack"
+   }
+  ],
+  "script": [
+   {
+    "at": 3000,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Play pack"
+   }
+  ],
+  "presses": [
+   0,
+   0
+  ],
+  "steps": [],
+  "end": 45000,
+  "end_ticks": 940,
+  "config_settle": 1
+ }
+]

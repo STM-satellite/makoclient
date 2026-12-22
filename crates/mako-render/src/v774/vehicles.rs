@@ -136,9 +136,12 @@ static MINECART_PARTS: [PPart; 5] = [
 // net: entity/chest/normal.png (64 x 64): the lid 56 x 19 at (0, 0) with the latch (6 x 5) in its
 // corner, the body 56 x 24 at (0, 19). The chest is placed in the block space the cart carries.
 const CHEST_TEXTURE: &str = "assets/minecraft/textures/entity/chest/normal.png";
-const CART_CHEST_BODY: [Cube; 1] = [c([0.0, 19.0], [1.0, 6.0, 1.0], [14.0, 10.0, 14.0])];
-const CART_CHEST_LID: [Cube; 1] = [c([0.0, 0.0], [1.0, 2.0, 1.0], [14.0, 5.0, 14.0])];
-const CART_CHEST_LOCK: [Cube; 1] = [c([0.0, 0.0], [7.0, 5.0, 15.0], [2.0, 4.0, 1.0])];
+// The chest stands as a block chest facing south (`pose_vehicle` turns it upright), but its
+// faces are the entity model's: the net's first square is underneath, the second on top, the
+// side strips run bottom to top and the last square is the front, with the latch.
+const CART_CHEST_BODY: [Cube; 1] = [c([0.0, 19.0], [1.0, 0.0, 1.0], [14.0, 10.0, 14.0])];
+const CART_CHEST_LID: [Cube; 1] = [c([0.0, 0.0], [1.0, 9.0, 1.0], [14.0, 5.0, 14.0])];
+const CART_CHEST_LOCK: [Cube; 1] = [c([0.0, 0.0], [7.0, 7.0, 15.0], [2.0, 4.0, 1.0])];
 
 static CHEST_MINECART_PARTS: [PPart; 8] = [
     pp("floor", &CART_FLOOR, [0.0, 4.0, 0.0]).rot(HALF_PI, 0.0, 0.0),
@@ -300,7 +303,11 @@ pub fn pose_vehicle(model: &PModel, pose: &VehiclePose, mats: &mut [Mat4; MAX_PA
         * Mat4::from_scale(Vec3::new(1.0, -1.0, -1.0));
     for (i, part) in model.parts.iter().enumerate().take(MAX_PARTS) {
         if part.mask & SADDLE != 0 && cart {
-            mats[i] = content;
+            // Upright in the block space, latch towards the cart's west side as in the real
+            // client (`1.21.11-shots-crystal/60_chest_minecart`).
+            mats[i] = content
+                * Mat4::from_translation(Vec3::new(0.0, 1.0, 1.0))
+                * Mat4::from_scale(Vec3::new(1.0, -1.0, -1.0));
             continue;
         }
         let mut joint = Joint {
@@ -323,6 +330,36 @@ pub fn paddle_rest(left: bool) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chest_in_a_minecart_has_its_latch_to_the_west_and_the_top_square_up() {
+        let (model, _) = vehicle_model("minecraft:chest_minecart").unwrap();
+        let pose = VehiclePose {
+            position: Vec3::ZERO,
+            yaw: 0.0,
+            pitch: 0.0,
+            rowing: [0.0; 2],
+            offset: 6.0,
+        };
+        let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+        pose_vehicle(model, &pose, &mut mats);
+        let at = |name: &str, p: Vec3| {
+            let i = model
+                .parts
+                .iter()
+                .position(|part| part.name == name)
+                .unwrap();
+            mats[i].transform_point3(p / 16.0)
+        };
+        let lock = at("chest_lock", Vec3::new(8.0, 9.0, 15.5));
+        let body = at("chest_body", Vec3::new(8.0, 5.0, 8.0));
+        assert!(lock.x < body.x - 0.2, "west is -x: {lock} {body}");
+        assert!((lock.z - body.z).abs() < 0.01, "{lock} {body}");
+        // The lid's y1 face, which takes the second square of the net, is its top.
+        let top = at("chest_lid", Vec3::new(8.0, 14.0, 8.0));
+        let underside = at("chest_lid", Vec3::new(8.0, 9.0, 8.0));
+        assert!(top.y > underside.y, "{top} {underside}");
+    }
 
     #[test]
     fn every_wood_has_all_four_boat_models_and_the_minecart() {

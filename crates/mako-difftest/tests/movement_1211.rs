@@ -5,16 +5,19 @@ use std::path::{Path, PathBuf};
 
 use mako_integrated_server::v774::{HURT_MOTION, Vitals, fall_damage_scale, resets_fall};
 use mako_physics_v774::{
-    Aabb, BlockKind, BlockPhysics, CollisionWorld, EntityUse, FluidState, Input, InteractionPacket,
-    Interactor, ItemCooldowns, ItemUser, MAIN_HAND, MovePacket, OFF_HAND, PickTarget, Player, Pose,
-    Pusher, SentState, SpinTarget, StairShape, TRIDENT_MIN_HOLD_TICKS, TickOutput, UseAction,
-    UseContext, UseEffects, UseKey, attack_knocks_back, entity_hit_point, movement_flags,
-    pick_entity, raycast_pick_block, shield_blocks, sprint_change, view_vector,
+    Aabb, BlockKind, BlockPhysics, CollisionWorld, EntityUse, EntityUseState, FluidState, Input,
+    InteractionPacket, Interactor, ItemCooldowns, ItemUser, MAIN_HAND, MovePacket, OFF_HAND,
+    PickTarget, Player, Pose, Pusher, SentState, SpinTarget, StairShape, TRIDENT_MIN_HOLD_TICKS,
+    TickOutput, UseAction, UseContext, UseEffects, UseKey, attack_knocks_back, entity_hit_point,
+    movement_flags, pick_entity, raycast_pick_block, shield_blocks, sprint_change, view_vector,
 };
 use mako_protocol::Packet;
+use mako_protocol::v774::entities::clientbound::SetEntityMotion;
 use mako_protocol::v774::entities::serverbound::{
     COMMAND_START_SPRINTING, COMMAND_STOP_SPRINTING, Interact, PlayerCommand,
 };
+use mako_protocol::v774::metadata::EntityDataValue;
+use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::clientbound::Explosion;
 use serde_json::Value;
 
@@ -62,7 +65,9 @@ const SETS: &[&str] = &[
     "1.21.11-dimension-lava",
     "1.21.11-lava-more",
     "1.21.11-freeze-more",
+    "1.21.11-freeze-edge",
     "1.21.11-dimension-lava-more",
+    "1.21.11-sneak-edge",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
@@ -355,43 +360,6 @@ fn steps(scenario: &Value) -> Result<Vec<Step>> {
             })
         })
         .collect()
-}
-
-/// The freeze counter an Entity Data packet for the player carries (index 7, an int), if the
-/// packet has one; `wire` is the recorded packet body.
-fn frozen_in_entity_data(wire: &str) -> Option<i32> {
-    let bytes = (0..wire.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(wire.get(i..i + 2)?, 16).ok())
-        .collect::<Option<Vec<u8>>>()?;
-    let mut at = 0;
-    let var_int = |at: &mut usize| -> Option<i32> {
-        let mut value = 0i32;
-        for shift in (0..35).step_by(7) {
-            let byte = *bytes.get(*at)?;
-            *at += 1;
-            value |= i32::from(byte & 0x7f) << shift;
-            if byte & 0x80 == 0 {
-                return Some(value);
-            }
-        }
-        None
-    };
-    var_int(&mut at)?;
-    let mut frozen = None;
-    while *bytes.get(at)? != 0xff {
-        let index = bytes[at];
-        at += 1;
-        let kind = var_int(&mut at)?;
-        if kind != 1 {
-            return frozen;
-        }
-        let value = var_int(&mut at)?;
-        if index == 7 {
-            frozen = Some(value);
-        }
-    }
-    frozen
 }
 
 fn pose_name(pose: Pose) -> &'static str {
@@ -1289,7 +1257,11 @@ impl Combat {
             (point[1] - feet[1]) as f32,
             (point[2] - feet[2]) as f32,
         ];
-        Some((index, location, EntityUse::of(name)))
+        Some((
+            index,
+            location,
+            EntityUse::of_state(name, &EntityUseState::default(), "empty"),
+        ))
     }
 
     /// A Use Item packet for `hand`: its bytes when the recording lets us compare them.
@@ -1546,6 +1518,16 @@ fn recorded_throw_delay(ticks: &[Value]) -> Option<usize> {
     slot.checked_sub(release).filter(|d| (1..=3).contains(d))
 }
 
+fn hex_bytes(wire: &str) -> Result<Vec<u8>> {
+    Ok((0..wire.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&wire[i..i + 2], 16))
+        .collect::<std::result::Result<Vec<u8>, _>>()?)
+}
+
+/// The entity data index of the player's freeze counter.
+const FROZEN_TICKS_INDEX: u8 = 7;
+
 fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
     let scenario: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let name = scenario["name"].as_str().ok_or("name")?;
@@ -1604,6 +1586,15 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             slot["slot"].as_i64() == Some(0)
                 && slot["item"].as_str() == Some("minecraft:leather_boots")
         });
+    player.wears_leather_armour = scenario["armor"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|slot| {
+            slot["item"]
+                .as_str()
+                .is_some_and(|item| item.starts_with("minecraft:leather_"))
+        });
     let spin_targets: Vec<SpinTarget> = combat
         .targets
         .iter()
@@ -1630,21 +1621,13 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
         player.ticks_frozen = i32::try_from(frozen)?;
         player.prime_powder_contact(&world);
     }
-    // Ticks whose freeze counter is not compared (`powder_route_bare`: the real client's count
-    // for the two ticks after a jump out of powder snow is one off the rule, 121 and 122).
-    let frozen_skip: Vec<i64> = scenario["frozen_skip"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_i64)
-        .collect();
     let mut expected = recorded.iter();
     let mut tick = 0usize;
     let mut cooling = false;
     let mut block_check = None;
     let attack_tick = server_attack_tick(&scenario)?;
     let mut explosion_done = false;
-    let mut exploded_last = false;
+    let own_id = initial.get("entity_id").and_then(Value::as_i64);
     for step in steps(&scenario)? {
         for n in 0..step.ticks {
             if proven_ticks.is_some_and(|limit| tick >= limit) {
@@ -1669,11 +1652,7 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                     continue;
                 }
                 let wire = packet["wire"].as_str().ok_or("wire")?;
-                let bytes = (0..wire.len())
-                    .step_by(2)
-                    .map(|i| u8::from_str_radix(&wire[i..i + 2], 16))
-                    .collect::<std::result::Result<Vec<u8>, _>>()?;
-                let explosion = Explosion::decode_body(&mut bytes.as_slice())?;
+                let explosion = Explosion::decode_body(&mut hex_bytes(wire)?.as_slice())?;
                 if let Some(push) = explosion.player_knockback {
                     for (v, add) in pushed.iter_mut().zip(push) {
                         *v += add;
@@ -1696,15 +1675,18 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                 player.velocity = pushed;
                 explosion_done = true;
             }
-            // The tick after an explosion starts from the motion the real client had when it
-            // began (`motion_head`): it differs from the end of the explosion tick by up to
-            // 3e-5 for a reason the recording does not show (checklist row, Knockback).
-            if exploded_last && let Some(head) = want.get("motion_head").and_then(Value::as_array) {
-                for (axis, value) in player.velocity.iter_mut().enumerate() {
-                    *value = f64::from_bits(hex64(&head[axis])?);
+            // The server's own motion for the player (sent after it was hurt) replaces the
+            // client's: the packet's low precision vector, about 3e-5 from the client's.
+            for packet in want["packets"].as_array().into_iter().flatten() {
+                if packet["type"].as_str() != Some("recv_set_entity_motion") {
+                    continue;
+                }
+                let wire = packet["wire"].as_str().ok_or("wire")?;
+                let motion = SetEntityMotion::decode_body(&mut hex_bytes(wire)?.as_slice())?;
+                if Some(i64::from(motion.entity_id)) == own_id {
+                    player.velocity = motion.velocity.0;
                 }
             }
-            exploded_last = exploded;
             if let Some(motion) = want.get("motion_after_packet").and_then(Value::as_array) {
                 player.velocity = [
                     f64::from_bits(hex64(&motion[0])?),
@@ -1749,9 +1731,16 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             // The server's freeze counter replaces the client's when its entity data arrives.
             for packet in want["packets"].as_array().into_iter().flatten() {
                 if packet["type"].as_str() == Some("recv_set_entity_data")
-                    && let Some(frozen) = packet["wire"].as_str().and_then(frozen_in_entity_data)
+                    && let Some(wire) = packet["wire"].as_str()
                 {
-                    player.set_ticks_frozen(frozen);
+                    let data = SetEntityData::decode_body(&mut hex_bytes(wire)?.as_slice())?;
+                    for entry in data.entries {
+                        if entry.index == FROZEN_TICKS_INDEX
+                            && let EntityDataValue::Int(frozen) = entry.value
+                        {
+                            player.set_ticks_frozen(frozen);
+                        }
+                    }
                 }
             }
             apply_effect_events(&scenario, tick, &mut player)?;
@@ -1810,7 +1799,6 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             let sprint = sprint_change(&mut sent_sprinting, player.sprinting);
             let mut diffs = compare_tick(&player, &out, step.input, &combat, sprint, want)?;
             if let Some(frozen) = want.get("frozen").and_then(Value::as_i64)
-                && !frozen_skip.contains(&(tick as i64))
                 && i64::from(player.ticks_frozen) != frozen
             {
                 diffs.push(format!(

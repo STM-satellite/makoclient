@@ -299,22 +299,22 @@ def shark_beanie():
 
 def gold_crown():
     a = Atlas()
-    front = Cube(a, (-5, 32, -5), (10, 4, 1))
-    back = Cube(a, (-5, 32, 4), (10, 4, 1))
-    left = Cube(a, (4, 32, -4), (1, 4, 8))
-    right = Cube(a, (-5, 32, -4), (1, 4, 8))
-    tall_fb = [Cube(a, (-1, 36, -5), (2, 3, 1)), Cube(a, (-1, 36, 4), (2, 3, 1), like=None)]
-    tall_lr = [Cube(a, (4, 36, -1), (1, 3, 2)), Cube(a, (-5, 36, -1), (1, 3, 2), like=None)]
-    corner0 = Cube(a, (-5, 36, -5), (1, 2, 1))
+    front = Cube(a, (-5, 29, -5), (10, 4, 1))
+    back = Cube(a, (-5, 29, 4), (10, 4, 1))
+    left = Cube(a, (4, 29, -4), (1, 4, 8))
+    right = Cube(a, (-5, 29, -4), (1, 4, 8))
+    tall_fb = [Cube(a, (-1, 33, -5), (2, 3, 1)), Cube(a, (-1, 33, 4), (2, 3, 1), like=None)]
+    tall_lr = [Cube(a, (4, 33, -1), (1, 3, 2)), Cube(a, (-5, 33, -1), (1, 3, 2), like=None)]
+    corner0 = Cube(a, (-5, 33, -5), (1, 2, 1))
     corners = [
         corner0,
-        Cube(a, (4, 36, -5), (1, 2, 1), like=corner0),
-        Cube(a, (-5, 36, 4), (1, 2, 1), like=corner0),
-        Cube(a, (4, 36, 4), (1, 2, 1), like=corner0),
+        Cube(a, (4, 33, -5), (1, 2, 1), like=corner0),
+        Cube(a, (-5, 33, 4), (1, 2, 1), like=corner0),
+        Cube(a, (4, 33, 4), (1, 2, 1), like=corner0),
     ]
-    ruby = Cube(a, (-0.5, 39, -5), (1, 1, 1))
-    sapphire = Cube(a, (-0.5, 39, 4), (1, 1, 1))
-    pearls = [Cube(a, (x, 38, z), (1, 1, 1)) for x, z in ((-5, -5), (4, -5), (-5, 4), (4, 4))]
+    ruby = Cube(a, (-0.5, 36, -5), (1, 1, 1))
+    sapphire = Cube(a, (-0.5, 36, 4), (1, 1, 1))
+    pearls = [Cube(a, (x, 35, z), (1, 1, 1)) for x, z in ((-5, -5), (4, -5), (-5, 4), (4, 4))]
 
     def engraved(face, i, j, w, h, level):
         if face in SIDES and j == 1 and i % 3 == 1:
@@ -356,15 +356,16 @@ def gold_crown():
 
 def top_hat():
     a = Atlas()
-    brim = Cube(a, (-6, 32.75, -6), (12, 1, 12))
-    lip_fb = Cube(a, (-6, 33.75, -6), (12, 1, 1))
-    lip_fb2 = Cube(a, (-6, 33.75, 5), (12, 1, 1), like=lip_fb)
-    lip_lr = Cube(a, (5, 33.75, -5), (1, 1, 10))
-    lip_lr2 = Cube(a, (-6, 33.75, -5), (1, 1, 10), like=lip_lr)
-    crown = Cube(a, (-4, 33.75, -4), (8, 6, 8), 0.1)
-    flare = Cube(a, (-4, 39.75, -4), (8, 2, 8), 0.35)
-    band = Cube(a, (-4, 33.75, -4), (8, 2, 8), 0.4)
-    buckle = Cube(a, (-1.5, 33.75, -5.2), (3, 2, 1))
+    # The crown is a shell around the head (half width 5, the skin's hat layer is 4.5); the brim sits above the eyes.
+    brim = Cube(a, (-7, 29, -7), (14, 1, 14))
+    buckle = Cube(a, (-1.5, 30.1, -5.8), (3, 2, 1))
+    crown = Cube(a, (-5, 29.5, -5), (10, 7, 10))
+    lip_lr = Cube(a, (6, 30, -6), (1, 1, 6))
+    lips_lr = [Cube(a, (x, 30, z), (1, 1, 6), like=lip_lr) for x, z in ((6, 0), (-7, -6), (-7, 0))]
+    flare = Cube(a, (-5, 36.5, -5), (10, 2, 10), 0.35)
+    lip_fb = Cube(a, (-7, 30, -7), (7, 1, 1))
+    lips_fb = [Cube(a, (x, 30, z), (7, 1, 1), like=lip_fb) for x, z in ((0, -7), (-7, 6), (0, 6))]
+    band = Cube(a, (-5, 30.1, -5), (10, 2, 10), 0.3)
 
     def sheen(face, i, j, w, h, level):
         if face in ("up", "down"):
@@ -391,8 +392,6 @@ def top_hat():
     buckle.rect("north", 1, 0, 1, 2, GOLD[0])
     buckle.put("north", 0, 0, GOLD[5])
     buckle.put("north", 2, 1, GOLD[1])
-    for x in range(2, 6):
-        crown.put("north", x, 5, mul(FELT[1], 0.9))
     item = {
         "item": "hat_top_hat",
         "label": "Top Hat",
@@ -404,13 +403,13 @@ def top_hat():
         "source": "coins",
         "price_coins": 600,
     }
-    cubes = [brim, lip_fb, lip_fb2, lip_lr, lip_lr2, crown, flare, band, buckle]
+    cubes = [brim, lip_fb, *lips_fb, lip_lr, *lips_lr, crown, flare, band, buckle]
     return a, cubes, item
 
 
 def halo():
     a = Atlas()
-    y = 37
+    y = 35
     front = Cube(a, (-3, y, -6), (6, 2, 1))
     back = Cube(a, (-3, y, 5), (6, 2, 1), like=front)
     left = Cube(a, (5, y, -3), (1, 2, 6))
@@ -459,16 +458,21 @@ def halo():
 
 def tricorn():
     a = Atlas()
-    crown = Cube(a, (-4, 32, -4), (8, 5, 8), 0.75)
-    slab = Cube(a, (-6, 31.75, -3), (12, 1, 9))
-    slab2 = Cube(a, (-3, 31.75, -5), (6, 1, 2))
-    slab3 = Cube(a, (-1, 31.75, -7), (2, 1, 2))
-    side = Cube(a, (5.2, 32.75, -3), (1, 4, 9))
-    side2 = Cube(a, (-6.2, 32.75, -3), (1, 4, 9), like=side)
-    back = Cube(a, (-5, 32.75, 6.2), (10, 4, 1))
-    peak = Cube(a, (5.2, 36.75, 3), (1, 1, 3))
-    peak2 = Cube(a, (-6.2, 36.75, 3), (1, 1, 3), like=peak)
-    tip = Cube(a, (-1, 32.75, -7.2), (2, 2, 1))
+    # The crown is a shell around the head; the brim stands one pixel off it and turns up, low in front, high behind.
+    crown = Cube(a, (-4, 30.1, -4), (8, 5, 8), 0.9)
+    slab = Cube(a, (-7, 29.1, -4), (14, 1, 11))
+    slab2 = Cube(a, (-5, 29.1, -6), (10, 1, 2))
+    slab3 = Cube(a, (-2, 29.1, -7.9), (4, 1, 2))
+    side = Cube(a, (6, 30.1, -2), (1, 4, 9))
+    side2 = Cube(a, (-7, 30.1, -2), (1, 4, 9), like=side)
+    back = Cube(a, (-6, 30.1, 6), (12, 4, 1))
+    peak = Cube(a, (6, 34.1, 4), (1, 1, 3))
+    peak2 = Cube(a, (-7, 34.1, 4), (1, 1, 3), like=peak)
+    cheek = Cube(a, (6, 30.1, -4), (1, 2, 2))
+    cheek2 = Cube(a, (-7, 30.1, -4), (1, 2, 2), like=cheek)
+    front = Cube(a, (2, 30.1, -6), (3, 1, 1))
+    front2 = Cube(a, (-5, 30.1, -6), (3, 1, 1), like=front)
+    tip = Cube(a, (-2, 30.1, -7.9), (4, 1, 1))
     band_gold = GOLD[1:5]
 
     def hatband(face, i, j, w, h, level):
@@ -487,7 +491,7 @@ def tricorn():
     crown.put("north", 2, 0, WHITE[2])
     crown.put("north", 1, 3, band_gold[3])
     crown.put("north", 6, 3, band_gold[3])
-    for cube in (slab, slab2, slab3, tip):
+    for cube in (slab, slab2, slab3):
         mat(cube, BROWN_FELT, shift=-0.05)
 
     def trim(face, i, j, w, h, level):
@@ -495,11 +499,8 @@ def tricorn():
             return pick(band_gold, level, i, j)
         return level
 
-    for cube in (side, back, peak):
+    for cube in (side, back, peak, cheek, front, tip):
         mat(cube, BROWN_FELT, trim, shift=-0.05)
-    for cube in (slab, slab2, slab3):
-        for i in range(cube.size[0]):
-            cube.put("up", i, 0, band_gold[1])
     side.put("east", 3, 2, RED[3])
     side.put("east", 4, 2, RED[2])
     side.put("east", 3, 3, band_gold[2])
@@ -515,7 +516,7 @@ def tricorn():
         "source": "coins",
         "price_coins": 700,
     }
-    cubes = [crown, slab, slab2, slab3, tip, side, side2, back, peak, peak2]
+    cubes = [crown, slab, slab2, slab3, tip, side, side2, back, peak, peak2, cheek, cheek2, front, front2]
     return a, cubes, item
 
 

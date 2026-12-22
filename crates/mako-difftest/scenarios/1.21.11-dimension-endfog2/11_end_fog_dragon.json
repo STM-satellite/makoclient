@@ -1,0 +1,87 @@
+{
+ "name": "end_fog_dragon",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [],
+ "steps": [
+  {
+   "ticks": 150,
+   "keys": "",
+   "screenshot": "f0"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f1"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "k0"
+  },
+  {
+   "ticks": 250,
+   "keys": "",
+   "screenshot": "k1"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "k2"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "k3"
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "effect give @a minecraft:resistance 1000 5 true",
+    "gamemode creative @a"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "execute as @a in minecraft:the_end run tp @s 0.5 151 90.5 180 0"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "execute in minecraft:the_end run forceload add -16 -64 16 96"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "execute in minecraft:the_end run fill -8 150 -60 8 150 92 minecraft:end_stone",
+    "execute in minecraft:the_end run fill -8 151 -60 -8 162 84 minecraft:end_stone",
+    "execute in minecraft:the_end run fill 8 151 -60 8 162 84 minecraft:end_stone",
+    "execute as @a in minecraft:the_end run tp @s 0.5 151 90.5 180 0"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "execute as @a in minecraft:the_end run tp @s 0.5 151 90.5 180 0"
+   ]
+  },
+  {
+   "tick": 173,
+   "commands": [
+    "kill @e[type=minecraft:ender_dragon]"
+   ]
+  }
+ ],
+ "received_wire": true,
+ "wire": true
+}

@@ -5,7 +5,8 @@ use mako_protocol::v774::chunk::{ChunkData, SECTION_BLOCKS};
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
 
 use super::registries::BIOME_NAMES;
-use super::world::{LightOpacity, encode_chunk_biomes, opacity_of};
+use super::terrain_v2::V2;
+use super::world::{LightOpacity, LitChunks, encode_chunk_biomes, opacity_of};
 
 pub const SEA_LEVEL: i32 = 62;
 const STONE_LINE: i32 = 90;
@@ -221,6 +222,7 @@ pub struct TerrainWorld {
     chunks: HashMap<(i32, i32), Vec<Section>>,
     dirty: HashSet<(i32, i32)>,
     opacity: Option<LightOpacity>,
+    lit: LitChunks,
     continental: Noise,
     detail: Noise,
     patch: Noise,
@@ -228,6 +230,9 @@ pub struct TerrainWorld {
     /// The nine lake cells around the last column asked about (generation walks column by
     /// column, so this answers nearly every call without a hash lookup).
     lakes_near: Mutex<Option<NearLakes>>,
+    /// Set for worlds of the current generator; `None` keeps a world saved with the first
+    /// one (below) as it was.
+    v2: Option<V2>,
 }
 
 /// The lake cell a lookup was for and the lakes in the nine cells around it.
@@ -251,11 +256,21 @@ impl TerrainWorld {
             chunks: HashMap::new(),
             dirty: HashSet::new(),
             opacity: None,
+            lit: LitChunks::default(),
             continental: Noise::new(seed as u64, 1),
             detail: Noise::new(seed as u64, 2),
             patch: Noise::new(seed as u64, 3),
             lakes: Mutex::new(HashMap::new()),
             lakes_near: Mutex::new(None),
+            v2: None,
+        }
+    }
+
+    /// A world of the current generator: see [`super::terrain_v2`].
+    pub fn current(dimension: Dimension, registry: &BlockRegistry, seed: i64) -> Self {
+        Self {
+            v2: Some(V2::new(registry, seed)),
+            ..Self::new(dimension, TerrainBlocks::from_registry(registry), seed)
         }
     }
 
@@ -623,6 +638,9 @@ impl TerrainWorld {
     }
 
     fn generate(&self, cx: i32, cz: i32) -> Vec<Section> {
+        if let Some(v2) = &self.v2 {
+            return v2.generate(self.dimension, cx, cz);
+        }
         let mut cells: Vec<Box<[BlockState; SECTION_BLOCKS]>> = (0..self.dimension.sections())
             .map(|_| Box::new([AIR; SECTION_BLOCKS]))
             .collect();
@@ -658,6 +676,9 @@ impl TerrainWorld {
     }
 
     pub fn surface_y(&self) -> i32 {
+        if let Some(v2) = &self.v2 {
+            return v2.spawn_block().1;
+        }
         let height = self.height_at(0, 0);
         if height >= SEA_LEVEL {
             height + 1
@@ -670,6 +691,9 @@ impl TerrainWorld {
     /// player does not start at the bottom of a lake. Falls back to the
     /// water surface above the origin.
     pub fn spawn_block(&self) -> (i32, i32, i32) {
+        if let Some(v2) = &self.v2 {
+            return v2.spawn_block();
+        }
         const STEP: i32 = 8;
         const RINGS: i32 = 64;
         for ring in 0..=RINGS {
@@ -725,11 +749,32 @@ impl TerrainWorld {
         match column.get_mut(index) {
             Some(section) => {
                 section.set((x & 15) as usize, local_y, (z & 15) as usize, state);
+                self.lit.forget(key);
                 self.dirty.insert(key);
                 true
             }
             None => false,
         }
+    }
+
+    /// Sky light in a cell, 0 to 15; above the world it is 15.
+    pub fn sky_light(&mut self, x: i32, y: i32, z: i32) -> u8 {
+        let Some(height) = self
+            .section_index(y)
+            .map(|_| (y - self.dimension.min_y) as usize)
+        else {
+            return if y < self.dimension.min_y { 0 } else { 15 };
+        };
+        self.column_mut(x >> 4, z >> 4);
+        let table = self.opacity.as_ref();
+        let filters: Vec<BlockState> = [self.blocks.water, self.blocks.oak_leaves]
+            .into_iter()
+            .flatten()
+            .collect();
+        let sections = &self.chunks[&(x >> 4, z >> 4)];
+        self.lit.level(x, height, z, sections, &|state| {
+            opacity_of(table, &filters, state)
+        })
     }
 
     pub fn chunk_packet(&mut self, cx: i32, cz: i32) -> ChunkData {
@@ -755,6 +800,9 @@ impl TerrainWorld {
     /// the sky by. Plains by default, river for a lake, beach and ocean by the shore, stony and
     /// frozen peaks up high.
     pub fn biome_at(&self, x: i32, z: i32) -> u8 {
+        if let Some(v2) = &self.v2 {
+            return v2.biome_at(x, z);
+        }
         let name = if self.lake_at(x, z).is_some() {
             "minecraft:river"
         } else {
@@ -809,6 +857,7 @@ impl TerrainWorld {
         {
             return false;
         }
+        self.lit.forget((cx, cz));
         let column = self.column_mut(cx, cz);
         for &(y, ref section) in sections {
             column[usize::from(y)] = section.clone();

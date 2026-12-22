@@ -68,6 +68,16 @@ pub struct HeldUse {
     pub consume_ticks: u32,
     /// The consumable is drunk, not eaten.
     pub drink: bool,
+    /// The items whose use has its own first-person look.
+    pub tool: Option<HeldTool>,
+    /// Ticks a crossbow takes to load.
+    pub charge_ticks: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldTool {
+    Brush,
+    Horn,
 }
 
 /// `minecraft:consumable` without a `consume_seconds` takes 1.6 seconds.
@@ -152,6 +162,12 @@ pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
         block_delay,
         consume_ticks,
         drink,
+        tool: match short {
+            "brush" => Some(HeldTool::Brush),
+            "goat_horn" => Some(HeldTool::Horn),
+            _ => None,
+        },
+        charge_ticks: CROSSBOW_CHARGE_TICKS,
     }
 }
 
@@ -210,6 +226,49 @@ pub fn riptide_level<'a>(slot: &Slot, enchantment_name: impl Fn(i32) -> Option<&
     0
 }
 
+/// Ticks a crossbow takes to load: 25, five less for every level of Quick Charge
+/// (minecraft.wiki/w/Quick_Charge).
+pub fn crossbow_charge_ticks<'a>(
+    slot: &Slot,
+    enchantment_name: impl Fn(i32) -> Option<&'a str>,
+) -> u32 {
+    let level = slot
+        .added
+        .iter()
+        .filter_map(|component| match component {
+            DataComponent::Enchantments(list) => Some(list),
+            _ => None,
+        })
+        .flatten()
+        .find(|(id, _)| enchantment_name(*id) == Some("minecraft:quick_charge"))
+        .map_or(0, |(_, level)| (*level).clamp(0, 5) as u32);
+    CROSSBOW_CHARGE_TICKS - 5 * level.min(5)
+}
+
+const CROSSBOW_CHARGE_TICKS: u32 = 25;
+
+/// The model a loaded crossbow is drawn with, `None` for any other stack.
+pub fn loaded_crossbow_model<'a>(
+    name: &str,
+    slot: &Slot,
+    item_name: impl Fn(i32) -> Option<&'a str>,
+) -> Option<&'static str> {
+    if name != "minecraft:crossbow" {
+        return None;
+    }
+    let first = slot.added.iter().find_map(|component| match component {
+        DataComponent::ChargedProjectiles(list) => list.first(),
+        _ => None,
+    })?;
+    Some(
+        if item_name(first.item_id) == Some("minecraft:firework_rocket") {
+            "minecraft:crossbow_firework"
+        } else {
+            "minecraft:crossbow_arrow"
+        },
+    )
+}
+
 /// Whether the stack is down to its last durability point (damage of at least max damage - 1),
 /// where a glider stops gliding and a trident cannot be used. `default_max` is the item's own
 /// `max_damage`.
@@ -231,61 +290,6 @@ pub fn is_arrow(name: &str) -> bool {
         name.strip_prefix("minecraft:").unwrap_or(name),
         "arrow" | "spectral_arrow" | "tipped_arrow"
     )
-}
-
-/// Blocks whose right click does something on the client before the held
-/// item gets a turn (open a screen, toggle, eat cake). Vanilla then sends no
-/// Use Item packet after Use Item On.
-pub fn block_has_action(name: &str) -> bool {
-    let short = name.strip_prefix("minecraft:").unwrap_or(name);
-    if short.starts_with("iron_") && (short.ends_with("_door") || short.ends_with("_trapdoor")) {
-        return false;
-    }
-    const SUFFIXES: [&str; 8] = [
-        "_door",
-        "_trapdoor",
-        "_fence_gate",
-        "_button",
-        "_bed",
-        "_shulker_box",
-        "anvil",
-        "_sign",
-    ];
-    SUFFIXES.iter().any(|suffix| short.ends_with(suffix))
-        || short == "shulker_box"
-        || matches!(
-            short,
-            "chest"
-                | "trapped_chest"
-                | "ender_chest"
-                | "barrel"
-                | "crafting_table"
-                | "furnace"
-                | "blast_furnace"
-                | "smoker"
-                | "enchanting_table"
-                | "brewing_stand"
-                | "hopper"
-                | "dispenser"
-                | "dropper"
-                | "crafter"
-                | "beacon"
-                | "loom"
-                | "stonecutter"
-                | "grindstone"
-                | "cartography_table"
-                | "smithing_table"
-                | "lectern"
-                | "lever"
-                | "note_block"
-                | "repeater"
-                | "comparator"
-                | "daylight_detector"
-                | "bell"
-                | "jukebox"
-                | "cake"
-                | "respawn_anchor"
-        )
 }
 
 #[cfg(test)]
@@ -373,14 +377,5 @@ mod tests {
             patched(crossbow, &slot).action,
             UseAction::Crossbow { charged: true }
         );
-    }
-
-    #[test]
-    fn plain_blocks_let_the_item_be_used() {
-        assert!(block_has_action("minecraft:chest"));
-        assert!(block_has_action("minecraft:oak_door"));
-        assert!(!block_has_action("minecraft:iron_door"));
-        assert!(!block_has_action("minecraft:stone"));
-        assert!(!block_has_action("minecraft:grass_block"));
     }
 }

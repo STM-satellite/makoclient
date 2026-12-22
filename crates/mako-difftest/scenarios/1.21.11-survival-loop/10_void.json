@@ -1,0 +1,58 @@
+{
+ "name": "10_void",
+ "received_wire": true,
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    6,
+    12
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "tp @p 0.5 -140 0.5"
+   ]
+  },
+  {
+   "tick": 100,
+   "respawn": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 130,
+   "keys": ""
+  }
+ ]
+}

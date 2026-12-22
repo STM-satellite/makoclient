@@ -1,0 +1,62 @@
+{
+ "name": "rest_back",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    12
+   ],
+   "to": [
+    14,
+    14,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:mannequin -2.4 4 4.0 {NoAI:1b,Silent:1b,Tags:[\"m\"],Rotation:[0f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin -0.8 4 4.0 {NoAI:1b,Silent:1b,Tags:[\"m\"],Rotation:[0f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"},pose:\"crouching\"}",
+    "summon minecraft:mannequin 0.8 4 4.0 {NoAI:1b,Silent:1b,Tags:[\"m\"],Rotation:[0f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\"},equipment:{chest:{id:\"minecraft:elytra\",count:1}}}",
+    "summon minecraft:mannequin 2.4 4 4.0 {NoAI:1b,Silent:1b,Tags:[\"m\"],Rotation:[0f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\"},pose:\"crouching\",equipment:{chest:{id:\"minecraft:elytra\",count:1}}}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

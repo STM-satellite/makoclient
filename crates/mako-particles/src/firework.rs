@@ -319,7 +319,7 @@ pub(crate) fn explode(system: &mut ParticleSystem, at: [f64; 3], explosion: &Exp
     let mut scratch = std::mem::take(&mut system.scratch);
     velocities(explosion, &mut system.rng, &mut scratch);
     for &vel in &scratch {
-        if system.allowed() {
+        if system.sparks_always || system.allowed() {
             let p = spark(at, vel, &mut system.rng, explosion);
             system.push(p);
         }
@@ -344,7 +344,7 @@ impl Pending {
 }
 
 pub fn rocket_trail(system: &mut ParticleSystem, at: [f64; 3], motion: [f64; 3]) {
-    if !system.allowed() {
+    if !(system.sparks_always || system.allowed()) {
         return;
     }
     let rng = &mut system.rng;

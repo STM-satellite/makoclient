@@ -451,3 +451,72 @@ fn two_packs_asked_together_answer_like_the_real_client() {
         .collect();
     assert_eq!(frames, real);
 }
+
+/// A pack accepted in configuration state, then a second one in play state, then both removed one
+/// by one (oracle run 50913179606, `settled_then_second`): the play reload reports the first pack
+/// as loaded again, and removing it reports the second once more.
+#[test]
+fn a_play_pack_after_a_configuration_pack_answers_like_the_real_client() {
+    let pack = fs::read(root().join("fixtures/mako-test-pack.zip")).unwrap();
+    let recording = json("traces/1.21.11-server-play/config_packs.json");
+    let sha1 = recording["sha1"].as_str().unwrap().to_owned();
+    let base = serve(pack);
+    let scripts = json("scenarios/1.21.11-server-play/config_packs.json");
+    let named = |list: &Value| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == "settled_then_second")
+            .unwrap()
+            .clone()
+    };
+    let script = named(&scripts);
+    let first = offer_of(&script["config"][0], &base, &sha1);
+    let second = offer_of(&script["script"][0], &base, &sha1);
+    let cancelled = AtomicBool::new(false);
+    let mut statuses = Vec::new();
+    let mut flow = Flow::new();
+    let mut drive = |flow: &mut Flow, steps: Vec<Step>| {
+        let mut queue = steps;
+        while !queue.is_empty() {
+            let mut next = Vec::new();
+            for step in queue {
+                match step {
+                    Step::Reply(uuid, result) => statuses.push((uuid as u8 & 0xf, result)),
+                    Step::Download(offer) => {
+                        let result = download(&offer.url, &offer.hash, None, &cancelled)
+                            .map_err(|error| format!("{error:#}"));
+                        next.extend(flow.downloaded(offer.uuid, result));
+                    }
+                    Step::Reload => next.extend(flow.reloaded(true)),
+                    Step::Ask(_) => {}
+                    Step::Disconnect(text) => panic!("{text}"),
+                }
+            }
+            queue = next;
+        }
+    };
+    let steps = flow.push(first.clone());
+    drive(&mut flow, steps);
+    let steps = flow.answer(first.uuid, true);
+    drive(&mut flow, steps);
+    let steps = flow.enter_play();
+    drive(&mut flow, steps);
+    let steps = flow.push(second.clone());
+    drive(&mut flow, steps);
+    let steps = flow.pop(Some(first.uuid));
+    drive(&mut flow, steps);
+    let steps = flow.pop(Some(second.uuid));
+    drive(&mut flow, steps);
+    let real: Vec<(u8, i32)> = named(&recording["scenarios"])["statuses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            let uuid = s["uuid"].as_str().unwrap();
+            let last = u8::from_str_radix(&uuid[uuid.len() - 1..], 16).unwrap();
+            (last, i32::try_from(s["status"].as_i64().unwrap()).unwrap())
+        })
+        .collect();
+    assert_eq!(statuses, real);
+}
