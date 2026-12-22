@@ -275,9 +275,9 @@ Both can be forced with `tools/grim-lag-proxy.py` on branch `exp/189-grim-real`,
 | --- | --- | --- |
 | own movement speed, 60 ms (gap 2) | 368 Simulation flags, first 0.029400 | 519 Simulation flags |
 | own sprint flag, 60 ms (gap 2) | 694 Simulation flags | 605 Simulation flags |
-| own velocity, until just after an unsent tick (gap 1) | not run yet | 109 Simulation flags |
+| own velocity, until just after an unsent tick (gap 1) | 100 Simulation flags | 109 Simulation flags |
 
-So gap 2 is proven to be Grim's own: the real client gets the same flags. Gap 1 rests on Grim's numbers (13 of 14 forced cases with vertical unsent motion flagged at exactly motion x 0.8, run 51061333589) and on the client's send rule, which the movement difftests pin to the real client; the real client has not yet been run against it.
+So both gaps are Grim's own: the real client gets the same flags under the same timing. In the real client's velocity run, 9 of its 17 velocity ticks have a flag of exactly the unsent vertical motion x 0.8 (for example 0.012999 and 0.010399).
 
 ### What the test job does about it (proposal)
 
