@@ -1,0 +1,123 @@
+{
+ "name": "spy",
+ "shot_after_frame": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    30
+   ],
+   "to": [
+    -4,
+    9,
+    30
+   ],
+   "state": "minecraft:red_wool"
+  },
+  {
+   "from": [
+    0,
+    4,
+    30
+   ],
+   "to": [
+    0,
+    9,
+    30
+   ],
+   "state": "minecraft:white_wool"
+  },
+  {
+   "from": [
+    4,
+    4,
+    30
+   ],
+   "to": [
+    4,
+    9,
+    30
+   ],
+   "state": "minecraft:blue_wool"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:spyglass"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "base"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "u01"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "u02"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "u03"
+  },
+  {
+   "ticks": 2,
+   "keys": "U",
+   "screenshot": "u05"
+  },
+  {
+   "ticks": 5,
+   "keys": "U",
+   "screenshot": "u10"
+  },
+  {
+   "ticks": 20,
+   "keys": "U",
+   "screenshot": "u30"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r02"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "r12"
+  }
+ ]
+}
