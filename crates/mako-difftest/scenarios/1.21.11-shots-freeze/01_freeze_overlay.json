@@ -1,0 +1,117 @@
+{
+ "name": "01_freeze_overlay",
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    110
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    -1
+   ],
+   "to": [
+    1,
+    6,
+    1
+   ],
+   "state": "minecraft:powder_snow"
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "effect give @a minecraft:resistance 1000 5 true",
+    "gamemode survival"
+   ]
+  }
+ ],
+ "cleanup": [
+  "effect clear @a"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "f01"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "f02"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "f03"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "f04"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "f05"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "f06"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "f07"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "f08"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "f09"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "f10"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "f11"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "f12"
+  }
+ ]
+}

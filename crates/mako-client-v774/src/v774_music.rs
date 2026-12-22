@@ -4,22 +4,44 @@
 
 use mako_audio::{Frequency, Track, TrackMusic};
 use mako_particles::Rng;
-use mako_render::{Ui, Weight, rgb, rgba};
-use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use mako_render::{Ui, Weight, rgb};
+use mako_world_v774::RegistryLookups;
+use mako_world_v774::environment::{Attributes, MusicEntry, VolumeChange};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Mutex, PoisonError};
+use std::time::Instant;
 
+use crate::v774_containers::{ContainerTextures, Sprite};
 use crate::v774_sounds::Sounds;
 
 const TICK_SECONDS: f32 = 0.05;
 const MAX_TICKS_PER_FRAME: u32 = 5;
-const TOAST_SECONDS: u64 = 5;
+/// The toast slides for 600 ms and stays five seconds (measured on the real client).
+const TOAST_SLIDE: f32 = 0.6;
+const TOAST_SHOWN: f32 = 5.0;
 const TOAST_HEIGHT: f32 = 30.0;
 const TOAST_PAD: f32 = 30.0;
-const TOAST_TAIL: f32 = 7.0;
+const TOAST_TAIL: f32 = 8.0;
+const TOAST_BORDER: f32 = 4.0;
 const TOAST_TEXT_SIZE: f32 = 8.0;
-const TOAST_MODE_PAUSE: i32 = 1;
+const TOAST_TEXT_COLOR: u32 = 0xd1d1d1;
+const TOAST_SHADOW_COLOR: u32 = 0x343434;
+const ICON_AT: f32 = 7.0;
+const ICON_SIZE: f32 = 16.0;
+const ICON_FRAMES: u128 = 8;
+const ICON_FRAME_MS: u128 = 100;
+/// The note's tint: the dye colours the real client runs through, one a second
+/// of toast on screen, each channel times 1.25 and cut to a byte as measured.
+const NOTE_COLORS: [u32; 11] = [
+    0xc4c4bc, 0x48df10, 0x4b55d4, 0x1bc3c3, 0x759b1b, 0xa0f826, 0x3d0e4c, 0x37a024, 0x2fadd4,
+    0xdc392f, 0xf861ec,
+];
+const TOAST_MODE_NEVER: i32 = 0;
 const TOAST_MODE_ALWAYS: i32 = 2;
-const WATER_BIOMES: [&str; 12] = [
+const BIOME_REGISTRY: &str = "minecraft:worldgen/biome";
+const DIMENSION_REGISTRY: &str = "minecraft:dimension_type";
+const MAX_SOUND_NAMES: usize = 512;
+const WATER_BIOMES: [&str; 9] = [
     "ocean",
     "deep_ocean",
     "cold_ocean",
@@ -29,22 +51,175 @@ const WATER_BIOMES: [&str; 12] = [
     "warm_ocean",
     "river",
     "frozen_river",
-    "beach",
-    "stony_shore",
-    "snowy_beach",
 ];
 pub const BOSS_MUSIC_FLAG: u8 = 0x02;
 
+/// The tracks a place offers: the usual one, and the ones that stand in for
+/// it in creative mode and with the eyes under water.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PlaceTracks {
+    pub default: Option<Track>,
+    pub creative: Option<Track>,
+    pub underwater: Option<Track>,
+}
+
+/// The music and music volume of where the player is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Place {
+    pub tracks: PlaceTracks,
+    pub volume: f32,
+}
+
+impl Default for Place {
+    fn default() -> Self {
+        Self::builtin(None, false)
+    }
+}
+
+impl Place {
+    /// The vanilla data, for a server that leaves it out because it expects
+    /// the client to know it (our own integrated server).
+    pub fn builtin(biome: Option<&str>, in_end: bool) -> Self {
+        let biome = biome.map(short).unwrap_or_default();
+        let only = |track| PlaceTracks {
+            default: Some(track),
+            ..PlaceTracks::default()
+        };
+        let silent = biome == "pale_garden" && !in_end;
+        let tracks = if in_end {
+            only(Track::END)
+        } else if silent {
+            PlaceTracks::default()
+        } else if let Some(event) = biome_track(biome) {
+            only(Track::biome(event))
+        } else {
+            PlaceTracks {
+                default: Some(Track::GAME),
+                creative: Some(Track::CREATIVE),
+                underwater: WATER_BIOMES.contains(&biome).then_some(Track::UNDERWATER),
+            }
+        };
+        Self {
+            tracks,
+            volume: if biome == "pale_garden" { 0.0 } else { 1.0 },
+        }
+    }
+}
+
+/// What one registry entry changes of the music.
+#[derive(Debug, Clone, Copy, Default)]
+struct Layer {
+    tracks: Option<PlaceTracks>,
+    volume: Option<VolumeChange>,
+}
+
+/// Sound event names from the server, kept for the life of the process so a
+/// track can be copied around every frame. Bounded: further names are refused.
+fn intern(name: &str) -> Option<&'static str> {
+    static NAMES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+    let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = names.get(name) {
+        return Some(known);
+    }
+    if names.len() >= MAX_SOUND_NAMES {
+        return None;
+    }
+    let kept: &'static str = Box::leak(name.into());
+    names.insert(kept);
+    Some(kept)
+}
+
+fn layer(attributes: &Attributes) -> Layer {
+    let track = |entry: &Option<MusicEntry>| {
+        let entry = entry.as_ref()?;
+        Some(Track::new(
+            intern(&entry.sound)?,
+            entry.min_delay,
+            entry.max_delay,
+            entry.replace_current,
+        ))
+    };
+    Layer {
+        tracks: attributes.music.as_ref().map(|music| PlaceTracks {
+            default: track(&music.default),
+            creative: track(&music.creative),
+            underwater: track(&music.underwater),
+        }),
+        volume: attributes.music_volume,
+    }
+}
+
+/// The music of every biome and dimension type the server described.
+#[derive(Debug, Default)]
+pub struct Places {
+    biomes: Vec<Option<Layer>>,
+    dimension_types: Vec<Layer>,
+}
+
+impl Places {
+    pub fn new(registries: &RegistryLookups) -> Self {
+        let count = |name| registries.entries(name) as i32;
+        Self {
+            biomes: (0..count(BIOME_REGISTRY))
+                .map(|id| {
+                    registries
+                        .biome_info(id)
+                        .map(|info| layer(&info.attributes))
+                })
+                .collect(),
+            dimension_types: (0..count(DIMENSION_REGISTRY))
+                .map(|id| {
+                    registries
+                        .dimension_attributes(id)
+                        .map(layer)
+                        .unwrap_or_default()
+                })
+                .collect(),
+        }
+    }
+
+    /// The biome's attributes over the dimension type's. `name` and `in_end`
+    /// stand in when the server sent no data.
+    pub fn at(
+        &self,
+        dimension_type: i32,
+        biome: Option<i32>,
+        name: Option<&str>,
+        in_end: bool,
+    ) -> Place {
+        let biome = biome
+            .and_then(|id| self.biomes.get(usize::try_from(id).ok()?))
+            .copied()
+            .flatten();
+        let Some(biome) = biome else {
+            return Place::builtin(name, in_end);
+        };
+        let dimension = usize::try_from(dimension_type)
+            .ok()
+            .and_then(|id| self.dimension_types.get(id))
+            .copied()
+            .unwrap_or_default();
+        let volume = [dimension.volume, biome.volume]
+            .into_iter()
+            .flatten()
+            .fold(1.0, |below, change| change.apply(below));
+        Place {
+            tracks: biome.tracks.or(dimension.tracks).unwrap_or_default(),
+            volume,
+        }
+    }
+}
+
 /// What the game knows when it picks a track.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Situation<'a> {
+pub struct Situation {
     pub in_world: bool,
-    /// The level is the End dimension (the End biomes elsewhere play the usual music).
+    /// The level is the End dimension.
     pub in_end: bool,
     pub creative: bool,
     pub eyes_in_water: bool,
     pub boss_music: bool,
-    pub biome: Option<&'a str>,
+    pub place: Place,
 }
 
 /// The track and the music volume the place asks for, `None` for silence.
@@ -91,37 +266,27 @@ fn short(biome: &str) -> &str {
 }
 
 /// The track for a situation, first match wins.
-pub fn choose(situation: &Situation<'_>) -> Option<Wanted> {
+pub fn choose(situation: &Situation) -> Option<Wanted> {
     let full = |track| Some(Wanted { track, gain: 1.0 });
     if !situation.in_world {
         return full(Track::MENU);
     }
-    let biome = situation.biome.map(short).unwrap_or_default();
     if situation.in_end && situation.boss_music {
         return full(Track::DRAGON);
     }
-    if situation.in_end {
-        return full(Track::END);
-    }
-    if biome == "pale_garden" {
-        return None;
-    }
-    if let Some(event) = biome_track(biome) {
-        return full(Track::biome(event));
-    }
-    if situation.eyes_in_water && WATER_BIOMES.contains(&biome) {
-        return full(Track::UNDERWATER);
-    }
-    if situation.creative {
-        return full(Track::CREATIVE);
-    }
-    full(Track::GAME)
+    let tracks = situation.place.tracks;
+    let track = tracks
+        .underwater
+        .filter(|_| situation.eyes_in_water)
+        .or_else(|| tracks.creative.filter(|_| situation.creative))
+        .or(tracks.default)?;
+    full(track)
 }
 
-/// The music volume of the biome: the pale garden is silent.
-pub fn target_gain(situation: &Situation<'_>) -> f32 {
-    if situation.in_world && situation.biome.map(short) == Some("pale_garden") {
-        0.0
+/// The music volume of the place.
+pub fn target_gain(situation: &Situation) -> f32 {
+    if situation.in_world {
+        situation.place.volume
     } else {
         1.0
     }
@@ -129,7 +294,7 @@ pub fn target_gain(situation: &Situation<'_>) -> f32 {
 
 struct Toast {
     text: String,
-    until: Instant,
+    shown: Instant,
 }
 
 pub struct Music {
@@ -139,6 +304,11 @@ pub struct Music {
     toast: Option<Toast>,
     pending_toast: bool,
     slider_was_zero: bool,
+    /// How long a toast has been on screen, which drives the note's colour.
+    note_seconds: f32,
+    drawn: Option<Instant>,
+    #[cfg(feature = "dev")]
+    held: bool,
 }
 
 impl Music {
@@ -150,6 +320,10 @@ impl Music {
             toast: None,
             pending_toast: false,
             slider_was_zero: false,
+            note_seconds: 0.0,
+            drawn: None,
+            #[cfg(feature = "dev")]
+            held: false,
         }
     }
 
@@ -174,7 +348,7 @@ impl Music {
     pub fn advance(
         &mut self,
         dt: f32,
-        situation: &Situation<'_>,
+        situation: &Situation,
         frequency: i32,
         slider: f32,
         lang: &HashMap<String, String>,
@@ -224,7 +398,7 @@ impl Music {
             self.pending_toast = false;
             self.toast = Some(Toast {
                 text: title(&file, lang),
-                until: Instant::now() + Duration::from_secs(TOAST_SECONDS),
+                shown: Instant::now(),
             });
         }
         if self.manager.playing().is_none() {
@@ -232,31 +406,136 @@ impl Music {
         }
     }
 
-    /// Draws the toast at the top left when the option lets it show.
-    pub fn draw(&mut self, ui: &mut Ui, toast_mode: i32, paused: bool) {
+    /// The shot harness has no sound device: holds a toast fully on screen.
+    #[cfg(feature = "dev")]
+    pub fn hold_toast(&mut self, title: &str) {
+        self.held = true;
+        self.toast = Instant::now()
+            .checked_sub(std::time::Duration::from_secs(2))
+            .map(|shown| Toast {
+                text: title.to_string(),
+                shown,
+            });
+    }
+
+    /// Draws the toast at the top left when the option lets it show: sliding
+    /// in and out when a track starts, and in full for as long as the pause
+    /// menu is open over a playing track.
+    pub fn draw(
+        &mut self,
+        ui: &mut Ui,
+        toast_mode: i32,
+        paused: bool,
+        textures: &ContainerTextures,
+    ) {
+        #[cfg(feature = "dev")]
+        let toast_mode = if self.held {
+            TOAST_MODE_ALWAYS
+        } else {
+            toast_mode
+        };
         let Some(toast) = &self.toast else {
             return;
         };
-        if Instant::now() >= toast.until {
-            self.toast = None;
+        let age = toast.shown.elapsed().as_secs_f32();
+        let visible = if paused && toast_mode != TOAST_MODE_NEVER {
+            1.0
+        } else if toast_mode == TOAST_MODE_ALWAYS && age < TOAST_SHOWN + 2.0 * TOAST_SLIDE {
+            slid_in(age)
+        } else {
+            self.drawn = None;
             return;
-        }
-        let shows = toast_mode == TOAST_MODE_ALWAYS || (toast_mode == TOAST_MODE_PAUSE && paused);
-        if !shows {
-            return;
-        }
+        };
+        let now = Instant::now();
+        let since = self
+            .drawn
+            .replace(now)
+            .map_or(0.0, |last| (now - last).as_secs_f32());
+        self.note_seconds += since.min(0.25);
         let width =
-            TOAST_PAD + ui.text_width(&toast.text, TOAST_TEXT_SIZE, Weight::Regular) + TOAST_TAIL;
-        ui.rect(0.0, 0.0, width, TOAST_HEIGHT, rgba(0x000000, 0.8), 0.0);
-        ui.text(
-            TOAST_PAD,
-            (TOAST_HEIGHT - TOAST_TEXT_SIZE) / 2.0,
-            &toast.text,
-            TOAST_TEXT_SIZE,
-            Weight::Regular,
-            rgb(0xFFFFFF),
-        );
+            (TOAST_PAD + ui.text_width(&toast.text, TOAST_TEXT_SIZE, Weight::Regular) + TOAST_TAIL)
+                .round();
+        let x = width * (visible - 1.0);
+        match textures.sprite(Sprite::ToastNowPlaying) {
+            Some(src) => panel(ui, src, x, width),
+            None => ui.rect(x, 0.0, width, TOAST_HEIGHT, rgb(0x212121), 0.0),
+        }
+        let millis = (self.note_seconds * 1000.0) as u128;
+        if let Some([u, v, w, _]) = textures.sprite(Sprite::MusicNotes) {
+            let frame = (millis / ICON_FRAME_MS % ICON_FRAMES) as f32;
+            ui.sprite(
+                x + ICON_AT,
+                ICON_AT,
+                ICON_SIZE,
+                ICON_SIZE,
+                [u, v + frame * ICON_SIZE, w, ICON_SIZE],
+                rgb(note_color(millis)),
+            );
+        }
+        let top = (TOAST_HEIGHT - TOAST_TEXT_SIZE) / 2.0;
+        for (shift, color) in [(1.0, TOAST_SHADOW_COLOR), (0.0, TOAST_TEXT_COLOR)] {
+            ui.text(
+                x + TOAST_PAD + shift,
+                top + shift,
+                &toast.text,
+                TOAST_TEXT_SIZE,
+                Weight::Regular,
+                rgb(color),
+            );
+        }
     }
+}
+
+/// How much of the toast is on screen, `age` seconds after it began to slide
+/// in: the curve of the real client's toasts.
+fn slid_in(age: f32) -> f32 {
+    let out = age - TOAST_SLIDE - TOAST_SHOWN;
+    if out > 0.0 {
+        1.0 - (out / TOAST_SLIDE).min(1.0).powi(2)
+    } else {
+        1.0 - (1.0 - (age / TOAST_SLIDE).clamp(0.0, 1.0)).powi(2)
+    }
+}
+
+/// The nine-slice toast panel.
+fn panel(ui: &mut Ui, [u, v, sw, sh]: [f32; 4], x: f32, width: f32) {
+    const B: f32 = TOAST_BORDER;
+    let columns = [
+        (0.0, B, 0.0, B),
+        (B, width - 2.0 * B, B, sw - 2.0 * B),
+        (width - B, B, sw - B, B),
+    ];
+    let rows = [
+        (0.0, B, 0.0, B),
+        (B, TOAST_HEIGHT - 2.0 * B, B, sh - 2.0 * B),
+        (TOAST_HEIGHT - B, B, sh - B, B),
+    ];
+    for (dx, dw, su, ssw) in columns {
+        for (dy, dh, sv, ssh) in rows {
+            ui.sprite(
+                x + dx,
+                dy,
+                dw,
+                dh,
+                [u + su, v + sv, ssw, ssh],
+                rgb(0xffffff),
+            );
+        }
+    }
+}
+
+/// The note's tint: one colour a second, blended into the next.
+fn note_color(millis: u128) -> u32 {
+    let count = NOTE_COLORS.len() as u128;
+    let from = (millis / 1000 % count) as usize;
+    let to = (from + 1) % NOTE_COLORS.len();
+    let part = (millis % 1000) as f32 / 1000.0;
+    let mix = |shift: u32| {
+        let a = (NOTE_COLORS[from] >> shift & 0xff) as f32;
+        let b = (NOTE_COLORS[to] >> shift & 0xff) as f32;
+        ((a + (b - a) * part) as u32) << shift
+    };
+    mix(16) | mix(8) | mix(0)
 }
 
 /// The title of a track: the translation named by its sound file, with the
@@ -273,15 +552,15 @@ fn title(file: &str, lang: &HashMap<String, String>) -> String {
 mod tests {
     use super::*;
 
-    fn at(biome: &'static str) -> Situation<'static> {
+    fn at(biome: &str) -> Situation {
         Situation {
             in_world: true,
-            biome: Some(biome),
+            place: Place::builtin(Some(biome), false),
             ..Situation::default()
         }
     }
 
-    fn event(situation: &Situation<'_>) -> Option<&'static str> {
+    fn event(situation: &Situation) -> Option<&'static str> {
         choose(situation).map(|wanted| wanted.track.event)
     }
 
@@ -339,6 +618,7 @@ mod tests {
     fn the_end_plays_end_music_and_the_dragon_fight_its_own() {
         let end = Situation {
             in_end: true,
+            place: Place::builtin(Some("minecraft:the_end"), true),
             ..at("minecraft:the_end")
         };
         assert_eq!(event(&end), Some("music.end"));
@@ -357,12 +637,88 @@ mod tests {
     }
 
     #[test]
+    fn server_attributes_replace_the_built_in_table() {
+        let data = |sound: &str| Attributes {
+            music: Some(mako_world_v774::environment::PlaceMusic {
+                default: Some(MusicEntry {
+                    sound: sound.into(),
+                    min_delay: 5,
+                    max_delay: 9,
+                    replace_current: true,
+                }),
+                ..Default::default()
+            }),
+            music_volume: Some(VolumeChange::Multiply(0.5)),
+        };
+        let places = Places {
+            biomes: vec![Some(layer(&data("mod:song"))), Some(Layer::default()), None],
+            dimension_types: vec![layer(&data("mod:dim"))],
+        };
+        let own = places.at(0, Some(0), Some("minecraft:plains"), false);
+        assert_eq!(own.tracks.default, Some(Track::new("mod:song", 5, 9, true)));
+        assert_eq!(own.volume, 0.25);
+        let inherited = places.at(0, Some(1), Some("minecraft:jungle"), false);
+        assert_eq!(inherited.tracks.default.unwrap().event, "mod:dim");
+        let unknown = places.at(0, Some(2), Some("minecraft:jungle"), false);
+        assert_eq!(unknown, Place::builtin(Some("jungle"), false));
+    }
+
+    #[test]
     fn the_pale_garden_is_silent_with_the_music_volume_down() {
         let garden = at("minecraft:pale_garden");
         assert!(choose(&garden).is_none());
         assert_eq!(target_gain(&garden), 0.0);
         assert_eq!(target_gain(&at("minecraft:plains")), 1.0);
         assert_eq!(target_gain(&Situation::default()), 1.0);
+    }
+
+    #[test]
+    fn the_toast_slides_in_stays_and_leaves() {
+        assert_eq!(slid_in(0.0), 0.0);
+        assert!((slid_in(0.3) - 0.75).abs() < 1e-6);
+        assert_eq!(slid_in(3.0), 1.0);
+        assert_eq!(slid_in(6.5), 0.0);
+    }
+
+    /// Right edges of the toast in the real client's frames: sliding in at
+    /// ticks 110, 112 and 116 (width 306, run 50912970022) and out at ticks
+    /// 200 and 202 (width 254, run 50929090678). The same time per tick has
+    /// to explain every pair.
+    #[test]
+    fn the_toast_moves_as_in_the_real_frames() {
+        let age_of = |visible: f32, from: f32, to: f32| {
+            (0..2000)
+                .map(|step| from + (to - from) * step as f32 / 2000.0)
+                .min_by(|a, b| {
+                    (slid_in(*a) - visible)
+                        .abs()
+                        .total_cmp(&(slid_in(*b) - visible).abs())
+                })
+                .unwrap()
+        };
+        let entering = |edge: f32| age_of(edge / 306.0, 0.0, TOAST_SLIDE);
+        let leaving = |edge: f32| {
+            let start = TOAST_SLIDE + TOAST_SHOWN;
+            age_of(edge / 254.0, start, start + TOAST_SLIDE)
+        };
+        for seconds_per_tick in [
+            (entering(152.0) - entering(61.0)) / 2.0,
+            (entering(268.0) - entering(152.0)) / 4.0,
+            (leaving(17.0) - leaving(96.0)) / 2.0,
+        ] {
+            assert!(
+                (0.05..0.058).contains(&seconds_per_tick),
+                "{seconds_per_tick}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_note_blends_from_one_dye_to_the_next() {
+        assert_eq!(note_color(0), 0xc4c4bc);
+        assert_eq!(note_color(1000), 0x48df10);
+        assert_eq!(note_color(2500), 0x338ccb);
+        assert_eq!(note_color(11_000), 0xc4c4bc);
     }
 
     #[test]

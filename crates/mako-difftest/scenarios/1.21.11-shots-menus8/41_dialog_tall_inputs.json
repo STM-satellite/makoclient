@@ -1,0 +1,140 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "name": "41_dialog_tall_inputs",
+ "events": [
+  {
+   "tick": 2,
+   "harness_dialog": {
+    "type": "minecraft:multi_action",
+    "title": "Form",
+    "body": [
+     {
+      "type": "minecraft:plain_message",
+      "contents": "This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does."
+     },
+     {
+      "type": "minecraft:plain_message",
+      "contents": "This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does."
+     }
+    ],
+    "inputs": [
+     {
+      "type": "minecraft:text",
+      "key": "name",
+      "label": "Your name",
+      "initial": "Steve",
+      "max_length": 20
+     },
+     {
+      "type": "minecraft:boolean",
+      "key": "agree",
+      "label": "I agree",
+      "initial": true
+     },
+     {
+      "type": "minecraft:single_option",
+      "key": "color",
+      "label": "Colour",
+      "options": [
+       {
+        "id": "red",
+        "display": "Red",
+        "initial": true
+       },
+       {
+        "id": "blue",
+        "display": "Blue"
+       }
+      ]
+     },
+     {
+      "type": "minecraft:number_range",
+      "key": "n",
+      "label": {
+       "translate": "options.generic_value",
+       "with": [
+        "Amount"
+       ]
+      },
+      "start": 0.0,
+      "end": 10.0,
+      "initial": 4.0,
+      "step": 1.0
+     }
+    ],
+    "actions": [
+     {
+      "label": "Send"
+     },
+     {
+      "label": "Later"
+     }
+    ],
+    "columns": 2,
+    "exit_action": {
+     "label": "Close",
+     "width": 200
+    }
+   },
+   "commands": [
+    "dialog show @a {type:\"minecraft:multi_action\",title:\"Form\",body:[{type:\"minecraft:plain_message\",contents:\"This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does.\"},{type:\"minecraft:plain_message\",contents:\"This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does.\"}],inputs:[{type:\"minecraft:text\",key:\"name\",label:\"Your name\",initial:\"Steve\",max_length:20},{type:\"minecraft:boolean\",key:\"agree\",label:\"I agree\",initial:true},{type:\"minecraft:single_option\",key:\"color\",label:\"Colour\",options:[{id:\"red\",display:\"Red\",initial:true},{id:\"blue\",display:\"Blue\"}]},{type:\"minecraft:number_range\",key:\"n\",label:{translate:\"options.generic_value\",with:[\"Amount\"]},start:0.0f,end:10.0f,initial:4.0f,step:1.0f}],actions:[{label:\"Send\"},{label:\"Later\"}],columns:2,exit_action:{label:\"Close\",width:200}}"
+   ]
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -2.0
+   }
+  },
+  {
+   "tick": 52,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -300.0
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 36,
+   "keys": "",
+   "screenshot": "top"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s2"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "end"
+  }
+ ]
+}

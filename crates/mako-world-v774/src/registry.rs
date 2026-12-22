@@ -1,3 +1,4 @@
+use crate::environment::{self, Attributes, BiomeInfo};
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
@@ -989,6 +990,10 @@ pub struct RegistryLookups {
     tags: FxHashMap<String, FxHashMap<String, Box<[i32]>>>,
     /// Highest level of each enchantment, by registry id, from the server's registry data.
     enchantment_max_levels: Vec<i32>,
+    /// By biome registry id; `None` where the server sent no data.
+    biomes: Vec<Option<BiomeInfo>>,
+    /// By dimension type registry id.
+    dimension_types: Vec<Attributes>,
 }
 
 pub const REGISTRY_JUKEBOX_SONG: &str = "minecraft:jukebox_song";
@@ -1013,6 +1018,15 @@ fn jukebox_song(data: &Nbt) -> Option<JukeboxSong> {
 }
 
 impl RegistryLookups {
+    /// What the server said about the biome with registry id `id`.
+    pub fn biome_info(&self, id: i32) -> Option<&BiomeInfo> {
+        self.biomes.get(usize::try_from(id).ok()?)?.as_ref()
+    }
+
+    pub fn dimension_attributes(&self, id: i32) -> Option<&Attributes> {
+        self.dimension_types.get(usize::try_from(id).ok()?)
+    }
+
     /// The song with registry id `id`, `None` for an unknown id.
     pub fn jukebox_song(&self, id: i32) -> Option<&JukeboxSong> {
         self.songs.get(usize::try_from(id).ok()?)
@@ -1036,6 +1050,8 @@ impl RegistryLookups {
         let mut orders = FxHashMap::default();
         let mut songs = Vec::new();
         let mut enchantment_max_levels = Vec::new();
+        let mut biomes = Vec::new();
+        let mut dimension_types = Vec::new();
         for registry in registries {
             if registry.id == "minecraft:enchantment" {
                 for entry in &registry.entries {
@@ -1054,6 +1070,26 @@ impl RegistryLookups {
             }
             if registry.entries.len() > MAX_REGISTRY_ENTRIES {
                 return Err(RegistryError::TooManyEntries(registry.entries.len()));
+            }
+            if registry.id == "minecraft:worldgen/biome" {
+                biomes = registry
+                    .entries
+                    .iter()
+                    .map(|entry| entry.data.as_ref().and_then(environment::biome_info))
+                    .collect();
+            }
+            if registry.id == "minecraft:dimension_type" {
+                dimension_types = registry
+                    .entries
+                    .iter()
+                    .map(|entry| {
+                        entry
+                            .data
+                            .as_ref()
+                            .map(environment::attributes)
+                            .unwrap_or_default()
+                    })
+                    .collect();
             }
             if registry.id == REGISTRY_JUKEBOX_SONG {
                 for entry in &registry.entries {
@@ -1102,6 +1138,8 @@ impl RegistryLookups {
             orders,
             tags: tag_map,
             enchantment_max_levels,
+            biomes,
+            dimension_types,
         })
     }
 

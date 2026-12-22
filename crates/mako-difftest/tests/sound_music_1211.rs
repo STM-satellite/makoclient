@@ -13,7 +13,10 @@ use std::fs;
 use std::path::Path;
 
 use mako_audio::{Frequency, Track, TrackMusic};
-use mako_client_v774::v774_music::{Situation, choose};
+use mako_client_v774::v774_music::{Place, Places, Situation, choose, target_gain};
+use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+use mako_protocol::v774::nbt::Nbt;
+use mako_world_v774::RegistryLookups;
 use serde_json::Value;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -50,7 +53,7 @@ fn delays(trace: &Value) -> Result<Vec<i64>> {
         .collect()
 }
 
-fn scenario_situation<'a>(name: &'a str) -> Situation<'a> {
+fn scenario_situation(name: &str) -> Situation {
     let biome = name
         .strip_prefix("biome_")
         .or_else(|| name.strip_prefix("underwater_"))
@@ -66,7 +69,10 @@ fn scenario_situation<'a>(name: &'a str) -> Situation<'a> {
         boss_music: name.contains("dimension_end"),
         creative: name.contains("creative"),
         eyes_in_water: name.starts_with("underwater_"),
-        biome: Some(biome.unwrap_or("plains")),
+        place: Place::builtin(
+            Some(biome.unwrap_or("plains")),
+            name.contains("dimension_end"),
+        ),
     }
 }
 
@@ -391,6 +397,165 @@ fn default_music_waits_settle_near_twelve_thousand_two_hundred_ticks() -> Result
     assert!(lo >= 12_000 && hi < 12_600, "{lo}..{hi}");
     for gap in real {
         assert!((lo..=hi).contains(&gap), "{gap} outside {lo}..{hi}");
+    }
+    Ok(())
+}
+
+fn nbt(value: &Value) -> Nbt {
+    match value {
+        Value::Bool(v) => Nbt::Byte(i8::from(*v)),
+        Value::Number(v) => match v.as_i64() {
+            Some(v) => Nbt::Int(v as i32),
+            None => Nbt::Float(v.as_f64().unwrap_or_default() as f32),
+        },
+        Value::String(v) => Nbt::String(v.clone()),
+        Value::Array(v) => Nbt::List(v.iter().map(nbt).collect()),
+        Value::Object(v) => Nbt::Compound(v.iter().map(|(k, v)| (k.clone(), nbt(v))).collect()),
+        Value::Null => Nbt::Compound(Vec::new()),
+    }
+}
+
+/// The real client's biomes and dimension types, as the network carries them.
+fn server_registries() -> Result<(RegistryLookups, Vec<String>, Vec<String>)> {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-sound-music3/registry.json");
+    let data: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+    let mut registries = Vec::new();
+    let mut names = Vec::new();
+    for id in ["minecraft:worldgen/biome", "minecraft:dimension_type"] {
+        let map = data[id].as_object().ok_or("registry")?;
+        names.push(map.keys().cloned().collect::<Vec<_>>());
+        registries.push(Registry {
+            id: id.to_string(),
+            entries: map
+                .iter()
+                .map(|(name, entry)| RegistryEntry {
+                    id: name.clone(),
+                    data: Some(nbt(entry)),
+                })
+                .collect(),
+        });
+    }
+    let dimensions = names.pop().ok_or("dimensions")?;
+    let biomes = names.pop().ok_or("biomes")?;
+    Ok((
+        RegistryLookups::from_registries(&registries, &[])?,
+        biomes,
+        dimensions,
+    ))
+}
+
+/// Read from the server's registry data, every place asks for the track the real client started,
+/// and every biome of the game gives what our built-in table (for a server that leaves the data
+/// out) gives.
+#[test]
+fn server_registry_music_matches_vanilla_1_21_11() -> Result<()> {
+    let (lookups, biomes, dimensions) = server_registries()?;
+    let places = Places::new(&lookups);
+    let index = |list: &[String], name: &str| {
+        let name = format!("minecraft:{name}");
+        list.iter().position(|n| *n == name).ok_or("unknown name")
+    };
+    let place = |dimension: &str, biome: &str| -> Result<Place> {
+        Ok(places.at(
+            index(&dimensions, dimension)? as i32,
+            Some(index(&biomes, biome)? as i32),
+            Some(biome),
+            dimension == "the_end",
+        ))
+    };
+    for biome in &biomes {
+        let biome = biome.trim_start_matches("minecraft:");
+        assert_eq!(
+            place("overworld", biome)?,
+            Place::builtin(Some(biome), false),
+            "{biome}"
+        );
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-sound-more");
+    let mut checked = 0;
+    for entry in fs::read_dir(dir)? {
+        let file = entry?.file_name().to_string_lossy().into_owned();
+        let Some(name) = file.strip_suffix(".json").filter(|n| {
+            n.starts_with("biome_")
+                || n.starts_with("underwater_")
+                || matches!(
+                    *n,
+                    "constant_plains" | "constant_creative" | "dimension_end"
+                )
+        }) else {
+            continue;
+        };
+        let mut situation = scenario_situation(name);
+        let biome = name
+            .strip_prefix("biome_")
+            .or_else(|| name.strip_prefix("underwater_"))
+            .unwrap_or("plains");
+        situation.place = if situation.in_end {
+            place("the_end", "the_end")?
+        } else {
+            place("overworld", biome)?
+        };
+        let started = starts(&read(name)?)?;
+        let wanted = choose(&situation).map(|w| w.track.event);
+        assert_eq!(wanted, started.first().map(|(_, e)| e.as_str()), "{name}");
+        checked += 1;
+    }
+    assert!(checked >= 60, "only {checked} places");
+    Ok(())
+}
+
+/// The real client with a sound device (`scenarios/1.21.11-sound-music3`): a track plays in the
+/// plains, the biome around the player turns into the pale garden at tick 202 and back at tick
+/// 502. Its music volume falls and climbs tick for tick as ours, bit for bit, and the track is
+/// never cut.
+#[test]
+fn the_music_volume_fades_as_in_vanilla_1_21_11() -> Result<()> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-sound-music3/fade.json");
+    let trace: Vec<Value> = serde_json::from_str(&fs::read_to_string(path)?)?;
+    let started = trace
+        .iter()
+        .position(|t| t["playing"] == true)
+        .ok_or("never played")?;
+    let mut manager = TrackMusic::new();
+    let mut roll = |min: i32, _max: i32| min;
+    manager.set_frequency(Frequency::Constant, Some(&Track::GAME), &mut roll);
+    while manager
+        .tick(Some(&Track::GAME), 1.0, false, &mut roll)
+        .start
+        .is_none()
+    {}
+    let (lookups, biomes, _) = server_registries()?;
+    let places = Places::new(&lookups);
+    let garden = biomes
+        .iter()
+        .position(|n| n == "minecraft:pale_garden")
+        .ok_or("pale garden")?;
+    let plains = biomes
+        .iter()
+        .position(|n| n == "minecraft:plains")
+        .ok_or("plains")?;
+    for (i, tick) in trace.iter().enumerate().skip(started + 1) {
+        let biome = if (201..501).contains(&i) {
+            garden
+        } else {
+            plains
+        };
+        let situation = Situation {
+            in_world: true,
+            place: places.at(0, Some(biome as i32), None, false),
+            ..Situation::default()
+        };
+        let wanted = choose(&situation).map(|w| w.track);
+        let outcome = manager.tick(wanted.as_ref(), target_gain(&situation), true, &mut roll);
+        assert!(!outcome.stop, "tick {i}: the track was cut");
+        let real = u32::from_str_radix(tick["gain"].as_str().ok_or("gain")?, 16)?;
+        assert_eq!(
+            manager.gain().to_bits(),
+            real,
+            "tick {i}: {}",
+            manager.gain()
+        );
     }
     Ok(())
 }

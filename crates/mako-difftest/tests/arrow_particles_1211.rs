@@ -6,7 +6,6 @@
 //! tick: two effect particles in the air, one on every fifth tick it sits stuck, from the first, none for a plain arrow; four crit particles a tick while a critical arrow flies; the
 //! effect particles take the arrow's colour and sit inside its 0.5 box.
 
-use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
 use std::path::Path;
@@ -29,23 +28,15 @@ fn tipped_and_critical_arrows_leave_the_recorded_particles() -> Result {
     for file in files {
         let name = file.file_name().to_string_lossy().into_owned();
         let trace: Value = serde_json::from_str(&fs::read_to_string(file.path())?)?;
-        let mut stuck_for: HashMap<i64, u32> = HashMap::new();
-        // The full draw (01) shows its first stuck particle 4 ticks after the flag, unexplained.
-        let delay = if name.starts_with("01_") { 4 } else { 0 };
         for tick in trace["ticks"].as_array().ok_or("ticks")? {
             let at = tick["tick"].as_i64().ok_or("tick")?;
             for arrow in tick["projectiles"].as_array().ok_or("projectiles")? {
-                let id = arrow["id"].as_i64().ok_or("id")?;
                 let data = &arrow["data"];
                 let colour = data.get("11").and_then(Value::as_str);
                 let stuck = data.get("10").is_some();
-                let age = {
-                    let n = stuck_for.entry(id).or_insert(0);
-                    if stuck {
-                        *n += 1;
-                    }
-                    *n
-                };
+                // Ticks the client itself has had the arrow in the ground: it may have stopped
+                // its own flight before the server's flag arrives.
+                let ground_time = arrow["ground_time"].as_i64().ok_or("ground_time")?;
                 let crit = data.get("8").and_then(Value::as_str) == Some("1");
                 let new_effects: Vec<&Value> = tick["particles"]
                     .as_array()
@@ -61,13 +52,17 @@ fn tipped_and_critical_arrows_leave_the_recorded_particles() -> Result {
                 let expected = match (colour, stuck) {
                     (None, _) | (Some("-1"), _) => 0,
                     (Some(_), false) => 2,
-                    (Some(_), true) => usize::from(age > delay && (age - 1 - delay) % 5 == 0),
+                    (Some(_), true) => usize::from(ground_time >= 0 && ground_time % 5 == 0),
                 };
                 // Particles of other things in the scene (a splash, a fall) are not arrows': only
                 // the scenes with one arrow and no other effect are counted.
                 if !name.contains("water") && !name.contains("entity") && !name.contains("spectral")
                 {
-                    assert_eq!(new_effects.len(), expected, "{name} tick {at} (age {age})");
+                    assert_eq!(
+                        new_effects.len(),
+                        expected,
+                        "{name} tick {at} (in ground {ground_time})"
+                    );
                 }
                 if colour.is_some() && !stuck && expected == 2 && new_effects.len() == 2 {
                     tipped_ticks += 1;

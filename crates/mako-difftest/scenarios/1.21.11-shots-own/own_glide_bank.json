@@ -1,0 +1,65 @@
+{
+ "name": "own_glide_bank",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "entity_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 200.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    100,
+    -10
+   ],
+   "to": [
+    10,
+    100,
+    200
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "item replace entity @p armor.chest with minecraft:elytra"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "f5": 1
+  },
+  {
+   "ticks": 1,
+   "keys": "J"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 50.0,
+   "screenshot": "bank"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "bank_later"
+  }
+ ],
+ "elytra": true,
+ "flight": true,
+ "fall": true
+}

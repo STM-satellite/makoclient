@@ -1,0 +1,93 @@
+{
+ "name": "bowd",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:bow"
+  }
+ ],
+ "inventory": [
+  {
+   "slot": 0,
+   "item": "minecraft:arrow",
+   "count": 8
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  }
+ ],
+ "record_hand": true
+}

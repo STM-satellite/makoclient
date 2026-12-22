@@ -1,0 +1,404 @@
+{
+ "name": "sampler_blocks_a",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    4
+   ],
+   "to": [
+    -6,
+    4,
+    4
+   ],
+   "state": "minecraft:furnace[facing=north,lit=true]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    4
+   ],
+   "to": [
+    -4,
+    4,
+    4
+   ],
+   "state": "minecraft:blast_furnace[facing=north,lit=true]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    4
+   ],
+   "to": [
+    -2,
+    4,
+    4
+   ],
+   "state": "minecraft:smoker[facing=north,lit=true]"
+  },
+  {
+   "from": [
+    0,
+    3,
+    4
+   ],
+   "to": [
+    0,
+    3,
+    4
+   ],
+   "state": "minecraft:netherrack"
+  },
+  {
+   "from": [
+    0,
+    4,
+    4
+   ],
+   "to": [
+    0,
+    4,
+    4
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    2,
+    4,
+    4
+   ],
+   "to": [
+    2,
+    4,
+    4
+   ],
+   "state": "minecraft:brewing_stand"
+  },
+  {
+   "from": [
+    4,
+    4,
+    4
+   ],
+   "to": [
+    4,
+    4,
+    4
+   ],
+   "state": "minecraft:ender_chest"
+  },
+  {
+   "from": [
+    6,
+    4,
+    4
+   ],
+   "to": [
+    6,
+    4,
+    4
+   ],
+   "state": "minecraft:respawn_anchor[charges=4]"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    8
+   ],
+   "to": [
+    -6,
+    3,
+    8
+   ],
+   "state": "minecraft:redstone_block"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    8
+   ],
+   "to": [
+    -6,
+    4,
+    8
+   ],
+   "state": "minecraft:redstone_wire[power=15]"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    8
+   ],
+   "to": [
+    -4,
+    3,
+    8
+   ],
+   "state": "minecraft:redstone_block"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    8
+   ],
+   "to": [
+    -4,
+    4,
+    8
+   ],
+   "state": "minecraft:repeater[powered=true,facing=north]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    8
+   ],
+   "to": [
+    -2,
+    4,
+    8
+   ],
+   "state": "minecraft:lever[face=floor,powered=true,facing=north]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    8
+   ],
+   "to": [
+    0,
+    4,
+    8
+   ],
+   "state": "minecraft:redstone_ore[lit=true]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    8
+   ],
+   "to": [
+    2,
+    4,
+    8
+   ],
+   "state": "minecraft:crying_obsidian"
+  },
+  {
+   "from": [
+    2,
+    5,
+    8
+   ],
+   "to": [
+    2,
+    5,
+    8
+   ],
+   "state": "minecraft:crying_obsidian"
+  },
+  {
+   "from": [
+    4,
+    5,
+    8
+   ],
+   "to": [
+    4,
+    5,
+    8
+   ],
+   "state": "minecraft:wet_sponge"
+  },
+  {
+   "from": [
+    6,
+    4,
+    8
+   ],
+   "to": [
+    6,
+    4,
+    8
+   ],
+   "state": "minecraft:wither_rose"
+  },
+  {
+   "from": [
+    -6,
+    6,
+    11
+   ],
+   "to": [
+    -6,
+    6,
+    11
+   ],
+   "state": "minecraft:beehive[honey_level=5]"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    11
+   ],
+   "to": [
+    -4,
+    3,
+    11
+   ],
+   "state": "minecraft:mycelium"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    11
+   ],
+   "to": [
+    -3,
+    3,
+    11
+   ],
+   "state": "minecraft:mycelium"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    12
+   ],
+   "to": [
+    -4,
+    3,
+    12
+   ],
+   "state": "minecraft:mycelium"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    12
+   ],
+   "to": [
+    -3,
+    3,
+    12
+   ],
+   "state": "minecraft:mycelium"
+  },
+  {
+   "from": [
+    0,
+    6,
+    11
+   ],
+   "to": [
+    0,
+    6,
+    11
+   ],
+   "state": "minecraft:sand"
+  },
+  {
+   "from": [
+    2,
+    6,
+    11
+   ],
+   "to": [
+    2,
+    6,
+    11
+   ],
+   "state": "minecraft:gravel"
+  },
+  {
+   "from": [
+    5,
+    4,
+    12
+   ],
+   "to": [
+    5,
+    4,
+    12
+   ],
+   "state": "minecraft:enchanting_table"
+  },
+  {
+   "from": [
+    3,
+    4,
+    10
+   ],
+   "to": [
+    7,
+    5,
+    10
+   ],
+   "state": "minecraft:bookshelf"
+  },
+  {
+   "from": [
+    8,
+    6,
+    6
+   ],
+   "to": [
+    8,
+    6,
+    6
+   ],
+   "state": "minecraft:lightning_rod"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 800,
+   "keys": ""
+  }
+ ],
+ "events": [],
+ "cleanup": [
+  "fill -24 4 -10 24 12 40 minecraft:air",
+  "kill @e[type=!player]"
+ ]
+}

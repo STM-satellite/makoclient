@@ -1,0 +1,1 @@
+{"display":{"icon":{"id":"minecraft:coal"},"title":{"text":"After"},"description":{"text":"After the secret"},"frame":"task","show_toast":false,"announce_to_chat":false,"hidden":false},"criteria":{"x":{"trigger":"minecraft:impossible"}},"parent":"mako:chain/07"}

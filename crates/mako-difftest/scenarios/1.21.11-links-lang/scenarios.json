@@ -1,0 +1,346 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "note_lang",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 300,
+    "kind": "links",
+    "links": [
+     {
+      "known": 0,
+      "url": "https://example.com/bug-report"
+     },
+     {
+      "known": 1,
+      "url": "https://example.com/community-guidelines"
+     },
+     {
+      "known": 2,
+      "url": "https://example.com/support/a-rather-long-path-segment/a-rather-long-path-segment/a-rather-long-path-segment/a-rather-long-path-segment/a-rather-long-path-segment/end"
+     },
+     {
+      "known": 3,
+      "url": "https://example.com/status"
+     },
+     {
+      "known": 4,
+      "url": "https://example.com/feedback"
+     },
+     {
+      "known": 5,
+      "url": "https://example.com/community"
+     },
+     {
+      "known": 6,
+      "url": "https://example.com/website"
+     },
+     {
+      "known": 7,
+      "url": "https://example.com/forums"
+     },
+     {
+      "known": 8,
+      "url": "https://example.com/news"
+     },
+     {
+      "known": 9,
+      "url": "https://example.com/announcements"
+     }
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Server Links"
+   },
+   {
+    "tick": 175,
+    "do": "press",
+    "text": "custom screen"
+   },
+   {
+    "tick": 205,
+    "do": "probe",
+    "name": "note-en_us"
+   },
+   {
+    "tick": 207,
+    "do": "shot",
+    "name": "note_en_us"
+   },
+   {
+    "tick": 225,
+    "do": "language",
+    "code": "de_de"
+   },
+   {
+    "tick": 625,
+    "do": "relayout"
+   },
+   {
+    "tick": 655,
+    "do": "probe",
+    "name": "note-de_de"
+   },
+   {
+    "tick": 657,
+    "do": "shot",
+    "name": "note_de_de"
+   },
+   {
+    "tick": 685,
+    "do": "language",
+    "code": "ru_ru"
+   },
+   {
+    "tick": 1085,
+    "do": "relayout"
+   },
+   {
+    "tick": 1115,
+    "do": "probe",
+    "name": "note-ru_ru"
+   },
+   {
+    "tick": 1117,
+    "do": "shot",
+    "name": "note_ru_ru"
+   },
+   {
+    "tick": 1145,
+    "do": "language",
+    "code": "zh_cn"
+   },
+   {
+    "tick": 1545,
+    "do": "relayout"
+   },
+   {
+    "tick": 1575,
+    "do": "probe",
+    "name": "note-zh_cn"
+   },
+   {
+    "tick": 1577,
+    "do": "shot",
+    "name": "note_zh_cn"
+   },
+   {
+    "tick": 1605,
+    "do": "language",
+    "code": "ta_in"
+   },
+   {
+    "tick": 2005,
+    "do": "relayout"
+   },
+   {
+    "tick": 2035,
+    "do": "probe",
+    "name": "note-ta_in"
+   },
+   {
+    "tick": 2037,
+    "do": "shot",
+    "name": "note_ta_in"
+   },
+   {
+    "tick": 2065,
+    "do": "language",
+    "code": "en_us"
+   }
+  ],
+  "end": 126250,
+  "end_ticks": 2125
+ },
+ {
+  "name": "warmup2",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "confirm_lang",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 300,
+    "kind": "links",
+    "links": [
+     {
+      "known": 0,
+      "url": "https://example.com/bug-report"
+     },
+     {
+      "known": 1,
+      "url": "https://example.com/community-guidelines"
+     },
+     {
+      "known": 2,
+      "url": "https://example.com/support/a-rather-long-path-segment/a-rather-long-path-segment/a-rather-long-path-segment/a-rather-long-path-segment/a-rather-long-path-segment/end"
+     },
+     {
+      "known": 3,
+      "url": "https://example.com/status"
+     },
+     {
+      "known": 4,
+      "url": "https://example.com/feedback"
+     },
+     {
+      "known": 5,
+      "url": "https://example.com/community"
+     },
+     {
+      "known": 6,
+      "url": "https://example.com/website"
+     },
+     {
+      "known": 7,
+      "url": "https://example.com/forums"
+     },
+     {
+      "known": 8,
+      "url": "https://example.com/news"
+     },
+     {
+      "known": 9,
+      "url": "https://example.com/announcements"
+     }
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Server Links"
+   },
+   {
+    "tick": 175,
+    "do": "press",
+    "text": "Support"
+   },
+   {
+    "tick": 205,
+    "do": "probe",
+    "name": "confirm-en_us"
+   },
+   {
+    "tick": 207,
+    "do": "shot",
+    "name": "confirm_en_us"
+   },
+   {
+    "tick": 225,
+    "do": "language",
+    "code": "de_de"
+   },
+   {
+    "tick": 625,
+    "do": "relayout"
+   },
+   {
+    "tick": 655,
+    "do": "probe",
+    "name": "confirm-de_de"
+   },
+   {
+    "tick": 657,
+    "do": "shot",
+    "name": "confirm_de_de"
+   },
+   {
+    "tick": 685,
+    "do": "language",
+    "code": "ru_ru"
+   },
+   {
+    "tick": 1085,
+    "do": "relayout"
+   },
+   {
+    "tick": 1115,
+    "do": "probe",
+    "name": "confirm-ru_ru"
+   },
+   {
+    "tick": 1117,
+    "do": "shot",
+    "name": "confirm_ru_ru"
+   },
+   {
+    "tick": 1145,
+    "do": "language",
+    "code": "zh_cn"
+   },
+   {
+    "tick": 1545,
+    "do": "relayout"
+   },
+   {
+    "tick": 1575,
+    "do": "probe",
+    "name": "confirm-zh_cn"
+   },
+   {
+    "tick": 1577,
+    "do": "shot",
+    "name": "confirm_zh_cn"
+   },
+   {
+    "tick": 1605,
+    "do": "language",
+    "code": "ta_in"
+   },
+   {
+    "tick": 2005,
+    "do": "relayout"
+   },
+   {
+    "tick": 2035,
+    "do": "probe",
+    "name": "confirm-ta_in"
+   },
+   {
+    "tick": 2037,
+    "do": "shot",
+    "name": "confirm_ta_in"
+   },
+   {
+    "tick": 2065,
+    "do": "language",
+    "code": "en_us"
+   }
+  ],
+  "end": 126250,
+  "end_ticks": 2125
+ }
+]

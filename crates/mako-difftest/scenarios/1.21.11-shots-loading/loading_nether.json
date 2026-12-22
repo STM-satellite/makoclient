@@ -1,0 +1,12 @@
+{
+ "name": "loading_nether",
+ "start": { "x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0 },
+ "blocks": [],
+ "events": [
+  { "tick": 20, "commands": ["execute as @a in minecraft:the_nether run tp @s 0.5 100 0.5 0 0"] }
+ ],
+ "steps": [
+  { "ticks": 30, "keys": "" },
+  { "ticks": 20, "keys": "", "screenshot": "screen" }
+ ]
+}

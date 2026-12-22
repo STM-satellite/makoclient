@@ -37,7 +37,7 @@ impl Kind {
 
     fn filter(self) -> (&'static str, &'static [&'static str]) {
         match self {
-            Self::Mod => ("Mako mod", &["mpk"]),
+            Self::Mod => ("Mako mod (.mpk)", &["mpk"]),
             Self::Theme => ("Mako theme", &["makotheme"]),
             Self::Picture => ("Picture", &["png", "jpg", "jpeg", "webp"]),
             Self::Figure => ("Picture", &["png", "webp"]),

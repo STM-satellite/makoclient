@@ -1,0 +1,113 @@
+{
+ "name": "types_a",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:sand\"} -4 7 6 0 0 0 0 40 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:red_concrete_powder\"} -2 7 6 0 0 0 0 40 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:vault_connection 0 6 6 1 0.5 0 1 0 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:vault_connection 0 6 6 0 0 0 0 40 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:ominous_spawning 3 6 6 1 0.5 -1 1 0 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:ominous_spawning 3 6 6 0 0 0 0 40 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:item_cobweb 5 6 6 0 0 0 0 40 force"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "particle minecraft:gust_emitter_large -4 6 8 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "particle minecraft:gust_emitter_small 4 6 8 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "particle minecraft:trail{target:[2.0,6.0,10.0],color:16724736,duration:40} -2 5 6 0 0 0 0 20 force"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "particle minecraft:vibration{destination:{type:\"block\",pos:[4,6,10]},arrival_in_ticks:30} -4 5 6 0 0 0 0 5 force"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "particle minecraft:elder_guardian 0 5 3 0 0 0 0 1 force"
+   ]
+  }
+ ],
+ "cleanup": [
+  "fill -24 4 -10 24 12 40 minecraft:air",
+  "kill @e[type=!player]"
+ ]
+}

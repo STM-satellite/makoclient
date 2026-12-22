@@ -58,6 +58,7 @@ pub struct FlatWorld {
     layers: Vec<(BlockState, u32)>,
     chunks: HashMap<(i32, i32), Vec<Section>>,
     opacity: Option<LightOpacity>,
+    lit: LitChunks,
 }
 
 impl FlatWorld {
@@ -67,6 +68,7 @@ impl FlatWorld {
             layers,
             chunks: HashMap::new(),
             opacity: None,
+            lit: LitChunks::default(),
         }
     }
 
@@ -143,6 +145,7 @@ impl FlatWorld {
             return false;
         };
         let local_y = (y - self.dimension.min_y) as usize & 15;
+        self.lit.forget((x >> 4, z >> 4));
         let column = self.column_mut(x >> 4, z >> 4);
         match column.get_mut(index) {
             Some(section) => {
@@ -164,6 +167,22 @@ impl FlatWorld {
 
     pub fn set_light_opacity(&mut self, opacity: LightOpacity) {
         self.opacity = Some(opacity);
+    }
+
+    /// Sky light in a cell, 0 to 15; above the world it is 15.
+    pub fn sky_light(&mut self, x: i32, y: i32, z: i32) -> u8 {
+        let Some(height) = self
+            .section_index(y)
+            .map(|_| (y - self.dimension.min_y) as usize)
+        else {
+            return if y < self.dimension.min_y { 0 } else { 15 };
+        };
+        self.column_mut(x >> 4, z >> 4);
+        let table = self.opacity.as_ref();
+        let sections = &self.chunks[&(x >> 4, z >> 4)];
+        self.lit.level(x, height, z, sections, &|state| {
+            opacity_of(table, &[], state)
+        })
     }
 
     pub fn chunk_positions(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
@@ -189,6 +208,7 @@ impl FlatWorld {
         {
             return false;
         }
+        self.lit.forget((cx, cz));
         let column = self.column_mut(cx, cz);
         for &(y, ref section) in sections {
             column[usize::from(y)] = section.clone();
@@ -355,9 +375,47 @@ pub(super) fn opacity_of(
     }
 }
 
-/// Sky light straight down each column; no sideways spread yet.
+/// Sky light of chunks already asked about, so that a block change is all that costs another run.
+#[derive(Debug, Default)]
+pub(super) struct LitChunks(HashMap<(i32, i32), Vec<Vec<u8>>>);
+
+const LIT_CHUNKS: usize = 256;
+
+impl LitChunks {
+    pub(super) fn forget(&mut self, chunk: (i32, i32)) {
+        self.0.remove(&chunk);
+    }
+
+    /// The level `height` blocks above the bottom of the world.
+    pub(super) fn level(
+        &mut self,
+        x: i32,
+        height: usize,
+        z: i32,
+        sections: &[Section],
+        opacity: &dyn Fn(BlockState) -> u8,
+    ) -> u8 {
+        let key = (x >> 4, z >> 4);
+        if self.0.len() >= LIT_CHUNKS && !self.0.contains_key(&key) {
+            self.0.clear();
+        }
+        let lit = self
+            .0
+            .entry(key)
+            .or_insert_with(|| sky_arrays(sections, opacity));
+        let cell = (height & 15) << 8 | ((z & 15) << 4 | (x & 15)) as usize;
+        lit.get(height >> 4)
+            .and_then(|section| section.get(cell / 2))
+            .map_or(15, |&pair| pair >> (cell % 2 * 4) & 15)
+    }
+}
+
+/// Sky light: straight down each column, then sideways and up into what that left darker, within
+/// the chunk (a neighbouring chunk's light does not come over the border).
 fn sky_arrays(sections: &[Section], opacity: &dyn Fn(BlockState) -> u8) -> Vec<Vec<u8>> {
-    let mut arrays = vec![vec![0u8; LIGHT_ARRAY_BYTES]; sections.len()];
+    let height = sections.len() * 16;
+    let mut levels = vec![0u8; height * 256];
+    let mut shaded_below = 0;
     for z in 0..16usize {
         for x in 0..16usize {
             let mut level = 15u8;
@@ -366,17 +424,58 @@ fn sky_arrays(sections: &[Section], opacity: &dyn Fn(BlockState) -> u8) -> Vec<V
                 for y in (0..16usize).rev() {
                     if !all_air {
                         level = level.saturating_sub(opacity(section.get(x, y, z)));
+                        if level < 15 {
+                            shaded_below = shaded_below.max(index * 16 + y + 1);
+                        }
                     }
                     if level == 0 {
                         break 'column;
                     }
-                    let i = (y << 8) | (z << 4) | x;
-                    arrays[index][i >> 1] |= level << ((i & 1) * 4);
+                    levels[((index * 16 + y) << 8) | (z << 4) | x] = level;
                 }
             }
         }
     }
-    arrays
+    spread(sections, opacity, &mut levels, shaded_below);
+    levels
+        .as_chunks::<SECTION_BLOCKS>()
+        .0
+        .iter()
+        .map(|cells| {
+            let pairs = cells.as_chunks::<2>().0;
+            pairs.iter().map(|[low, high]| low | high << 4).collect()
+        })
+        .collect()
+}
+
+/// Lets light flow from each cell below `top` into darker neighbours, one level lost per block.
+fn spread(sections: &[Section], opacity: &dyn Fn(BlockState) -> u8, levels: &mut [u8], top: usize) {
+    let mut queue: Vec<usize> = (0..(top * 256).min(levels.len()))
+        .filter(|&cell| levels[cell] > 1)
+        .collect();
+    while let Some(cell) = queue.pop() {
+        let level = levels[cell];
+        let (x, z, y) = (cell & 15, (cell >> 4) & 15, cell >> 8);
+        let next = [
+            (x > 0).then(|| cell - 1),
+            (x < 15).then(|| cell + 1),
+            (z > 0).then(|| cell - 16),
+            (z < 15).then(|| cell + 16),
+            (y > 0).then(|| cell - 256),
+            (cell + 256 < levels.len()).then(|| cell + 256),
+        ];
+        for next in next.into_iter().flatten() {
+            if levels[next] + 1 >= level {
+                continue;
+            }
+            let state = sections[next >> 12].get(next & 15, (next >> 8) & 15, (next >> 4) & 15);
+            let reaches = level.saturating_sub(opacity(state).max(1));
+            if reaches > levels[next] {
+                levels[next] = reaches;
+                queue.push(next);
+            }
+        }
+    }
 }
 
 fn light_data(dimension: Dimension, mut sky: Vec<Vec<u8>>) -> LightData {
@@ -417,6 +516,13 @@ impl ServerWorld {
         Self::Generated(super::terrain::TerrainWorld::new(dimension, blocks, seed))
     }
 
+    /// A generated world of the current generator.
+    pub fn generated_current(dimension: Dimension, registry: &BlockRegistry, seed: i64) -> Self {
+        Self::Generated(super::terrain::TerrainWorld::current(
+            dimension, registry, seed,
+        ))
+    }
+
     pub fn is_flat(&self) -> bool {
         matches!(self, Self::Flat(_))
     }
@@ -447,6 +553,21 @@ impl ServerWorld {
             Self::Flat(world) => world.dimension(),
             Self::Generated(world) => world.dimension(),
         }
+    }
+
+    /// Whether what falls on this column is rain: deserts and savannas stay dry and cold
+    /// biomes get snow.
+    pub fn rains_at(&self, x: i32, z: i32) -> bool {
+        let Self::Generated(world) = self else {
+            return true;
+        };
+        super::registries::BIOME_NAMES
+            .get(usize::from(world.biome_at(x, z)))
+            .is_none_or(|name| {
+                !["desert", "savanna", "badlands", "snowy", "frozen"]
+                    .iter()
+                    .any(|dry| name.contains(dry))
+            })
     }
 
     pub fn surface_y(&self) -> i32 {
@@ -483,6 +604,13 @@ impl ServerWorld {
         match self {
             Self::Flat(world) => world.set_block(x, y, z, state),
             Self::Generated(world) => world.set_block(x, y, z, state),
+        }
+    }
+
+    pub fn sky_light(&mut self, x: i32, y: i32, z: i32) -> u8 {
+        match self {
+            Self::Flat(world) => world.sky_light(x, y, z),
+            Self::Generated(world) => world.sky_light(x, y, z),
         }
     }
 
@@ -665,8 +793,8 @@ mod tests {
         assert_eq!(sky_at(&arrays, 0, 1, 7, 0), 14);
         assert_eq!(
             sky_at(&arrays, 0, 1, 5, 0),
-            12,
-            "three blocks of water take three levels"
+            14,
+            "light comes into the water from the air beside it"
         );
         assert_eq!(sky_at(&arrays, 0, 2, 8, 0), 14, "under leaves");
         assert_eq!(sky_at(&arrays, 0, 2, 5, 0), 14);
@@ -675,6 +803,27 @@ mod tests {
             15,
             "an empty column is lit to the bottom"
         );
+    }
+
+    #[test]
+    fn sky_light_spreads_under_a_roof_one_level_a_block() {
+        const STONE: BlockState = 1;
+        let opacity = |state: BlockState| if state == AIR { 0 } else { 15 };
+        let mut section = Section::Uniform(AIR);
+        for x in 0..16 {
+            for z in 0..16 {
+                section.set(x, 0, z, STONE);
+                if x > 0 {
+                    section.set(x, 3, z, STONE);
+                }
+            }
+        }
+        let arrays = sky_arrays(&[section], &opacity);
+        assert_eq!(sky_at(&arrays, 0, 0, 1, 8), 15);
+        assert_eq!(sky_at(&arrays, 0, 1, 1, 8), 14);
+        assert_eq!(sky_at(&arrays, 0, 9, 2, 8), 6);
+        assert_eq!(sky_at(&arrays, 0, 15, 1, 8), 0);
+        assert_eq!(sky_at(&arrays, 0, 9, 4, 8), 15, "above the roof");
     }
 
     #[test]

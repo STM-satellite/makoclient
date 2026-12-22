@@ -1010,6 +1010,26 @@ impl<'a> MenuCopy<'a> {
         }
     }
 
+    /// The end of a creative mode middle button drag: every slot gets a full
+    /// stack of the cursor's item, and the cursor loses what they took.
+    pub fn finish_creative_drag(&mut self, slots: &[usize]) {
+        if slots.len() < 2 || self.cursor.is_empty() {
+            return;
+        }
+        let cursor = self.cursor.clone();
+        let mut remaining = cursor.count;
+        for &menu in slots {
+            if !(self.can_quick_replace(menu, &cursor) && self.may_place(menu, &cursor)) {
+                continue;
+            }
+            let held = self.slots[menu].count.max(0);
+            let placed = self.max_stack(&cursor).min(self.slot_limit(menu, &cursor));
+            remaining -= placed - held;
+            self.slots[menu] = with_count(&cursor, placed);
+        }
+        self.cursor = with_count(&cursor, remaining);
+    }
+
     /// The end of a drag over `slots`: left button (`one_each` false) shares
     /// the cursor evenly, right button puts one on each. One slot is a plain click.
     pub fn finish_drag(&mut self, slots: &[usize], one_each: bool) {

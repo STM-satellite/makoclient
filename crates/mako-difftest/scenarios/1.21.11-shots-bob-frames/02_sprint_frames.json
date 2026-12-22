@@ -1,0 +1,140 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword"
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "bob_view": true,
+ "name": "02_sprint_frames",
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t01"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t02"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t03"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t04"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t05"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t06"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t07"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t08"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t09"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t10"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t11"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t12"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t13"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t14"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t15"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t16"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t17"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t18"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t19"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "screenshot": "t20"
+  }
+ ],
+ "shot_after_frame": true
+}

@@ -143,6 +143,23 @@ impl MenuPointer {
         }
     }
 
+    /// Takes the second release of a shift double click over `slot`, if this
+    /// is one: the stack whose likes are then moved, slot by slot.
+    pub fn take_double_shift(
+        &mut self,
+        layout: Layout,
+        slot: i16,
+        button: i8,
+        shift: bool,
+    ) -> Option<Slot> {
+        let menu = usize::try_from(slot).ok()?;
+        if !(self.double && shift && button == 0 && layout.can_pick_up_all_from(menu)) {
+            return None;
+        }
+        self.double = false;
+        Some(self.last_quick_moved.clone())
+    }
+
     /// A mouse release over `slot`.
     pub fn release(
         &mut self,

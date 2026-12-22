@@ -1,0 +1,56 @@
+{
+ "name": "block_props",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:block_display 2.5 4 4.5 {block_state:{Name:\"minecraft:oak_stairs\",Properties:{facing:\"east\"}}}",
+    "summon minecraft:block_display 1.0 4 4.5 {block_state:{Name:\"minecraft:oak_stairs\",Properties:{facing:\"north\",half:\"top\"}}}",
+    "summon minecraft:block_display -0.5 4 4.5 {block_state:{Name:\"minecraft:stone_slab\",Properties:{type:\"top\"}}}",
+    "summon minecraft:block_display -2.0 4 4.5 {block_state:{Name:\"minecraft:oak_log\",Properties:{axis:\"x\"}}}",
+    "summon minecraft:block_display -3.5 4 4.5 {block_state:{Name:\"minecraft:oak_fence\",Properties:{east:\"true\",west:\"true\"}}}",
+    "summon minecraft:block_display 2.5 4 6.5 {block_state:{Name:\"minecraft:grass_block\"}}",
+    "summon minecraft:block_display 1.0 4 6.5 {block_state:{Name:\"minecraft:oak_leaves\"}}",
+    "summon minecraft:block_display -0.5 4 6.5 {block_state:{Name:\"minecraft:furnace\",Properties:{facing:\"north\",lit:\"true\"}}}",
+    "summon minecraft:block_display -2.0 4 6.5 {block_state:{Name:\"minecraft:redstone_wire\",Properties:{power:\"15\",north:\"side\",south:\"side\"}}}",
+    "summon minecraft:block_display -3.5 4 6.5 {block_state:{Name:\"minecraft:chest\",Properties:{facing:\"north\"}}}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

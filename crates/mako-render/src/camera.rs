@@ -272,6 +272,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_picture_turns_with_the_yaw_at_the_steepest_looks() {
+        for yaw in [0.0_f32, 1.3, -2.4] {
+            for pitch in [-89.999_f32, 89.999] {
+                let mut camera = Camera::new(Vec3::ZERO, yaw, 0.0);
+                camera.pitch = pitch.to_radians();
+                let flat = Vec3::new(-yaw.sin(), 0.0, -yaw.cos());
+                let right = camera.forward().cross(Vec3::Y).normalize();
+                let along = Vec3::Y * 5.0 * pitch.signum();
+                assert!((right - flat.cross(Vec3::Y)).length() < 1e-3, "{right}");
+                let side = ndc(&camera, along + right);
+                assert!(side.x > 0.1 && side.y.abs() < 1e-3, "{yaw} {pitch}: {side}");
+                // Looking up, what is ahead on the ground is at the bottom of the picture.
+                let ahead = ndc(&camera, along + flat);
+                assert!(
+                    ahead.y * -pitch.signum() > 0.1 && ahead.x.abs() < 1e-3,
+                    "{yaw} {pitch}: {ahead}"
+                );
+            }
+        }
+    }
+
     fn far_camera() -> Camera {
         let mut camera = Camera::new(Vec3::ZERO, 0.7, -0.3);
         camera.set_eye(DVec3::new(433357.383, 92.0, 433495.542));

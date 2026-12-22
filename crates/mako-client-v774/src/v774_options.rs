@@ -12,6 +12,8 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::sync::LazyLock;
+use std::time::Instant;
 
 use mako_assets::MinecraftDir;
 use mako_render::{Ui, Weight, rgb, rgba};
@@ -49,10 +51,13 @@ const HALF_W: f32 = 150.0;
 const WIDE_W: f32 = 310.0;
 const DONE_W: f32 = 200.0;
 const KNOB_W: f32 = 8.0;
-const SCROLL_STEP: f32 = ROW / 2.0;
+/// The space a button keeps free left and right of its label.
+const LABEL_MARGIN: f32 = 2.0;
 
 /// Alpha of the list background texture (112 of 255) and of the separator lines (51 and 191).
 const LIST_SHADE: f32 = 112.0 / 255.0;
+/// The Statistics list is shaded less (real frame: 0.73 of the sky above the tab bar).
+const STATS_SHADE: f32 = 64.0 / 255.0;
 const SEPARATOR_LIGHT: f32 = 51.0 / 255.0;
 const SEPARATOR_DARK: f32 = 191.0 / 255.0;
 
@@ -166,6 +171,7 @@ pub enum Opt {
     Vsync,
     GuiScale,
     Fullscreen,
+    FullscreenResolution,
     Gamma,
     SmoothLighting,
     // Not on the Video Settings screen until the renderer draws clouds and entity shadows.
@@ -205,6 +211,8 @@ enum Item {
     Packs,
     /// Music & Sounds "Device": the system default output is always used.
     Device,
+    /// "Narrator: Not Available": this client has no narrator.
+    Narrator,
     /// The Options page's Difficulty button with its lock; changing it is not wired.
     Difficulty,
 }
@@ -245,6 +253,7 @@ const MAIN: &[Row] = &[
 /// What the real client's Attribution and Licenses buttons ask to open (oracle run 50590948443).
 const ATTRIBUTION_URL: &str = "https://aka.ms/MinecraftJavaAttribution";
 const LICENSES_URL: &str = "https://aka.ms/MinecraftJavaLicenses";
+const ACCESSIBILITY_URL: &str = "https://aka.ms/MinecraftJavaAccessibility";
 
 const CREDITS: &[Row] = &[
     Row::Wide(Item::Plain(
@@ -298,6 +307,7 @@ const SOUNDS: &[Row] = &[
 /// in options.txt.
 const VIDEO: &[Row] = &[
     Row::Header("options.video.display.header", "Display"),
+    Row::Wide(o(Opt::FullscreenResolution)),
     pair(o(Opt::MaxFps), o(Opt::Vsync)),
     pair(m(Setting::InactivityFpsLimit), o(Opt::GuiScale)),
     pair(o(Opt::Fullscreen), o(Opt::Gamma)),
@@ -319,10 +329,10 @@ const CONTROLS: &[Row] = &[
 ];
 
 const MOUSE: &[Row] = &[
-    pair(o(Opt::Sensitivity), m(Setting::ScrollSensitivity)),
-    pair(m(Setting::DiscreteScroll), m(Setting::InvertMouseX)),
-    pair(o(Opt::InvertY), m(Setting::AllowCursorChanges)),
-    pair(m(Setting::RawInput), m(Setting::Touchscreen)),
+    pair(o(Opt::Sensitivity), m(Setting::Touchscreen)),
+    pair(m(Setting::ScrollSensitivity), m(Setting::DiscreteScroll)),
+    pair(m(Setting::InvertMouseX), o(Opt::InvertY)),
+    pair(m(Setting::AllowCursorChanges), m(Setting::RawInput)),
 ];
 
 const FONT: &[Row] = &[pair(
@@ -337,30 +347,25 @@ const CHAT: &[Row] = &[
     pair(o(Opt::ChatScale), m(Setting::ChatLineSpacing)),
     pair(m(Setting::ChatDelay), o(Opt::ChatWidth)),
     pair(o(Opt::ChatHeightFocused), o(Opt::ChatHeightUnfocused)),
-    pair(m(Setting::Narrator), m(Setting::AutoSuggestions)),
+    pair(Item::Narrator, m(Setting::AutoSuggestions)),
     pair(m(Setting::HideMatchedNames), o(Opt::ReducedDebugInfo)),
     pair(m(Setting::OnlyShowSecureChat), m(Setting::SaveChatDrafts)),
 ];
 
 const ACCESSIBILITY: &[Row] = &[
-    pair(m(Setting::Narrator), m(Setting::ShowSubtitles)),
-    pair(m(Setting::HighContrast), m(Setting::MenuBlur)),
-    pair(
-        m(Setting::TextBackgroundOpacity),
-        m(Setting::BackgroundForChatOnly),
-    ),
-    pair(o(Opt::ChatOpacity), m(Setting::ChatLineSpacing)),
-    pair(m(Setting::ChatDelay), m(Setting::NotificationTime)),
-    pair(o(Opt::ViewBobbing), m(Setting::ScreenEffectScale)),
-    pair(m(Setting::FovEffectScale), m(Setting::DarknessEffectScale)),
-    pair(m(Setting::DamageTilt), m(Setting::GlintSpeed)),
-    pair(m(Setting::GlintStrength), m(Setting::HideLightningFlashes)),
-    pair(m(Setting::MonochromeLogo), m(Setting::PanoramaSpeed)),
-    pair(m(Setting::HideSplashTexts), m(Setting::NarratorHotkey)),
-    pair(
-        m(Setting::RotateWithMinecart),
-        m(Setting::HighContrastBlockOutline),
-    ),
+    pair(Item::Narrator, Item::Link(Page::Controls)),
+    pair(m(Setting::ShowSubtitles), m(Setting::HighContrast)),
+    pair(m(Setting::MenuBlur), m(Setting::TextBackgroundOpacity)),
+    pair(m(Setting::BackgroundForChatOnly), o(Opt::ChatOpacity)),
+    pair(m(Setting::ChatLineSpacing), m(Setting::ChatDelay)),
+    pair(m(Setting::NotificationTime), o(Opt::ViewBobbing)),
+    pair(m(Setting::ScreenEffectScale), m(Setting::FovEffectScale)),
+    pair(m(Setting::DarknessEffectScale), m(Setting::DamageTilt)),
+    pair(m(Setting::GlintSpeed), m(Setting::GlintStrength)),
+    pair(m(Setting::HideLightningFlashes), m(Setting::MonochromeLogo)),
+    pair(m(Setting::PanoramaSpeed), m(Setting::HideSplashTexts)),
+    pair(m(Setting::NarratorHotkey), m(Setting::RotateWithMinecart)),
+    Row::Left(m(Setting::HighContrastBlockOutline)),
 ];
 
 /// Integer settings that vanilla shows as a button cycling its values.
@@ -370,7 +375,6 @@ fn cycles(setting: Setting) -> bool {
         Setting::ChunkBuilder
             | Setting::TextureFiltering
             | Setting::AttackIndicator
-            | Setting::Narrator
             | Setting::Anisotropy
     )
 }
@@ -384,6 +388,9 @@ impl Opt {
             Self::Vsync => ("options.vsync", "VSync"),
             Self::GuiScale => ("options.guiScale", "GUI Scale"),
             Self::Fullscreen => ("options.fullscreen", "Fullscreen"),
+            Self::FullscreenResolution => {
+                ("options.fullscreen.resolution", "Fullscreen Resolution")
+            }
             Self::Gamma => ("options.gamma", "Brightness"),
             Self::SmoothLighting => ("options.ao", "Smooth Lighting"),
             Self::Clouds => ("options.renderClouds", "Clouds"),
@@ -423,12 +430,31 @@ impl Opt {
         match self {
             Self::Fov => shared(Slider::Fov, options.fov),
             Self::RenderDistance => {
-                let chunks = v774_settings::render_distance(options);
-                Some(f32::from(chunks - 2) / f32::from(MAX_DISTANCE - 2))
+                let chunks = f32::from(v774_settings::render_distance(options));
+                Some(mako_client_base::v774_settings::int_position(
+                    chunks,
+                    2,
+                    i32::from(MAX_DISTANCE),
+                ))
             }
             Self::MaxFps => shared(Slider::MaxFps, options.max_fps as f32),
+            Self::FullscreenResolution => VIDEO_MODES.with(|modes| {
+                let modes = modes.borrow();
+                let at = modes
+                    .iter()
+                    .position(|mode| Some(mode) == options.fullscreen_resolution.as_ref())
+                    .map_or(0, |index| index + 1);
+                Some(at as f32 / modes.len().max(1) as f32)
+            }),
             Self::Gamma => shared(Slider::Gamma, options.gamma),
-            Self::Mipmap => shared(Slider::Mipmap, f32::from(options.mipmap_levels)),
+            Self::Mipmap => Some(mako_client_base::v774_settings::int_position(
+                f32::from(options.mipmap_levels),
+                0,
+                4,
+            )),
+            Self::M(Setting::GraphicsPreset) => {
+                Some(options.modern.int(Setting::GraphicsPreset).min(3) as f32 / 3.0)
+            }
             Self::Sensitivity => shared(Slider::Sensitivity, options.sensitivity),
             Self::ChatOpacity => shared(Slider::ChatOpacity, options.chat_opacity),
             Self::ChatScale => shared(Slider::ChatScale, options.chat_scale),
@@ -453,12 +479,29 @@ impl Opt {
         match self {
             Self::Fov => shared(options, Slider::Fov),
             Self::RenderDistance => {
-                let span = f32::from(MAX_DISTANCE - 2);
-                options.render_distance = 2 + (t.clamp(0.0, 1.0) * span).round() as u8;
+                options.render_distance =
+                    mako_client_base::v774_settings::int_at(t, 2, i32::from(MAX_DISTANCE)) as u8;
             }
             Self::MaxFps => shared(options, Slider::MaxFps),
+            Self::FullscreenResolution => VIDEO_MODES.with(|modes| {
+                let modes = modes.borrow();
+                let at = (t.clamp(0.0, 1.0) * modes.len() as f32).round() as usize;
+                options.fullscreen_resolution = at
+                    .checked_sub(1)
+                    .and_then(|index| modes.get(index).cloned());
+            }),
             Self::Gamma => shared(options, Slider::Gamma),
-            Self::Mipmap => shared(options, Slider::Mipmap),
+            Self::Mipmap => {
+                options.mipmap_levels = mako_client_base::v774_settings::int_at(t, 0, 4) as u8;
+            }
+            Self::M(Setting::GraphicsPreset) => {
+                let next = (t.clamp(0.0, 1.0) * 3.0).round() as u8;
+                if i64::from(next) != i64::from(options.modern.int(Setting::GraphicsPreset)) {
+                    let mut distance = options.render_distance;
+                    options.modern.apply_preset(next, &mut distance);
+                    options.render_distance = distance;
+                }
+            }
             Self::Sensitivity => shared(options, Slider::Sensitivity),
             Self::ChatOpacity => shared(options, Slider::ChatOpacity),
             Self::ChatScale => shared(options, Slider::ChatScale),
@@ -503,16 +546,6 @@ impl Opt {
             Self::ReducedDebugInfo => options.toggle_reduced_debug_info(),
             Self::ForceUnicode => options.toggle_force_unicode_font(),
             Self::Skin(part) => options.toggle_skin_part(part),
-            Self::M(Setting::GraphicsPreset) => {
-                // Fast, Fancy, Fabulous!; Custom moves on to Fast.
-                let next = match options.modern.int(Setting::GraphicsPreset) {
-                    current @ 0..=1 => current + 1,
-                    _ => 0,
-                };
-                let mut distance = options.render_distance;
-                options.modern.apply_preset(next as u8, &mut distance);
-                options.render_distance = distance;
-            }
             Self::M(setting) => options.modern.cycle(setting),
             _ => {}
         }
@@ -862,6 +895,27 @@ fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) 
             generic(out, lang, name, value);
         }
         Opt::Fullscreen => on_off(out, lang, name, options.fullscreen),
+        Opt::FullscreenResolution => {
+            // With no list of modes the real client still says "Current" (its video screen
+            // under Xvfb, run 50933868321).
+            let value = match options
+                .fullscreen_resolution
+                .as_deref()
+                .and_then(mode_parts)
+                .filter(|_| VIDEO_MODES.with(|modes| !modes.borrow().is_empty()))
+            {
+                Some([width, height, hz, bits]) => {
+                    let template = tr(lang, "options.fullscreen.entry", "%sx%s@%s (%sbit)");
+                    [width, height, hz, bits]
+                        .iter()
+                        .fold(template.to_string(), |text, part| {
+                            text.replacen("%s", part, 1)
+                        })
+                }
+                None => tr(lang, "options.fullscreen.current", "Current").to_string(),
+            };
+            generic(out, lang, name, &value);
+        }
         Opt::Gamma => {
             let value = (options.gamma * 100.0).round() as i32;
             match value {
@@ -1003,14 +1057,11 @@ fn write_setting(
             ("options.multiplier", "%sx"),
             1 << options.modern.int(setting).clamp(1, 3),
         ),
-        S::ScrollSensitivity => number_with(
-            out,
-            (a, b),
-            lang,
-            name,
-            ("options.multiplier", "%sx"),
-            format_args!("{value:.2}"),
-        ),
+        S::ScrollSensitivity => {
+            a.clear();
+            let _ = write!(a, "{value:.2}");
+            generic(out, lang, name, a);
+        }
         S::NotificationTime => number_with(
             out,
             (a, b),
@@ -1052,7 +1103,11 @@ fn write_setting(
             let _ = write!(a, "{}", value as i32);
             generic(out, lang, name, a);
         }
-        S::MenuBlur => percent(out, a, lang, name, value / 10.0),
+        S::MenuBlur => {
+            a.clear();
+            let _ = write!(a, "{}", value as i32);
+            generic(out, lang, name, a);
+        }
         S::EntityDistance
         | S::TextBackgroundOpacity
         | S::ChatLineSpacing
@@ -1135,6 +1190,19 @@ enum BindRow {
     },
 }
 
+/// The Debug category's own order (real frames `keybinds_rows`): the overlay and its modifier
+/// first, the charts last, the rest by name.
+fn debug_place(which: BindRef) -> u8 {
+    match which {
+        BindRef::Modern(ModernBind::DebugOverlay) => 0,
+        BindRef::Modern(ModernBind::DebugModifier) => 1,
+        BindRef::Modern(ModernBind::DebugProfilingChart) => 3,
+        BindRef::Modern(ModernBind::DebugFpsCharts) => 4,
+        BindRef::Modern(ModernBind::DebugNetworkCharts) => 5,
+        _ => 2,
+    }
+}
+
 /// Every 1.21.11 bind: category order of the Key Binds screen, names sorted
 /// within a category by their translated text.
 fn bind_rows(lang: &Lang) -> Vec<BindRow> {
@@ -1169,7 +1237,16 @@ fn bind_rows(lang: &Lang) -> Vec<BindRow> {
         ));
     }
     let order = |c: BindCategory| BindCategory::ALL.iter().position(|x| *x == c);
-    entries.sort_by(|x, y| order(x.0).cmp(&order(y.0)).then_with(|| x.1.cmp(&y.1)));
+    let place = |row: &BindRow| match row {
+        BindRow::Bind { which, .. } => debug_place(*which),
+        BindRow::Header(_) => 0,
+    };
+    entries.sort_by(|x, y| {
+        order(x.0)
+            .cmp(&order(y.0))
+            .then_with(|| place(&x.2).cmp(&place(&y.2)))
+            .then_with(|| x.1.cmp(&y.1))
+    });
     let mut rows = Vec::with_capacity(entries.len() + BindCategory::ALL.len());
     let mut last = None;
     for (category, _, row) in entries {
@@ -1187,16 +1264,20 @@ fn bind_conflicts(which: BindRef, options: &GameOptions) -> bool {
     if bind == Bind::None || which.category() == BindCategory::Debug {
         return false;
     }
+    // Spectator binds work only while spectating: the real client does not mark the middle button
+    // shared by Pick Block and Select On Hotbar (real frames `keybinds_rows`).
+    let spectator = which.category() == BindCategory::Spectator;
+    let clashes = |other: BindCategory| {
+        other != BindCategory::Debug && (other == BindCategory::Spectator) == spectator
+    };
     let shared = Action::ALL.iter().any(|a| {
         BindRef::Shared(*a) != which
-            && v774_settings::shared_category(*a).is_some()
+            && v774_settings::shared_category(*a).is_some_and(clashes)
             && options.keys.get(*a) == bind
     });
     shared
         || ModernBind::ALL.iter().any(|b| {
-            BindRef::Modern(*b) != which
-                && b.category() != BindCategory::Debug
-                && options.modern.bind(*b) == bind
+            BindRef::Modern(*b) != which && clashes(b.category()) && options.modern.bind(*b) == bind
         })
 }
 
@@ -1249,6 +1330,8 @@ pub enum Outcome {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Hit {
+    /// The Accessibility screen's guide link.
+    Guide,
     Item(Item, Rect),
     BindKey(BindRef),
     BindReset(BindRef),
@@ -1260,6 +1343,8 @@ enum Hit {
 
 #[derive(Debug)]
 pub struct OptionsScreen {
+    /// Controls was opened from Accessibility, so Done leads back there.
+    from_accessibility: bool,
     page: Page,
     scroll: f32,
     dragging: Option<Opt>,
@@ -1295,6 +1380,7 @@ impl Default for OptionsScreen {
             singleplayer: false,
             center_language: false,
             difficulty: 2,
+            from_accessibility: false,
             roll: None,
         }
     }
@@ -1308,6 +1394,10 @@ fn list_bounds(page: Page, height: f32) -> (f32, f32) {
     };
     (header, (height - footer).max(header))
 }
+
+/// A category header's line, and the space above every header but the first.
+const HEADER_ROW: f32 = 13.0;
+const HEADER_GAP: f32 = 18.0;
 
 /// Where a row's buttons go. The Options page is a grid of two 150 wide columns 8 apart (measured
 /// on the real frame: left edge 59, right column 217), the list pages use 10 apart.
@@ -1328,6 +1418,12 @@ pub fn draw_list_chrome(ui: &mut Ui, w: f32, top: f32, bottom: f32) {
         rgba(0xffffff, SEPARATOR_LIGHT),
         0.0,
     );
+}
+
+/// The shade behind the Statistics list, without separators.
+pub fn draw_list_shade(ui: &mut Ui, top: f32, bottom: f32) {
+    let w = ui.size().0;
+    ui.rect(0.0, top, w, bottom - top, rgba(0, STATS_SHADE), 0.0);
 }
 
 /// The list pages' top and bottom for a window `height` high.
@@ -1371,6 +1467,10 @@ fn column(page: Page, row: Row, which: usize, x: f32, y: f32) -> Option<(Item, R
 }
 
 impl OptionsScreen {
+    pub fn capturing(&self) -> bool {
+        self.capture.is_some()
+    }
+
     pub fn set_language(&mut self, lang: Lang) {
         self.lang = lang;
     }
@@ -1470,7 +1570,8 @@ impl OptionsScreen {
             return 0.0;
         }
         let (top, bottom) = list_bounds(self.page, height);
-        let content = self.row_count() as f32 * self.row_height() + self.list_pad() * 2.0;
+        // The real list is its rows and 4 px (scroll bar measured on the chat settings frame).
+        let content = self.rows_height(self.row_count()) + LIST_PAD;
         (content - (bottom - top)).max(0.0)
     }
 
@@ -1489,13 +1590,30 @@ impl OptionsScreen {
         if self.page == Page::Credits {
             return 63.0 + index as f32 * 28.0;
         }
-        list_bounds(self.page, 0.0).0 + self.list_pad() + index as f32 * self.row_height()
-            - self.scroll
+        list_bounds(self.page, 0.0).0 + self.list_pad() + self.rows_height(index) - self.scroll
+    }
+
+    /// The height of the first `count` rows of the list.
+    fn rows_height(&self, count: usize) -> f32 {
+        let rows = self.page.rows();
+        if !rows.iter().any(|row| matches!(row, Row::Header(..))) {
+            return count as f32 * self.row_height();
+        }
+        rows.iter()
+            .take(count)
+            .enumerate()
+            .map(|(index, row)| match row {
+                Row::Header(..) if index == 0 => HEADER_ROW,
+                Row::Header(..) => HEADER_GAP + HEADER_ROW,
+                _ => self.row_height(),
+            })
+            .sum()
     }
 
     pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
         let max = self.max_scroll(size.1);
-        self.scroll = (self.scroll - notches as f32 * SCROLL_STEP).clamp(0.0, max);
+        // A wheel notch moves a list half a row.
+        self.scroll = (self.scroll - notches as f32 * self.row_height() / 2.0).clamp(0.0, max);
     }
 
     fn footer(&self, (w, h): (f32, f32)) -> [Option<(Hit, Rect)>; 2] {
@@ -1510,6 +1628,7 @@ impl OptionsScreen {
         match self.page {
             Page::Roll => [None, None],
             Page::KeyBinds => [Some((Hit::ResetKeys, left)), Some((Hit::Done, right))],
+            Page::Accessibility => [Some((Hit::Guide, left)), Some((Hit::Done, right))],
             Page::Language => [Some((Hit::FontSettings, left)), Some((Hit::Done, right))],
             _ => [
                 Some((Hit::Done, Rect::new(x - DONE_W / 2.0, y, DONE_W, BUTTON_H))),
@@ -1593,6 +1712,7 @@ impl OptionsScreen {
         };
         match hit {
             Hit::Done => self.back(options),
+            Hit::Guide => Outcome::OpenUrl(ACCESSIBILITY_URL),
             // The real button is greyed out while every bind is at its default (measured frame
             // `screen_keybinds-keybinds`).
             Hit::ResetKeys if options.keys.all_default() && options.modern.binds_default() => {
@@ -1621,6 +1741,9 @@ impl OptionsScreen {
                 Outcome::None
             }
             Hit::Item(Item::Link(page), _) => {
+                if page == Page::Controls {
+                    self.from_accessibility = self.page == Page::Accessibility;
+                }
                 self.open(page, options);
                 Outcome::None
             }
@@ -1639,9 +1762,10 @@ impl OptionsScreen {
             Hit::Item(Item::Plain(key, _), _) if key.ends_with(".licenses") => {
                 Outcome::OpenUrl(LICENSES_URL)
             }
-            Hit::Item(Item::Off(..) | Item::Plain(..) | Item::Device | Item::Difficulty, _) => {
-                Outcome::None
-            }
+            Hit::Item(
+                Item::Off(..) | Item::Plain(..) | Item::Device | Item::Narrator | Item::Difficulty,
+                _,
+            ) => Outcome::None,
             Hit::Item(Item::Opt(opt), rect) => {
                 if opt.slider(options).is_some() {
                     self.dragging = Some(opt);
@@ -1731,6 +1855,11 @@ impl OptionsScreen {
         }
         match self.page.parent() {
             Some(parent) => {
+                let parent = if self.page == Page::Controls && self.from_accessibility {
+                    Page::Accessibility
+                } else {
+                    parent
+                };
                 self.open(parent, options);
                 Outcome::Saved
             }
@@ -1810,7 +1939,9 @@ impl OptionsScreen {
         ui.set_clip(None);
         if max > 0.0 {
             let track = bottom - top;
-            let thumb = (track * track / (track + max)).clamp(32.0, track - 8.0);
+            let thumb = (track * track / (track + max))
+                .floor()
+                .clamp(32.0, track - 8.0);
             let thumb_y = top + (track - thumb) * self.scroll / max;
             // 8 right of the row's right edge: 155 (buttons), 135 (languages), 168 (key binds).
             let bar_x = x + match self.page {
@@ -1826,6 +1957,7 @@ impl OptionsScreen {
             let (key, fallback) = match hit {
                 Hit::ResetKeys => ("controls.resetAll", "Reset Keys"),
                 Hit::FontSettings => Page::Font.link(),
+                Hit::Guide => ("options.accessibility.link", "Accessibility Guide"),
                 _ => ("gui.done", "Done"),
             };
             let label = tr(&self.lang, key, fallback);
@@ -1856,7 +1988,9 @@ impl OptionsScreen {
     ) {
         if let Row::Header(key, fallback) = row {
             let text = tr(&self.lang, key, fallback);
-            centred(ui, ui.size().0, y + 6.0, text, WHITE);
+            let first = self.page.rows().first() == Some(&row);
+            let y = if first { y } else { y + HEADER_GAP };
+            shadowed(ui, x - 155.0, y, text, WHITE);
             return;
         }
         for which in 0..2 {
@@ -1885,10 +2019,23 @@ impl OptionsScreen {
                         tr(&self.lang, key, fallback),
                     );
                     draw_button(ui, rect, out, true, hover, TEXT);
-                    // The lock: a square button beside it (a hosted game's difficulty is not
-                    // locked, the sprite itself is not drawn yet).
+                    // The lock beside it; a hosted game's difficulty is not locked.
                     let lock = Rect::new(rect.x + rect.w, rect.y, 20.0, BUTTON_H);
-                    draw_frame(ui, lock, false, true);
+                    let lit = in_list && lock.contains(cursor);
+                    match BUTTON_SPRITES
+                        .with(std::cell::Cell::get)
+                        .and_then(|sprites| sprites.unlocked)
+                    {
+                        Some(pair) => ui.sprite(
+                            lock.x,
+                            lock.y,
+                            lock.w,
+                            lock.h,
+                            pair[usize::from(lit)],
+                            rgb(WHITE),
+                        ),
+                        None => draw_frame(ui, lock, false, true),
+                    }
                 }
                 Item::Link(page) => {
                     let (key, fallback) = page.link();
@@ -1903,6 +2050,17 @@ impl OptionsScreen {
                 Item::Packs => {
                     let label = tr(&self.lang, "options.resourcepack", "Resource Packs...");
                     draw_button(ui, rect, label, true, hover, TEXT);
+                }
+                Item::Narrator => {
+                    let Texts { out, .. } = &mut self.texts;
+                    out.clear();
+                    generic(
+                        out,
+                        &self.lang,
+                        tr(&self.lang, "options.narrator", "Narrator"),
+                        tr(&self.lang, "options.narrator.notavailable", "Not Available"),
+                    );
+                    draw_button(ui, rect, out, false, false, TEXT);
                 }
                 Item::Device => {
                     let Texts { out, .. } = &mut self.texts;
@@ -1920,8 +2078,8 @@ impl OptionsScreen {
                     let label = self.texts.out.as_str();
                     match opt.slider(options) {
                         Some(t) => {
-                            let active = hover || self.dragging == Some(opt);
-                            if !draw_slider_widget(ui, rect, t, active) {
+                            let held = self.dragging == Some(opt);
+                            if !draw_slider_widget(ui, rect, t, hover || held, held) {
                                 draw_frame(ui, rect, false, true);
                                 let knob = Rect::new(
                                     rect.x + t * (rect.w - KNOB_W),
@@ -1929,9 +2087,9 @@ impl OptionsScreen {
                                     KNOB_W,
                                     rect.h,
                                 );
-                                draw_frame(ui, knob, active, true);
+                                draw_frame(ui, knob, hover || held, true);
                             }
-                            draw_label(ui, rect, label, active, true, TEXT);
+                            draw_label(ui, rect, label, hover || held, true, TEXT);
                         }
                         None => draw_button(ui, rect, label, true, hover, TEXT),
                     }
@@ -2039,7 +2197,13 @@ fn slider_t(rect: Rect, x: f32) -> f32 {
 
 fn centred(ui: &mut Ui, width: f32, y: f32, text: &str, color: u32) {
     let w = ui.text_width(text, TEXT_SIZE, Weight::Regular);
-    shadowed(ui, (width / 2.0 - w / 2.0).floor(), y, text, color);
+    shadowed(
+        ui,
+        (width / 2.0).floor() - (w / 2.0).floor(),
+        y,
+        text,
+        color,
+    );
 }
 
 /// Menu text the way the real client draws it: the colour over a copy one GUI pixel right and
@@ -2063,6 +2227,58 @@ thread_local! {
     static BUTTON_SPRITES: std::cell::Cell<Option<ButtonSprites>> = const { std::cell::Cell::new(None) };
 }
 
+thread_local! {
+    /// The video modes of the monitor, as `GameOptions::fullscreen_resolution` writes them.
+    static VIDEO_MODES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub fn set_video_modes(modes: Vec<String>) {
+    VIDEO_MODES.with(|cell| *cell.borrow_mut() = modes);
+}
+
+/// The names the game gives the monitor's modes `(width, height, millihertz, bits)`,
+/// smallest first and each once.
+pub fn video_mode_names(modes: impl IntoIterator<Item = (u32, u32, u32, u16)>) -> Vec<String> {
+    let mut modes: Vec<_> = modes
+        .into_iter()
+        .map(|(width, height, millihertz, bits)| (width, height, (millihertz + 500) / 1000, bits))
+        .collect();
+    modes.sort_unstable();
+    modes.dedup();
+    modes
+        .into_iter()
+        .map(|(width, height, hz, bits)| format!("{width}x{height}@{hz}:{bits}"))
+        .collect()
+}
+
+fn mode_parts(mode: &str) -> Option<[&str; 4]> {
+    let (size, rest) = mode.split_once('@')?;
+    let (width, height) = size.split_once('x')?;
+    let (hz, bits) = rest.split_once(':')?;
+    Some([width, height, hz, bits])
+}
+
+thread_local! {
+    /// The enabled buttons of the last drawn frame: what a left click sounds on.
+    static BUTTONS: std::cell::RefCell<Vec<Rect>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Forgets the buttons of the last frame; the game calls it before it draws one.
+pub fn begin_buttons() {
+    BUTTONS.with(|buttons| buttons.borrow_mut().clear());
+}
+
+/// Whether an enabled button was drawn under `point`.
+pub fn button_at(point: (f32, f32)) -> bool {
+    BUTTONS.with(|buttons| buttons.borrow().iter().any(|rect| rect.contains(point)))
+}
+
+fn note_button(rect: Rect, enabled: bool) {
+    if enabled {
+        BUTTONS.with(|buttons| buttons.borrow_mut().push(rect));
+    }
+}
+
 /// Atlas places of the widget sprites of the jar.
 #[derive(Debug, Clone, Copy)]
 pub struct ButtonSprites {
@@ -2074,6 +2290,11 @@ pub struct ButtonSprites {
     pub handle: [[f32; 4]; 2],
     /// `dialog/warning_button`, `warning_button_highlighted`.
     pub warning: Option<[[f32; 4]; 2]>,
+    /// `widget/unlocked_button`, `unlocked_button_highlighted`: the difficulty lock.
+    pub unlocked: Option<[[f32; 4]; 2]>,
+    /// `widget/checkbox`, `checkbox_highlighted`, `checkbox_selected`,
+    /// `checkbox_selected_highlighted`.
+    pub checkbox: Option<[[f32; 4]; 4]>,
     /// The Statistics screen's `statistics/header`, `block_mined`, `item_broken`, `item_crafted`,
     /// `item_used`, `item_picked_up`, `item_dropped` and the item frame `container/slot`.
     pub stats: Option<[[f32; 4]; 8]>,
@@ -2089,6 +2310,14 @@ pub fn stat_sprites() -> Option<[[f32; 4]; 8]> {
 /// Tells the menu drawing where the real widget sprites are.
 pub fn set_button_sprites(sprites: Option<ButtonSprites>) {
     BUTTON_SPRITES.with(|cell| cell.set(sprites));
+}
+
+/// The 17 square check box of the jar, when the sprites are known.
+pub fn checkbox_sprite(checked: bool, hover: bool) -> Option<[f32; 4]> {
+    BUTTON_SPRITES
+        .with(std::cell::Cell::get)
+        .and_then(|sprites| sprites.checkbox)
+        .map(|four| four[usize::from(checked) * 2 + usize::from(hover)])
 }
 
 /// The 20 square yellow warning button of the jar (`dialog/warning_button`), when the sprites are known.
@@ -2110,13 +2339,15 @@ fn button_sprites(rect: Rect) -> Option<[[f32; 4]; 3]> {
 }
 
 /// A slider of the real client: the dark track and the 8 wide handle at `t` (0 to 1).
-fn draw_slider_widget(ui: &mut Ui, rect: Rect, t: f32, active: bool) -> bool {
+/// The pointer over a slider lights only its handle; the track lights while it is held (real
+/// frame `slider_hover`).
+fn draw_slider_widget(ui: &mut Ui, rect: Rect, t: f32, lit: bool, held: bool) -> bool {
     let Some(sprites) = sprites_for(rect) else {
         return false;
     };
-    let which = usize::from(active);
-    crate::v774_containers::draw_button(ui, sprites.slider[which], rect.x, rect.y, rect.w);
-    let [u, v, _, _] = sprites.handle[which];
+    let track = sprites.slider[usize::from(held)];
+    crate::v774_containers::draw_button(ui, track, rect.x, rect.y, rect.w);
+    let [u, v, _, _] = sprites.handle[usize::from(lit)];
     ui.sprite(
         rect.x + (t * (rect.w - KNOB_W)).floor(),
         rect.y,
@@ -2126,6 +2357,16 @@ fn draw_slider_widget(ui: &mut Ui, rect: Rect, t: f32, active: bool) -> bool {
         rgb(WHITE),
     );
     true
+}
+
+/// A slider with its label, for screens outside the options.
+pub(crate) fn draw_slider(ui: &mut Ui, rect: Rect, t: f32, lit: bool, label: &str) {
+    if !draw_slider_widget(ui, rect, t, lit, false) {
+        draw_frame(ui, rect, false, true);
+        let knob = Rect::new(rect.x + t * (rect.w - KNOB_W), rect.y, KNOB_W, rect.h);
+        draw_frame(ui, knob, lit, true);
+    }
+    draw_label(ui, rect, label, lit, true, WHITE);
 }
 
 pub fn draw_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
@@ -2157,9 +2398,30 @@ pub fn draw_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
     ui.rect(rect.x, rect.y, rect.w, rect.h, fill, 0.0);
 }
 
+/// Where a label too wide for its button stands: it swings between its two ends, resting at each.
+/// The real client's takes 3 s for an overflow of 2 or 4 px, 7 s for 14 and 21.4 s for 43, and
+/// stands on whole pixels, cut and not rounded (runs 50948835076 and 50959312060).
+fn label_offset(seconds: f32, overflow: f32) -> f32 {
+    let period = (overflow * 0.5).max(3.0);
+    let swing =
+        (std::f32::consts::FRAC_PI_2 * (std::f32::consts::TAU * seconds / period).cos()).sin();
+    (overflow * (0.5 - 0.5 * swing)).floor()
+}
+
 pub fn draw_label(ui: &mut Ui, rect: Rect, label: &str, hover: bool, enabled: bool, color: u32) {
     let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
-    let x = rect.x + ((rect.w - width) / 2.0).floor();
+    // Whole pixels like the real widget: half the width minus half the text, each rounded down.
+    let room = rect.w - 2.0 * LABEL_MARGIN;
+    let scrolled = (width > room).then(|| {
+        static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+        let offset = label_offset(START.elapsed().as_secs_f32(), width - room);
+        let clip = ui.narrow_clip((rect.x + LABEL_MARGIN, rect.y, room, rect.h));
+        (rect.x + LABEL_MARGIN - offset, clip)
+    });
+    let x = scrolled.map_or(
+        rect.x + (rect.w / 2.0).floor() - (width / 2.0).floor(),
+        |(x, _)| x,
+    );
     let y = rect.y + ((rect.h - ui.line_height(TEXT_SIZE)) / 2.0).floor();
     if button_sprites(rect).is_some() {
         // Real buttons: white text with a shadow, grey when disabled; hover changes the sprite.
@@ -2178,39 +2440,21 @@ pub fn draw_label(ui: &mut Ui, rect: Rect, label: &str, hover: bool, enabled: bo
             rgb(shadow),
         );
         ui.text(x, y, label, TEXT_SIZE, Weight::Regular, rgb(color));
-        return;
-    }
-    let color = match (enabled, hover) {
-        (false, _) => DISABLED,
-        (true, true) if color == TEXT => HOVER,
-        _ => color,
-    };
-    ui.text(x, y, label, TEXT_SIZE, Weight::Regular, rgb(color));
-}
-
-/// A button whose label sits half a pixel right of the floored centre when the free space is odd, as on the real
-/// book title screen (measured on `70_book_sign`: "Sign and Close" and "Cancel", both odd, start 1 GUI pixel
-/// further right than `draw_button` puts them).
-pub fn draw_button_centred_up(
-    ui: &mut Ui,
-    rect: Rect,
-    label: &str,
-    enabled: bool,
-    hover: bool,
-    color: u32,
-) {
-    draw_frame(ui, rect, hover, enabled);
-    let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
-    let odd = (rect.w - width).floor() % 2.0 != 0.0;
-    let inner = if odd {
-        Rect::new(rect.x + 1.0, rect.y, rect.w - 1.0, rect.h)
     } else {
-        rect
-    };
-    draw_label(ui, inner, label, hover, enabled, color);
+        let color = match (enabled, hover) {
+            (false, _) => DISABLED,
+            (true, true) if color == TEXT => HOVER,
+            _ => color,
+        };
+        ui.text(x, y, label, TEXT_SIZE, Weight::Regular, rgb(color));
+    }
+    if let Some((_, clip)) = scrolled {
+        ui.restore_clip(clip);
+    }
 }
 
 pub fn draw_button(ui: &mut Ui, rect: Rect, label: &str, enabled: bool, hover: bool, color: u32) {
+    note_button(rect, enabled);
     draw_frame(ui, rect, hover, enabled);
     draw_label(ui, rect, label, hover, enabled, color);
 }
@@ -2300,6 +2544,41 @@ mod tests {
             }
         }
         panic!("{wanted:?} is not on {:?}", screen.page);
+    }
+
+    #[test]
+    fn fullscreen_resolution_slides_from_current_through_the_monitor_modes() {
+        set_video_modes(video_mode_names([
+            (1920, 1080, 59_940, 24),
+            (1280, 720, 60_000, 24),
+            (1920, 1080, 60_000, 24),
+        ]));
+        let opt = Opt::FullscreenResolution;
+        let mut options = GameOptions::default();
+        assert_eq!(opt.slider(&options), Some(0.0));
+        opt.set_slider(&mut options, 1.0);
+        assert_eq!(
+            options.fullscreen_resolution.as_deref(),
+            Some("1920x1080@60:24")
+        );
+        assert_eq!(opt.slider(&options), Some(1.0));
+        opt.set_slider(&mut options, 0.0);
+        assert_eq!(options.fullscreen_resolution, None);
+        set_video_modes(Vec::new());
+        assert_eq!(opt.slider(&options), Some(0.0));
+    }
+
+    #[test]
+    fn only_enabled_buttons_of_the_last_frame_click() {
+        let rect = Rect::new(10.0, 10.0, 100.0, 20.0);
+        begin_buttons();
+        note_button(rect, false);
+        assert!(!button_at((20.0, 20.0)));
+        note_button(rect, true);
+        assert!(button_at((20.0, 20.0)));
+        assert!(!button_at((200.0, 20.0)));
+        begin_buttons();
+        assert!(!button_at((20.0, 20.0)));
     }
 
     #[test]
@@ -2496,6 +2775,16 @@ mod tests {
     }
 
     #[test]
+    fn a_long_label_swings_between_its_two_ends() {
+        assert_eq!(label_offset(0.0, 2.0), 0.0);
+        assert_eq!(label_offset(0.7, 2.0), 0.0);
+        assert_eq!(label_offset(0.8, 2.0), 1.0);
+        assert_eq!(label_offset(1.4, 2.0), 1.0);
+        assert_eq!(label_offset(3.4, 14.0), 13.0);
+        assert_eq!(label_offset(3.0, 2.0), 0.0);
+    }
+
+    #[test]
     fn buttons_change_options_and_quality_changes_make_the_preset_custom() {
         let mut options = GameOptions::default();
         let mut screen = screen(Page::Video);
@@ -2506,15 +2795,15 @@ mod tests {
         assert_eq!(options.smooth_lighting, SmoothLighting::Off);
         assert_eq!(options.modern.int(Setting::GraphicsPreset), 3);
         click(&mut screen, m(Setting::GraphicsPreset), &mut options);
-        assert_eq!(options.modern.int(Setting::GraphicsPreset), 0);
-        assert_eq!(options.render_distance, 8);
+        assert_eq!(options.modern.int(Setting::GraphicsPreset), 2);
     }
 
     #[test]
     fn sliders_follow_the_mouse() {
         let mut options = GameOptions::default();
         let mut screen = screen(Page::Video);
-        screen.scroll = 0.0;
+        // The row is below the first screenful.
+        screen.scroll = 60.0;
         let rect = rect_of(&screen, o(Opt::RenderDistance));
         let y = rect.y + 5.0;
         screen.press(
@@ -2529,6 +2818,16 @@ mod tests {
         screen.release();
         screen.drag((rect.x + rect.w, y), SIZE, &mut options);
         assert_eq!(options.render_distance, 2, "no drag after release");
+    }
+
+    #[test]
+    fn the_default_binds_conflict_nowhere() {
+        let options = GameOptions::default();
+        for row in bind_rows(&Lang::new()) {
+            if let BindRow::Bind { which, key, .. } = row {
+                assert!(!bind_conflicts(which, &options), "{key}");
+            }
+        }
     }
 
     #[test]
@@ -2588,6 +2887,7 @@ mod tests {
         // Each of these is read by the game (`v774_game.rs`, `v774_player.rs` or the renderer
         // set-up). A setting that is only saved must stay off the list.
         let working = [
+            Item::Opt(Opt::FullscreenResolution),
             Item::Opt(Opt::MaxFps),
             Item::Opt(Opt::Vsync),
             Item::Opt(Opt::GuiScale),

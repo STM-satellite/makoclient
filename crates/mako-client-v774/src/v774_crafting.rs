@@ -149,9 +149,9 @@ mod tests {
         assert_eq!(table_slot_rect(origin, 3), Some((190.0, 53.0)));
         assert_eq!(table_slot_rect(origin, 5), Some((172.0, 71.0)));
         assert_eq!(table_slot_rect(origin, 9), Some((190.0, 89.0)));
-        assert_eq!(table_slot_rect(origin, 10), Some((132.0, 121.0)));
-        assert_eq!(table_slot_rect(origin, 37), Some((132.0, 179.0)));
-        assert_eq!(table_slot_rect(origin, 45), Some((276.0, 179.0)));
+        assert_eq!(table_slot_rect(origin, 10), Some((132.0, 120.0)));
+        assert_eq!(table_slot_rect(origin, 37), Some((132.0, 178.0)));
+        assert_eq!(table_slot_rect(origin, 45), Some((276.0, 178.0)));
         assert_eq!(table_slot_rect(origin, 46), None);
     }
 
@@ -195,7 +195,7 @@ mod tests {
             &inventory,
             &RegistryLookups::empty(),
             &ItemRegistry::empty(),
-            &mut |_| None,
+            &mut |_: &str| None,
         );
         assert_eq!(icons[0].count, 4);
         assert_eq!(icons[3].count, 1);
@@ -212,12 +212,16 @@ mod tests {
             count: 4,
             slot: None,
             glint: false,
+            bar: None,
+            cooldown: 0,
         };
         let cursor = SlotIcon {
             rgb: 0x909090,
             count: 1,
             slot: None,
             glint: false,
+            bar: None,
+            cooldown: 0,
         };
         let mut ui = Ui::new();
         ui.begin(1280, 720, 3.0);

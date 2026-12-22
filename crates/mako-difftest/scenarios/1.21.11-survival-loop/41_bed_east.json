@@ -1,0 +1,88 @@
+{
+ "name": "41_bed_east",
+ "received_wire": true,
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 47.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    6,
+    12
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    0,
+    4,
+    1
+   ],
+   "to": [
+    0,
+    4,
+    1
+   ],
+   "state": "minecraft:red_bed[part=foot,facing=east]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    1
+   ],
+   "to": [
+    1,
+    4,
+    1
+   ],
+   "state": "minecraft:red_bed[part=head,facing=east]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 13000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 160,
+   "keys": ""
+  }
+ ]
+}

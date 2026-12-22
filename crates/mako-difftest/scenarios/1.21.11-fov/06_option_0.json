@@ -1,0 +1,113 @@
+{
+ "name": "06_option_0",
+ "fov_trace": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    250
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect clear @p",
+    "attribute @p minecraft:movement_speed base set 0.1"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "effect give @p minecraft:speed infinite 1 true"
+   ]
+  },
+  {
+   "tick": 60,
+   "abilities": {
+    "allow": true,
+    "flying": true
+   },
+   "commands": [
+    "tp @p ~ ~2 ~"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "item replace entity @p hotbar.0 with minecraft:bow",
+    "give @p minecraft:arrow 16"
+   ]
+  },
+  {
+   "tick": 75,
+   "abilities": {
+    "flying": false,
+    "allow": false
+   }
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "effect clear @p",
+    "effect give @p minecraft:slowness infinite 9 true"
+   ]
+  }
+ ],
+ "cleanup": [
+  "effect clear @p",
+  "attribute @p minecraft:movement_speed base set 0.1",
+  "item replace entity @p armor.feet with minecraft:air",
+  "item replace entity @p weapon.offhand with minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "WR"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 15,
+   "keys": "WR"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "U"
+  },
+  {
+   "ticks": 15,
+   "keys": ""
+  },
+  {
+   "ticks": 15,
+   "keys": ""
+  }
+ ],
+ "fov_effects": 0.0
+}

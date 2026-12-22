@@ -1,0 +1,69 @@
+{
+ "name": "30_weather",
+ "received_wire": true,
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    6,
+    12
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "weather rain 100000"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "weather thunder 100000"
+   ]
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "weather clear 100000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 440,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "weather clear 1000000"
+ ]
+}

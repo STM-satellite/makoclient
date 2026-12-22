@@ -27,8 +27,10 @@ use crate::v774_server_hud::uuid_string;
 use anyhow::{Context, Result, bail};
 use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::entities::clientbound as entity_cb;
-use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::hud::clientbound as hud_cb;
+use mako_protocol::v774::hud::{
+    ChatDecoration, ChatTypeBound, ChatTypeHolder, DirectChatType, NumberFormat,
+};
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientbound as meta_cb};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
@@ -40,8 +42,10 @@ use mako_protocol::v774::slot::{
     ArmorTrim, DataComponent, FilterableNbt, FilterableString, RegistryHolder, Slot,
     TrimMaterialData, TrimPatternData, WrittenBookContent,
 };
-use mako_world_v774::{BlockRegistry, ItemRegistry, ReportNames};
+use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames};
 use serde_json::Value;
+
+use crate::v774_edit::Mods;
 
 /// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
 pub const WINDOW: (u32, u32) = (854, 480);
@@ -49,8 +53,76 @@ pub const WINDOW: (u32, u32) = (854, 480);
 pub const GUI_SCALE: u8 = 2;
 pub const FOV: f32 = 70.0;
 
-/// Ends the item name of a scenario stack that lists enchantments.
-const ENCHANTED_MARK: &str = "\u{1}enchanted";
+/// The components of a scenario stack's `damage`, `ench`, `unbreakable` and
+/// `bundle`; enchantment ids are in the oracle's registry order.
+fn worn_components(items: &ItemRegistry, stack: &Value) -> Vec<DataComponent> {
+    let names: Vec<String> = serde_json::from_slice(include_bytes!(
+        "../../mako-difftest/traces/1.21.11-inventory/enchantments.json"
+    ))
+    .unwrap_or_default();
+    let enchantments: Vec<(i32, i32)> = stack["ench"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let id = entry["id"].as_str()?;
+            let id = names.iter().position(|known| known == id)?;
+            Some((id as i32, entry["level"].as_i64()? as i32))
+        })
+        .collect();
+    let mut out = Vec::new();
+    if let Some(damage) = stack["damage"].as_i64().filter(|damage| *damage > 0) {
+        out.push(DataComponent::Damage(damage as i32));
+    }
+    if stack["unbreakable"].as_bool() == Some(true) {
+        out.push(DataComponent::Unbreakable);
+    }
+    if !enchantments.is_empty() {
+        out.push(DataComponent::Enchantments(enchantments));
+    }
+    if let Some(bundle) = stack["bundle"].as_array() {
+        let contents = bundle
+            .iter()
+            .filter_map(|inner| {
+                Some(Slot {
+                    count: inner["count"].as_i64().unwrap_or(1) as i32,
+                    item_id: i32::from(items.index(inner["item"].as_str()?)?),
+                    added: worn_components(items, inner),
+                    removed: Vec::new(),
+                })
+            })
+            .collect();
+        out.push(DataComponent::BundleContents(contents));
+    }
+    out
+}
+
+/// Whether a scenario stack needs `worn_components`.
+fn is_worn(stack: &Value) -> bool {
+    stack["ench"].as_array().is_some_and(|e| !e.is_empty())
+        || stack["damage"].as_i64().is_some_and(|damage| damage != 0)
+        || stack["unbreakable"].as_bool() == Some(true)
+        || stack["bundle"].is_array()
+}
+
+/// The trim component of a vanilla pattern and material.
+fn trim_component(pattern: &str, material: &str) -> DataComponent {
+    DataComponent::Trim(Box::new(ArmorTrim {
+        material: RegistryHolder::Direct(Box::new(TrimMaterialData {
+            asset_base: material.to_string(),
+            override_armor_assets: Vec::new(),
+            description: text(""),
+        })),
+        pattern: RegistryHolder::Direct(Box::new(TrimPatternData {
+            asset_id: format!("minecraft:{pattern}"),
+            description: text(""),
+            decal: false,
+        })),
+    }))
+}
+
+/// Splits the item name of a scenario stack from the JSON of its worn components.
+const WORN_MARK: &str = "\u{1}worn";
 /// Marks a stack that holds a lodestone tracker: `<item>\u{2}<dimension>|x|y|z`.
 const LODESTONE_MARK: &str = "\u{2}";
 
@@ -218,21 +290,31 @@ pub struct Frame {
     pub open_inventory: bool,
     /// Press F3.
     pub toggle_debug: bool,
+    /// Press F1.
+    pub toggle_hud: bool,
     /// Left clicks at these GUI positions (the oracle's raw `ui.x`/`ui.y`, made absolute).
     pub clicks: Vec<(f32, f32)>,
+    /// A held mouse on a screen without a panel: moved to a spot, or (`None`) let go.
+    pub drags: Vec<Option<(f32, f32)>>,
     /// Left clicks on the inventory or crafting screen at positions relative to its panel's
     /// top left corner (the oracle's `ui.x` and `ui.y` there), for scenarios with `harness_recipes`.
     pub panel_clicks: Vec<(f32, f32)>,
     /// Clicks on an open container window, in GUI pixels of the whole screen.
     pub container_clicks: Vec<(f32, f32, bool)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
-    pub keys: Vec<(winit::keyboard::KeyCode, Option<String>)>,
+    pub keys: Vec<(winit::keyboard::KeyCode, Option<String>, Mods)>,
+    /// Wheel notches for the open server screen (the oracle's `ui.scroll`, positive is up).
+    pub scrolls: Vec<i32>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
     /// opened it, which a scenario states with `harness_cursor`.
     pub cursor: Option<(f32, f32)>,
     /// Open the pause menu or one of its options pages (the oracle's `ui.open` of `pause`,
     /// `options`, `chat_options`, `language`, `controls` or `keybinds`).
     pub menu: Option<String>,
+    /// `ui.worlds`: the saved worlds the `worlds` screen lists.
+    pub worlds: Vec<WorldFixture>,
+    /// `ui.scroll`: wheel notches on the open pause menu screen, up positive.
+    pub wheel: Option<i32>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
     /// The real client's walk phase and bob amount before and at the last tick (`walkDistO`,
@@ -252,11 +334,16 @@ pub struct Frame {
     /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
     /// the real client does not write: a comparison puts it there).
     pub lid_openness: Option<f32>,
+    /// The partial tick the real client drew the step's frame with, and where its camera was.
+    pub partial_tick: Option<f32>,
+    pub camera_pos: Option<[f64; 3]>,
     /// The attack key is held (the oracle's `L` in a step's `keys`).
     pub attack: bool,
     /// The use key is held (`U`).
     pub use_key: bool,
     pub sneak: bool,
+    /// Jump (`J`), which also starts gliding.
+    pub jump: bool,
     pub forward: bool,
     /// Sprint (`R`).
     pub sprint: bool,
@@ -264,6 +351,31 @@ pub struct Frame {
     pub strafe: [bool; 3],
     /// F5 presses at the start of this step.
     pub f5: u32,
+    /// The resource packs are loaded again (the step's `reload`), as after a pack change.
+    pub reload: bool,
+}
+
+/// A saved world of a `worlds` scenario.
+pub struct WorldFixture {
+    pub folder: String,
+    pub name: String,
+    pub played: i64,
+    pub creative: bool,
+}
+
+fn world_fixtures(value: &Value) -> Vec<WorldFixture> {
+    let text = |world: &Value, key: &str| world[key].as_str().unwrap_or_default().to_string();
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|world| WorldFixture {
+            folder: text(world, "folder"),
+            name: text(world, "name"),
+            played: world["played"].as_i64().unwrap_or(0),
+            creative: world["mode"].as_i64() == Some(1),
+        })
+        .collect()
 }
 
 struct Step {
@@ -271,10 +383,12 @@ struct Step {
     attack: bool,
     use_key: bool,
     sneak: bool,
+    jump: bool,
     forward: bool,
     sprint: bool,
     strafe: [bool; 3],
     f5: u32,
+    reload: bool,
     tab: bool,
     chat: bool,
     shot: Option<String>,
@@ -287,6 +401,8 @@ enum Screen {
     Inventory,
     /// F3, as the oracle's `ui.open = "debug"` presses it.
     Debug,
+    /// F1 (`ui.open = "hide_gui"`).
+    HideGui,
     Window {
         kind: i32,
         title: String,
@@ -304,7 +420,11 @@ struct Timed {
     tick: u32,
     screen: Option<Screen>,
     menu: Option<String>,
+    worlds: Vec<WorldFixture>,
+    wheel: Option<i32>,
     click: Option<(f32, f32)>,
+    /// `ui.mouse` `drag` (to a spot) or `release` (`None`).
+    drag: Option<Option<(f32, f32)>>,
     /// The click above is a right click.
     click_right: bool,
     /// `ui.centered`: the mouse events' x counts from the middle of the window and y from its top, in GUI
@@ -314,7 +434,9 @@ struct Timed {
     /// real pointer there so the frame shows the hover and tooltip).
     hover: Option<(f32, f32)>,
     /// `ui.key` (a GLFW key code) or `ui.text`.
-    key: Option<(winit::keyboard::KeyCode, Option<String>)>,
+    key: Option<(winit::keyboard::KeyCode, Option<String>, Mods)>,
+    /// `ui.scroll`: wheel notches for the open server screen.
+    scroll: Option<i32>,
     commands: Vec<String>,
     /// Blocks the server sets at this tick (`server_block` events).
     blocks: Vec<([i32; 3], String)>,
@@ -411,12 +533,18 @@ pub struct Shots {
     hotbar: Vec<(usize, String, i32)>,
     /// The scenario's off hand item.
     offhand: Option<String>,
+    offhand_count: i32,
+    /// Hotbar slots whose item a `custom_name` renames.
+    hotbar_names: Vec<(usize, String)>,
     inventory: Vec<(usize, String, i32)>,
     /// `maps`: the maps the oracle created (id, scale), each with the palette picture.
     maps: Vec<HarnessMap>,
     /// Hotbar slots that hold a filled map, with the map id (`map_id` of a hotbar entry).
     hotbar_maps: Vec<(usize, i32)>,
     creative: bool,
+    /// `harness_generated`: `{"seed": n, "radius": chunks}`, our own generator's land around
+    /// the start instead of the empty world (no real frame matches it; it shows ours).
+    generated: Option<(i64, i32)>,
     /// `harness_hardcore`: the oracle ran this scenario in a hardcore world.
     hardcore: bool,
     /// `harness_cursor`: where the oracle's mouse is (GUI pixels).
@@ -430,6 +558,9 @@ pub struct Shots {
     /// `harness_furnace_book_open`: the furnace book starts open, as the oracle's saved world
     /// keeps it after an earlier scenario opened it.
     furnace_book_open: bool,
+    /// `harness_unverified_toast`: the join shows the unverified chat toast (the harness's own
+    /// world is singleplayer).
+    unverified_toast: bool,
     book_click_shift: bool,
     clicks_made: usize,
     /// The furnace recipes of the harness's fake server, to answer a place click with the real
@@ -442,6 +573,7 @@ pub struct Shots {
     /// `options.txt` lines for the scenario's `options` and `language` (the oracle sets them
     /// through its options object).
     options_text: String,
+    now_playing: Option<String>,
     /// Effects the last step's state put on the player, to remove the ones that ran out.
     effects_shown: Vec<i32>,
     /// Trades for the villager screen (`harness_offers`; the oracle gets them in its summon command).
@@ -485,6 +617,11 @@ pub struct Shots {
     /// spawned, its entity id.
     mount: Option<(String, [f64; 3], bool)>,
     mount_id: Option<i32>,
+    /// Summon commands for the scenario's `entities`, which the oracle puts into its own
+    /// world.
+    listed_entities: Vec<String>,
+    /// The level the last `xp set ... levels` gave, for the points that follow it.
+    experience_level: i32,
     jump_scale: Option<f32>,
     bob: Option<[f32; 4]>,
     jump_cooldown: i64,
@@ -492,7 +629,12 @@ pub struct Shots {
     real_time: Option<f64>,
     glint_millis: Option<f64>,
     lid_openness: Option<f32>,
+    partial_tick: Option<f32>,
+    camera_pos: Option<[f64; 3]>,
     player_name: String,
+    /// `harness_death`: the death message and score the real server would send.
+    death_message: Option<Nbt>,
+    death_score: i32,
     /// Players the scenario's `server_fake_player` events added.
     fakes: Vec<Fake>,
     /// The team each named member joined, for `team leave`.
@@ -630,6 +772,10 @@ fn number_format(kind: &str, line: &str, from: usize) -> Result<Option<NumberFor
 }
 
 impl Shots {
+    pub fn unverified_toast(&self) -> bool {
+        self.unverified_toast
+    }
+
     /// `MAKO_SHOT_SCENARIO` (a scenario file) and `MAKO_SHOT_DIR` (where the frames go) turn it on.
     /// The ghost the real server answers a place click with: the recipe's display, in the
     /// open window.
@@ -672,9 +818,14 @@ impl Shots {
         {
             steps.push(Step {
                 ticks: step["ticks"].as_u64().context("a step needs ticks")? as u32,
-                attack: step["keys"].as_str().is_some_and(|k| k.contains('L')),
+                // `C` is one click of the attack key in the oracle's scenarios.
+                attack: step["keys"]
+                    .as_str()
+                    .is_some_and(|k| k.contains(['L', 'C'])),
                 use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
+                jump: step["keys"].as_str().is_some_and(|k| k.contains('J')),
+                reload: step["reload"].as_bool() == Some(true),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
                 sprint: step["keys"].as_str().is_some_and(|k| k.contains('R')),
                 strafe: ['S', 'A', 'D']
@@ -742,6 +893,8 @@ impl Shots {
                 Some(Screen::Inventory)
             } else if event["ui"]["open"].as_str() == Some("debug") {
                 Some(Screen::Debug)
+            } else if event["ui"]["open"].as_str() == Some("hide_gui") {
+                Some(Screen::HideGui)
             } else if event["trade"].as_bool() == Some(true) {
                 Some(Screen::Trade)
             } else if let Some(window) = event["open"].as_object() {
@@ -772,6 +925,13 @@ impl Shots {
                     .flatten()
                     .filter_map(|s| {
                         // A damaged tool is written `item#damage`, split again in `open_window`.
+                        if s["bundle"].is_array() || s["unbreakable"] == true {
+                            return Some((
+                                s["slot"].as_u64()? as usize,
+                                format!("{}{WORN_MARK}{s}", s["item"].as_str()?),
+                                s["count"].as_i64().unwrap_or(1) as i32,
+                            ));
+                        }
                         let item = match (s["damage"].as_i64(), s["map_id"].as_i64()) {
                             (Some(damage), _) => format!("{}#{damage}", s["item"].as_str()?),
                             // A filled map is written `item@id`, split again in `open_window`.
@@ -817,17 +977,29 @@ impl Shots {
             } else {
                 None
             };
+            if let Some(item) = event["cooldown"]["item"].as_str() {
+                let ticks = event["cooldown"]["ticks"].as_i64().unwrap_or(0);
+                commands.push(format!("cooldown {item} {ticks}"));
+            }
             // The oracle changes the game mode through the server, not by a command.
             if let Some(mode) = event["gamemode"].as_str() {
                 commands.push(format!("gamemode {mode}"));
+            }
+            if let Some(slot) = event["held_slot"].as_i64() {
+                commands.push(format!("held_slot {slot}"));
             }
             let menu = event["ui"]["open"]
                 .as_str()
                 .filter(|name| {
                     name.starts_with("credits_roll_")
+                        || name.starts_with("mod_menu:")
                         || matches!(
                             *name,
-                            "pause"
+                            // F3+B and F3+G, which the real client's recording cannot press.
+                            "f3_advanced"
+                                | "f3_hitboxes"
+                                | "f3_chunk_borders"
+                                | "pause"
                                 | "options"
                                 | "options_online"
                                 | "chat_options"
@@ -837,6 +1009,7 @@ impl Shots {
                                 | "credits"
                                 | "packs"
                                 | "packs_prog"
+                                | "worlds"
                                 | "advancements"
                         )
                 })
@@ -844,23 +1017,38 @@ impl Shots {
                 .or_else(|| {
                     (event["harness_quill"].as_bool() == Some(true)).then(|| "quill".to_string())
                 });
+            let worlds = world_fixtures(&event["ui"]["worlds"]);
+            let wheel = event["ui"]["scroll"].as_i64().map(|v| v as i32);
             let click = (event["ui"]["mouse"].as_str() == Some("press"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
                 .map(|(x, y)| (x as f32, y as f32));
+            let drag = match event["ui"]["mouse"].as_str() {
+                Some("drag") => event["ui"]["x"]
+                    .as_f64()
+                    .zip(event["ui"]["y"].as_f64())
+                    .map(|(x, y)| Some((x as f32, y as f32))),
+                Some("release") => Some(None),
+                _ => None,
+            };
             let click_right = event["ui"]["button"].as_i64() == Some(1);
             let hover = (event["ui"]["mouse"].as_str() == Some("move"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
                 .map(|(x, y)| (x as f32, y as f32));
+            let mods = Mods {
+                ctrl: event["ui"]["ctrl"].as_bool() == Some(true),
+                shift: event["ui"]["shift"].as_bool() == Some(true),
+            };
             let key = if let Some(text) = event["ui"]["text"].as_str() {
-                Some((winit::keyboard::KeyCode::KeyA, Some(text.to_string())))
+                Some((winit::keyboard::KeyCode::KeyA, Some(text.to_string()), mods))
             } else {
                 event["ui"]["key"]
                     .as_i64()
                     .and_then(glfw_key)
-                    .map(|k| (k, None))
+                    .map(|k| (k, None, mods))
             };
+            let scroll = event["ui"]["scroll"].as_f64().map(|v| v.round() as i32);
             let mut screens = Vec::new();
             if let Some(dialog) = event.get("harness_dialog").filter(|d| d.is_object()) {
                 screens.push(ScreenEvent::Dialog(json_nbt(dialog)));
@@ -951,19 +1139,26 @@ impl Shots {
                 || !screens.is_empty()
                 || screen.is_some()
                 || menu.is_some()
+                || wheel.is_some()
                 || click.is_some()
+                || drag.is_some()
                 || hover.is_some()
                 || key.is_some()
+                || scroll.is_some()
             {
                 events.push(Timed {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
                     screen,
                     menu,
+                    worlds,
+                    wheel,
                     centered: event["ui"]["centered"].as_bool() == Some(true),
                     click,
+                    drag,
                     click_right,
                     hover,
                     key,
+                    scroll,
                     commands,
                     blocks,
                     block_events,
@@ -1003,8 +1198,6 @@ impl Shots {
                 .into_iter()
                 .flatten()
                 .filter_map(|s| {
-                    // An enchanted stack carries a marker the stack builder turns into enchantments.
-                    let enchanted = s["ench"].as_array().is_some_and(|e| !e.is_empty());
                     // `"components": {"lodestone_tracker": {"dimension": .., "pos": [x, y, z]}}`
                     let tracker = &s["components"]["lodestone_tracker"];
                     let lodestone = tracker["pos"].as_array().and_then(|pos| {
@@ -1020,8 +1213,8 @@ impl Shots {
                     });
                     Some((
                         s["slot"].as_u64()? as usize,
-                        if enchanted {
-                            format!("{}{ENCHANTED_MARK}", s["item"].as_str()?)
+                        if is_worn(s) {
+                            format!("{}{WORN_MARK}{s}", s["item"].as_str()?)
                         } else if let Some(mark) = lodestone {
                             format!("{}{mark}", s["item"].as_str()?)
                         } else {
@@ -1048,6 +1241,9 @@ impl Shots {
                 ))
             })
             .collect();
+        // Models are picked by position: pick them as at the oracle's height.
+        mako_render::v774::models::PICK_Y_OFFSET
+            .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);
         Ok(Self {
             hold_loading: false,
             hold_player: json["harness_hold_player"].as_bool().unwrap_or(false),
@@ -1065,7 +1261,24 @@ impl Shots {
             setup,
             armour,
             hotbar: items("hotbar"),
-            offhand: json["offhand"]["item"].as_str().map(str::to_string),
+            offhand: json["offhand"]["item"].as_str().map(|item| {
+                if is_worn(&json["offhand"]) {
+                    format!("{item}{WORN_MARK}{}", json["offhand"])
+                } else {
+                    item.to_string()
+                }
+            }),
+            offhand_count: json["offhand"]["count"].as_i64().unwrap_or(1) as i32,
+            hotbar_names: json["hotbar"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|e| {
+                    let slot = usize::try_from(e["slot"].as_u64()?).ok()?;
+                    Some((slot, e["custom_name"].as_str()?.to_string()))
+                })
+                .collect(),
             inventory: items("inventory"),
             maps: json["maps"]
                 .as_array()
@@ -1109,6 +1322,10 @@ impl Shots {
                 })
                 .collect(),
             creative: json["creative"].as_bool().unwrap_or(false),
+            generated: json["harness_generated"]["seed"].as_i64().map(|seed| {
+                let radius = json["harness_generated"]["radius"].as_i64().unwrap_or(4);
+                (seed, radius.clamp(0, 12) as i32)
+            }),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
             furnace_recipes: json["harness_furnace_recipes"].as_bool().unwrap_or(false),
@@ -1116,16 +1333,26 @@ impl Shots {
             book_click_shift: json["harness_book_click_shift"].as_bool().unwrap_or(false),
             clicks_made: 0,
             furnace_book_open: json["harness_furnace_book_open"].as_bool().unwrap_or(false),
+            unverified_toast: json["harness_unverified_toast"].as_bool().unwrap_or(false),
             window_opened: false,
             recipe_book: None,
             cursor: json["harness_cursor"]
                 .as_array()
                 .and_then(|c| Some((c.first()?.as_f64()? as f32, c.get(1)?.as_f64()? as f32))),
+            now_playing: json["harness_now_playing"].as_str().map(String::from),
             options_text: {
                 let mut text = String::new();
+                for part in json["hide_parts"].as_array().into_iter().flatten() {
+                    if let Some(part) = part.as_str() {
+                        text.push_str(&format!("modelPart_{part}:false\n"));
+                    }
+                }
                 for (key, value) in json["options"].as_object().into_iter().flatten() {
                     if let Some(number) = value.as_f64() {
-                        text.push_str(&format!("{key}:{number}\n"));
+                        match key.as_str() {
+                            "mainHand" if number == 0.0 => text.push_str("mainHand:left\n"),
+                            _ => text.push_str(&format!("{key}:{number}\n")),
+                        }
                     }
                 }
                 if let Some(yaw) = json["harness_vex_wing_yaw"].as_f64() {
@@ -1153,19 +1380,6 @@ impl Shots {
                 if json["harness_tick_clock"].as_bool().unwrap_or(false) {
                     crate::v774_game::entities::SHOT_TICK_CLOCK
                         .store(true, std::sync::atomic::Ordering::Relaxed);
-                }
-                // Fitting the bow pose: twelve numbers (start pose, drawn pose) from the scenario.
-                if let Some(pose) = json["harness_bow_pose"].as_array() {
-                    let numbers: Vec<f32> = pose
-                        .iter()
-                        .filter_map(|v| v.as_f64().map(|v| v as f32))
-                        .collect();
-                    if let Ok(numbers) = <[f32; 12]>::try_from(numbers) {
-                        let mut at = [[0.0; 6]; 2];
-                        at[0].copy_from_slice(&numbers[..6]);
-                        at[1].copy_from_slice(&numbers[6..]);
-                        mako_render::first_person::set_bow_pose(Some(at));
-                    }
                 }
                 // Only for layer pairing shots: pin one warden spots layer.
                 if let Some(force) = json["harness_spot_force"].as_u64() {
@@ -1220,6 +1434,8 @@ impl Shots {
             summoned_at: HashMap::new(),
             weather: WeatherRamp::default(),
             time_pin: None,
+            listed_entities: listed_entities(&json),
+            experience_level: 0,
             mount: json["mount"]["name"].as_str().map(|name| {
                 let at = |key: &str| json["mount"][key].as_f64().unwrap_or(0.0);
                 (
@@ -1236,7 +1452,11 @@ impl Shots {
             real_time: None,
             glint_millis: None,
             lid_openness: None,
+            partial_tick: None,
+            camera_pos: None,
             player_name: String::new(),
+            death_message: json["harness_death"].get("message").map(json_nbt),
+            death_score: json["harness_death"]["score"].as_i64().unwrap_or(0) as i32,
             fakes: Vec::new(),
             team_of: HashMap::new(),
             biome_cells: HashMap::new(),
@@ -1246,6 +1466,11 @@ impl Shots {
     /// `options.txt` lines the scenario sets before the game starts.
     pub fn options_text(&self) -> &str {
         &self.options_text
+    }
+
+    /// The track title of the toast a scenario holds on screen.
+    pub fn now_playing(&self) -> Option<&str> {
+        self.now_playing.as_deref()
     }
 
     pub fn dir(&self) -> &Path {
@@ -1404,7 +1629,9 @@ impl Shots {
             let screen = self.events[self.next_event - 1].screen.take();
             if let Some(menu) = self.events[self.next_event - 1].menu.take() {
                 frame.menu = Some(menu);
+                frame.worlds = std::mem::take(&mut self.events[self.next_event - 1].worlds);
             }
+            frame.wheel = self.events[self.next_event - 1].wheel;
             let centered = self.events[self.next_event - 1].centered;
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
             if let Some(click) = self.events[self.next_event - 1].click {
@@ -1428,7 +1655,7 @@ impl Shots {
                     ));
                 } else if centered {
                     frame.clicks.push((middle + click.0, click.1));
-                } else if self.recipes {
+                } else if self.recipes || !self.creative {
                     // The oracle's x and y are relative to the panel's corner; only the creative
                     // panel (195x136 in the 427x240 GUI) is clicked this way.
                     frame.panel_clicks.push(click);
@@ -1436,10 +1663,16 @@ impl Shots {
                     frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
                 }
             }
+            if centered && let Some(drag) = self.events[self.next_event - 1].drag {
+                frame.drags.push(drag.map(|(x, y)| (middle + x, y)));
+            }
             if let Some((x, y)) = self.events[self.next_event - 1].hover {
-                // The 176x166 panel is centred in the 427x240 GUI with integer halves.
+                // The 176x166 panel is centred in the 427x240 GUI with integer halves, the
+                // creative panel is 195x136.
                 let at = if centered {
                     (middle + x, y)
+                } else if self.creative && !self.window_opened {
+                    (116.0 + x, 52.0 + y)
                 } else {
                     (125.0 + x, 37.0 + y)
                 };
@@ -1449,6 +1682,9 @@ impl Shots {
             if let Some(key) = self.events[self.next_event - 1].key.take() {
                 frame.keys.push(key);
             }
+            if let Some(notches) = self.events[self.next_event - 1].scroll.take() {
+                frame.scrolls.push(notches);
+            }
             let screens = std::mem::take(&mut self.events[self.next_event - 1].screens);
             for event in screens {
                 frame.vanilla_chat_types |= matches!(event, ScreenEvent::ChatPackets(_));
@@ -1457,6 +1693,7 @@ impl Shots {
             match screen {
                 Some(Screen::Inventory) => frame.open_inventory = true,
                 Some(Screen::Debug) => frame.toggle_debug = true,
+                Some(Screen::HideGui) => frame.toggle_hud = true,
                 Some(screen) => {
                     self.window_opened = true;
                     self.open_window(screen, items, &mut frame.events);
@@ -1477,6 +1714,7 @@ impl Shots {
         if self.begin_pending {
             self.begin_pending = false;
             frame.f5 = self.steps.get(self.step).map_or(0, |step| step.f5);
+            frame.reload = self.steps.get(self.step).is_some_and(|step| step.reload);
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;
@@ -1486,6 +1724,8 @@ impl Shots {
         frame.real_time = self.real_time;
         frame.glint_millis = self.glint_millis;
         frame.lid_openness = self.lid_openness;
+        frame.partial_tick = self.partial_tick;
+        frame.camera_pos = self.camera_pos;
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
             return frame;
@@ -1495,6 +1735,7 @@ impl Shots {
         frame.attack = step.attack;
         frame.use_key = step.use_key;
         frame.sneak = step.sneak;
+        frame.jump = step.jump;
         frame.forward = step.forward;
         frame.sprint = step.sprint;
         frame.strafe = step.strafe;
@@ -1575,7 +1816,9 @@ impl WeatherRamp {
 fn glfw_key(code: i64) -> Option<winit::keyboard::KeyCode> {
     use winit::keyboard::KeyCode;
     Some(match code {
+        65 => KeyCode::KeyA,
         256 => KeyCode::Escape,
+        258 => KeyCode::Tab,
         257 => KeyCode::Enter,
         259 => KeyCode::Backspace,
         261 => KeyCode::Delete,
@@ -1645,6 +1888,8 @@ fn component(json: &Value) -> Nbt {
                             Nbt::List(parts.iter().map(|p| wrap(component(p))).collect())
                         }
                         (_, Value::String(s)) => Nbt::String(s.clone()),
+                        // Item components are data, not text: numbers and lists stay so.
+                        ("components", other) => json_nbt(other),
                         (_, other) => component(other),
                     };
                     (key.clone(), nbt)
@@ -1677,6 +1922,26 @@ fn painting_size(name: &str) -> (i32, i32) {
         Some((number("width")?, number("height")?))
     };
     read().unwrap_or((1, 1))
+}
+
+/// What a server sends for its console's `say`.
+fn say(message: &str) -> hud_cb::DisguisedChat {
+    let decoration = ChatDecoration {
+        translation_key: "chat.type.announcement".to_string(),
+        parameters: vec![0, 2],
+        style: Nbt::Compound(Vec::new()),
+    };
+    hud_cb::DisguisedChat {
+        message: Nbt::String(message.to_string()),
+        chat_type: ChatTypeBound {
+            chat_type: ChatTypeHolder::Direct(Box::new(DirectChatType {
+                chat: decoration.clone(),
+                narration: decoration,
+            })),
+            name: Nbt::String("Server".to_string()),
+            target_name: None,
+        },
+    }
 }
 
 fn plain(json: &Value) -> String {
@@ -1758,6 +2023,36 @@ fn bar_uuid(id: &str) -> u128 {
     hash
 }
 
+/// The `entities` of an oracle scenario, other than other players, as summon commands.
+fn listed_entities(json: &serde_json::Value) -> Vec<String> {
+    let entities = json["entities"].as_array();
+    entities
+        .into_iter()
+        .flatten()
+        .filter(|e| matches!(e["type"].as_str(), Some("mob" | "object")))
+        .filter_map(|e| {
+            // With a decimal point, so that summon does not move it to a block's middle.
+            let at = |key: &str| e[key].as_f64().map(|v| format!("{v:?}"));
+            Some(format!(
+                "summon {} {} {} {} {{NoAI:1b}}",
+                e["name"].as_str()?,
+                at("x")?,
+                at("y")?,
+                at("z")?
+            ))
+        })
+        .collect()
+}
+
+/// Experience points from `level` to the next one (Minecraft Wiki, Experience).
+fn points_for_level(level: i32) -> i32 {
+    match level {
+        ..=15 => 2 * level + 7,
+        16..=30 => 5 * level - 38,
+        _ => 9 * level - 158,
+    }
+}
+
 /// The defence points of the armour items the scenarios use.
 fn armour_points(item: &str) -> f64 {
     let name = item.strip_prefix("minecraft:").unwrap_or(item);
@@ -1811,10 +2106,18 @@ impl Shots {
         }))
     }
 
+    /// Adds the glint override of a summon command's item components.
+    fn glint_override(slot: &mut Slot, text: &str) {
+        if text.contains("enchantment_glint_override\":true") {
+            slot.added
+                .push(DataComponent::EnchantmentGlintOverride(true));
+        }
+    }
+
     fn item_slot(items: &ItemRegistry, name: &str, count: i32) -> Option<Slot> {
-        let (name, enchanted) = match name.strip_suffix(ENCHANTED_MARK) {
-            Some(name) => (name, true),
-            None => (name, false),
+        let (name, worn) = match name.split_once(WORN_MARK) {
+            Some((name, worn)) => (name, Some(worn)),
+            None => (name, None),
         };
         let (name, tracker) = match name.split_once(LODESTONE_MARK) {
             Some((name, rest)) => {
@@ -1845,11 +2148,9 @@ impl Shots {
         Some(Slot {
             count,
             item_id: i32::from(id),
-            // Any enchantment shows the glint; which one it is does not change the picture.
-            added: if enchanted {
-                vec![DataComponent::Enchantments(vec![(0, 1)])]
-            } else {
-                tracker.into_iter().collect()
+            added: match worn {
+                Some(worn) => worn_components(items, &serde_json::from_str(worn).ok()?),
+                None => tracker.into_iter().collect(),
             },
             removed: Vec::new(),
         })
@@ -1868,6 +2169,12 @@ impl Shots {
             value: if self.creative { 1.0 } else { 0.0 },
         }));
         self.seat_on_mount(entity_id, (items, blocks), out);
+        for line in self.listed_entities.clone() {
+            match self.command(&line, entity_id, (items, blocks)) {
+                Ok(events) => out.extend(events),
+                Err(error) => log::warn!("shot entity {line}: {error:#}"),
+            }
+        }
         // Digging needs the survival abilities too: the hosted creative player breaks at once.
         if !self.creative && self.steps.iter().any(|step| step.attack) {
             out.push(PlayEvent::Abilities(play_cb::PlayerAbilities {
@@ -1904,8 +2211,10 @@ impl Shots {
                 )));
             }
         }
-        // The maps the oracle created before the scenario: the palette picture, locked.
-        for map in self.maps.iter().filter(|map| !map.unlocked) {
+        // The maps the oracle created before the scenario, with the palette picture. The server
+        // redraws an unlocked map and sends it only to a player who carries it.
+        let carried = |map: &&HarnessMap| self.hotbar_maps.iter().any(|(_, id)| *id == map.id);
+        for map in self.maps.iter().filter(|map| !map.unlocked || carried(map)) {
             let player = self.start.position;
             out.push(PlayEvent::MapItemData(Box::new(palette_map(
                 map,
@@ -1917,6 +2226,10 @@ impl Shots {
             if let Some(mut stack) = Self::item_slot(items, item, *count) {
                 if let Some((_, id)) = self.hotbar_maps.iter().find(|(s, _)| s == slot) {
                     stack.added.push(DataComponent::MapId(*id));
+                }
+                if let Some((_, name)) = self.hotbar_names.iter().find(|(s, _)| s == slot) {
+                    let text = mako_protocol::v774::nbt::Nbt::String(name.clone());
+                    stack.added.push(DataComponent::CustomName(text));
                 }
                 out.push(PlayEvent::ContainerSetSlot(Box::new(
                     slot_cb::ContainerSetSlot {
@@ -1945,7 +2258,7 @@ impl Shots {
         if let Some(stack) = self
             .offhand
             .as_deref()
-            .and_then(|item| Self::item_slot(items, item, 1))
+            .and_then(|item| Self::item_slot(items, item, self.offhand_count))
         {
             out.push(Self::slot_event(OFFHAND_MENU, stack));
         }
@@ -2078,6 +2391,11 @@ impl Shots {
             .as_f64()
             .map(|time| time - 9.0 * f64::from(Y_SHIFT));
         self.lid_openness = state["mako_lid"].as_f64().map(|v| v as f32);
+        self.partial_tick = state["partial_tick"].as_f64().map(|v| v as f32);
+        self.camera_pos = state["camera_pos"].as_array().and_then(|at| {
+            let axis = |i: usize| at.get(i).and_then(Value::as_f64);
+            Some([axis(0)?, axis(1)? + f64::from(Y_SHIFT), axis(2)?])
+        });
         self.bob = match (
             state["walk_dist_o"].as_f64(),
             state["walk_dist"].as_f64(),
@@ -2346,6 +2664,15 @@ impl Shots {
                         mako_protocol::v774::play::clientbound::PlayPacket::DeleteChat(chat) => {
                             Some(PlayEvent::DeleteChat(chat))
                         }
+                        mako_protocol::v774::play::clientbound::PlayPacket::UpdateAdvancements(
+                            packet,
+                        ) => Some(PlayEvent::UpdateAdvancements(packet)),
+                        mako_protocol::v774::play::clientbound::PlayPacket::SelectAdvancementsTab(
+                            packet,
+                        ) => Some(PlayEvent::SelectAdvancementsTab(packet)),
+                        mako_protocol::v774::play::clientbound::PlayPacket::RecipeBookAdd(add) => {
+                            Some(PlayEvent::RecipeBookAdd(add))
+                        }
                         _ => None,
                     }
                 })
@@ -2445,7 +2772,7 @@ impl Shots {
                 data,
             } => (kind, title, items, book, data),
             Screen::Trade => (19, "Farmer".to_string(), Vec::new(), false, Vec::new()),
-            Screen::Inventory | Screen::Debug => return,
+            Screen::Inventory | Screen::Debug | Screen::HideGui => return,
         };
         let count = match kind {
             0..=5 => (kind as usize + 1) * 9,
@@ -2489,18 +2816,7 @@ impl Shots {
                     stack.added.push(DataComponent::DyedColor(colour));
                 }
                 if let Some((pattern, material)) = trim {
-                    stack.added.push(DataComponent::Trim(Box::new(ArmorTrim {
-                        material: RegistryHolder::Direct(Box::new(TrimMaterialData {
-                            asset_base: material.to_string(),
-                            override_armor_assets: Vec::new(),
-                            description: text(""),
-                        })),
-                        pattern: RegistryHolder::Direct(Box::new(TrimPatternData {
-                            asset_id: format!("minecraft:{pattern}"),
-                            description: text(""),
-                            decal: false,
-                        })),
-                    })));
+                    stack.added.push(trim_component(pattern, material));
                 }
                 *cell = stack;
             }
@@ -2542,9 +2858,12 @@ impl Shots {
             }
         }
         for (slot, item, n) in &self.hotbar {
-            if let (Some(cell), Some(stack)) =
+            if let (Some(cell), Some(mut stack)) =
                 (player.get_mut(27 + *slot), Self::item_slot(items, item, *n))
             {
+                if let Some((_, id)) = self.hotbar_maps.iter().find(|(s, _)| s == slot) {
+                    stack.added.push(DataComponent::MapId(*id));
+                }
                 *cell = stack;
             }
         }
@@ -2683,13 +3002,19 @@ impl Shots {
                 }
                 out.extend(self.effect_event(entity_id, word(3), amplifier, seconds * 20, flags));
             }
-            // `xp set @p <n> levels`: the whole levels, no bar progress.
+            // `xp set @p <n> levels` empties the bar, `... points` fills it.
             ("xp", "set") => {
-                let level: i32 = word(3).parse().unwrap_or(0);
+                let number: i32 = word(3).parse().unwrap_or(0);
+                let progress = if word(4) == "points" {
+                    number as f32 / points_for_level(self.experience_level) as f32
+                } else {
+                    self.experience_level = number;
+                    0.0
+                };
                 out.push(PlayEvent::Experience(play_cb::SetExperience {
-                    progress: 0.0,
-                    level,
-                    total: level,
+                    progress,
+                    level: self.experience_level,
+                    total: self.experience_level,
                 }));
             }
             ("effect", "clear") => {
@@ -2809,6 +3134,9 @@ impl Shots {
                     source_direct_id: None,
                     source_position: None,
                 })));
+                if word(1) == "@p" && self.death_message.is_some() {
+                    self.die(entity_id, &mut out);
+                }
             }
             ("fillbiome", _) => out.extend(self.fill_biome(&words)?),
             // `time set <ticks|day|noon|night|midnight>`: the clock a vanilla server sends.
@@ -2823,6 +3151,7 @@ impl Shots {
                 self.time_pin = Some(time_of_day);
             }
             ("weather", kind) => out.extend(self.weather.set(kind)),
+            ("say", _) => out.push(PlayEvent::DisguisedChat(Box::new(say(rest(line, 1))))),
             ("tellraw", _) => {
                 let json: Value = serde_json::from_str(rest(line, 2)).context("tellraw JSON")?;
                 out.push(PlayEvent::Chat {
@@ -3018,6 +3347,9 @@ impl Shots {
                     passengers: vec![rider],
                 }));
             }
+            ("held_slot", _) => {
+                out.push(PlayEvent::HeldSlot(word(1).parse().context("a slot")?));
+            }
             ("gamemode", _) => {
                 let mode = match word(1) {
                     "survival" => 0,
@@ -3026,6 +3358,19 @@ impl Shots {
                     "spectator" => 3,
                     other => bail!("game mode {other} is not supported"),
                 };
+                // The game event is what changes the player; the info update is the tab list.
+                out.push(PlayEvent::GameEvent(play_cb::GameEvent {
+                    reason: 3,
+                    value: mode as f32,
+                }));
+                // A real server sets the spectator flying, which widens the view.
+                if mode == 3 {
+                    out.push(PlayEvent::Abilities(play_cb::PlayerAbilities {
+                        flags: 0x07,
+                        flying_speed: 0.05,
+                        walking_speed: 0.1,
+                    }));
+                }
                 out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
                     actions: entity_cb::ACTION_UPDATE_GAME_MODE,
                     entries: vec![entity_cb::PlayerInfoEntry {
@@ -3033,6 +3378,19 @@ impl Shots {
                         game_mode: Some(mode),
                         ..Default::default()
                     }],
+                }));
+            }
+            // `op` and `deop`: the server tells the player its permission level (4 or 0).
+            ("op" | "deop", _) => {
+                out.push(PlayEvent::EntityEvent(entity_cb::EntityEvent {
+                    entity_id: player_id,
+                    status: if word(0) == "op" { 28 } else { 24 },
+                }));
+            }
+            ("cooldown", group) => {
+                out.push(PlayEvent::Cooldown(slot_cb::Cooldown {
+                    cooldown_group: group.to_string(),
+                    cooldown_ticks: word(2).parse().context("cooldown ticks")?,
                 }));
             }
             // `item replace entity @p weapon.offhand with <item>`: the server sends the slot.
@@ -3168,6 +3526,11 @@ impl Shots {
                     },
                     copy_metadata: 0x03,
                 })));
+                // "Start waiting for level chunks": the loading screen's closing rule begins.
+                out.push(PlayEvent::GameEvent(play_cb::GameEvent {
+                    reason: 13,
+                    value: 0.0,
+                }));
                 // The End has chunks under the player in the real client; ours has the start
                 // column only, so the player is placed there with the command's height and look.
                 if dimension == "minecraft:the_end" {
@@ -3421,6 +3784,7 @@ impl Shots {
                     if let Some(mut slot) = Self::item_slot(items, name, 1) {
                         // components:{"minecraft:dyed_color":N} of this item
                         let item_text = line[from..].split("}}").next().unwrap_or("");
+                        Self::glint_override(&mut slot, item_text);
                         if let Some(dye) = item_text.split("dyed_color\":").nth(1)
                             && let Ok(rgb) = dye
                                 .chars()
@@ -3429,6 +3793,19 @@ impl Shots {
                                 .parse::<i32>()
                         {
                             slot.added.push(DataComponent::DyedColor(rgb));
+                        }
+                        // "minecraft:trim":{pattern:"minecraft:wild",material:"minecraft:gold"}
+                        if let Some(trim) = item_text.split("minecraft:trim\":{").nth(1) {
+                            let field = |key: &str| {
+                                trim.split(&format!("{key}:\"minecraft:"))
+                                    .nth(1)
+                                    .and_then(|rest| rest.split('"').next())
+                            };
+                            if let (Some(pattern), Some(material)) =
+                                (field("pattern"), field("material"))
+                            {
+                                slot.added.push(trim_component(pattern, material));
+                            }
                         }
                         // "minecraft:profile":{texture:"minecraft:entity/player/wide/kai"} names a
                         // default skin; {hash:"<hex>"} (this harness only) names a skin of the
@@ -3555,7 +3932,8 @@ impl Shots {
                                 .ok()
                         })
                         .unwrap_or(1);
-                    if let Some(slot) = Self::item_slot(items, name, count) {
+                    if let Some(mut slot) = Self::item_slot(items, name, count) {
+                        Self::glint_override(&mut slot, line);
                         meta.push(EntityDataEntry {
                             index: 8,
                             value: EntityDataValue::ItemStack(Box::new(slot)),
@@ -3568,6 +3946,7 @@ impl Shots {
                     let from = at + 10;
                     let name = line[from..].split('"').next().unwrap_or("");
                     if let Some(mut slot) = Self::item_slot(items, name, 1) {
+                        Self::glint_override(&mut slot, line);
                         if let Some(at) = line.find("\"minecraft:map_id\":") {
                             let id: i32 = line[at + 19..]
                                 .chars()
@@ -3817,8 +4196,18 @@ impl Shots {
                 if raw_type.ends_with("block_display")
                     && let Some(at) = line.find("block_state:{Name:\"")
                 {
-                    let name = line[at + 19..].split('"').next().unwrap_or("");
-                    if let Some(state) = Self::state_id(blocks, name) {
+                    let mut name = line[at + 19..].split('"').next().unwrap_or("").to_string();
+                    // Properties:{facing:"east",half:"top"}
+                    if let Some(at) = line.find("Properties:{") {
+                        let list = line[at + 12..].split('}').next().unwrap_or("");
+                        let list: String = list
+                            .chars()
+                            .filter(|&c| c != '"')
+                            .map(|c| if c == ':' { '=' } else { c })
+                            .collect();
+                        name = format!("{name}[{list}]");
+                    }
+                    if let Some(state) = Self::state_id(blocks, &name) {
                         meta.push(EntityDataEntry {
                             index: mako_world_v774::display::META_BLOCK_STATE,
                             value: EntityDataValue::BlockState(state as i32),
@@ -3828,7 +4217,8 @@ impl Shots {
                 if raw_type.ends_with("item_display") {
                     if let Some(at) = line.find("item:{id:\"") {
                         let name = line[at + 10..].split('"').next().unwrap_or("");
-                        if let Some(slot) = Self::item_slot(items, name, 1) {
+                        if let Some(mut slot) = Self::item_slot(items, name, 1) {
+                            Self::glint_override(&mut slot, line);
                             meta.push(EntityDataEntry {
                                 index: mako_world_v774::display::META_ITEM,
                                 value: EntityDataValue::ItemStack(Box::new(slot)),
@@ -3899,6 +4289,7 @@ impl Shots {
             // `tp @e[type=minecraft:goat,x=..,distance=..2] x y z yaw pitch`: the oracle turns a mob that
             // ignored the spawn rotation. Ours is already spawned at that yaw, so nothing to do.
             ("tp", target) if target.contains("distance=") => {}
+            ("kill", "@p") => self.die(entity_id, &mut out),
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
                 // The dragon's bar goes with the dragon.
@@ -3918,6 +4309,50 @@ impl Shots {
             _ => bail!("not supported by the shot harness"),
         }
         Ok(out)
+    }
+
+    /// What the real server sends a player who dies: the message for the screen and the chat,
+    /// the score and no health. The message is `harness_death.message`, else `/kill`'s.
+    fn die(&mut self, entity_id: i32, out: &mut Vec<PlayEvent>) {
+        let message = self.death_message.clone().unwrap_or_else(|| {
+            let name = Nbt::Compound(vec![("text".into(), Nbt::String(self.player_name.clone()))]);
+            Nbt::Compound(vec![
+                (
+                    "translate".into(),
+                    Nbt::String("death.attack.genericKill".into()),
+                ),
+                ("with".into(), Nbt::List(vec![name])),
+            ])
+        });
+        out.push(PlayEvent::DamageEvent(Box::new(hud_cb::DamageEvent {
+            entity_id,
+            source_type_id: 0,
+            source_cause_id: None,
+            source_direct_id: None,
+            source_position: None,
+        })));
+        out.push(PlayEvent::PlayerCombatKill(hud_cb::PlayerCombatKill {
+            player_id: entity_id,
+            message: message.clone(),
+        }));
+        out.push(PlayEvent::Chat {
+            text: message.plain_text(),
+            content: message,
+            action_bar: false,
+        });
+        out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+            entity_id,
+            entries: vec![EntityDataEntry {
+                index: 18,
+                value: EntityDataValue::Int(self.death_score),
+            }],
+        }));
+        self.health = 0.0;
+        out.push(PlayEvent::Health(play_cb::SetHealth {
+            health: 0.0,
+            food: self.food,
+            saturation: 5.0,
+        }));
     }
 
     /// `server_fake_player`: add, change or remove second players the way the oracle's server does.
@@ -4636,7 +5071,27 @@ impl Shots {
         out
     }
 
+    fn generated_chunks(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
+        use mako_integrated_server::v774::{TerrainWorld, light_opacity};
+        let Some((seed, radius)) = self.generated else {
+            return;
+        };
+        let mut world = TerrainWorld::current(Dimension::OVERWORLD, ctx.blocks, seed);
+        world.set_light_opacity(light_opacity(ctx.blocks));
+        let centre = [0, 2].map(|axis| (self.start.position[axis].floor() as i32) >> 4);
+        out.push(PlayEvent::ChunkCenter {
+            x: centre[0],
+            z: centre[1],
+        });
+        for x in centre[0] - radius..=centre[0] + radius {
+            for z in centre[1] - radius..=centre[1] + radius {
+                out.push(PlayEvent::Chunk(Box::new(world.chunk_packet(x, z))));
+            }
+        }
+    }
+
     fn place_world(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
+        self.generated_chunks(ctx, out);
         for (from, to, state) in &self.boxes {
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
                 for y in from[1].min(to[1])..=from[1].max(to[1]) {
@@ -4816,6 +5271,33 @@ fn display_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
         out.push(entry(
             d::META_BRIGHTNESS,
             EntityDataValue::Int(block << 4 | sky << 20),
+        ));
+    }
+    for (key, index) in [
+        ("shadow_radius:", d::META_SHADOW_RADIUS),
+        ("shadow_strength:", d::META_SHADOW_STRENGTH),
+        ("width:", d::META_WIDTH),
+        ("height:", d::META_HEIGHT),
+    ] {
+        // "line_width:" ends in "width:".
+        let value = line
+            .match_indices(key)
+            .find(|(at, _)| line[..*at].ends_with([',', '{']))
+            .and_then(|(at, _)| {
+                line[at + key.len()..]
+                    .split(['f', 'd', ',', '}'])
+                    .next()?
+                    .parse()
+                    .ok()
+            });
+        if let Some(value) = value {
+            out.push(entry(index, EntityDataValue::Float(value)));
+        }
+    }
+    if let Some(ticks) = nbt_number(line, "teleport_duration:") {
+        out.push(entry(
+            d::META_POSITION_DURATION,
+            EntityDataValue::Int(ticks),
         ));
     }
     if kind != d::Kind::Text {
@@ -5084,4 +5566,22 @@ fn harness_statistic_entries(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listed_entities_become_summons_and_levels_have_their_points() {
+        let json = serde_json::json!({"entities": [
+            {"type": "mob", "name": "minecraft:cow", "x": 0.5, "y": 4, "z": -2.0},
+            {"type": "player", "x": 0.0, "y": 4.0, "z": 0.0}
+        ]});
+        assert_eq!(
+            listed_entities(&json),
+            ["summon minecraft:cow 0.5 4.0 -2.0 {NoAI:1b}"]
+        );
+        assert_eq!([0, 16, 30, 31].map(points_for_level), [7, 42, 112, 121]);
+    }
 }

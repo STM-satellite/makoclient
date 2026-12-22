@@ -17,7 +17,7 @@ use mako_render::v774::{CELL_SIZE, EntityMeshV774, MobQuad, SHEET_SLOTS};
 use mako_world_v774::{Entity, World};
 use rustc_hash::FxHashMap;
 
-use super::dropped::{ITEM_RING_SLOTS, item_ring_start};
+use super::projectile_end;
 
 pub const PAINTING: &str = "minecraft:painting";
 pub const ITEM_FRAME: &str = "minecraft:item_frame";
@@ -49,9 +49,9 @@ const GLOW_CELL: u16 = 2;
 const BACK_CELL: u16 = 3;
 const RING_CELL: u16 = 4;
 
-/// The first texture cell of the hanging entities, after the item ring.
+/// The first texture cell of the hanging entities, after the armour, projectile and fire cells.
 pub fn hanging_start() -> u16 {
-    item_ring_start() + ITEM_RING_SLOTS as u16
+    projectile_end()
 }
 
 /// How many cells the hanging entities use.

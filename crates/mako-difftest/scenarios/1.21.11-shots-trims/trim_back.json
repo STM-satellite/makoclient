@@ -1,0 +1,65 @@
+{
+ "name": "trim_back",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    5,
+    7
+   ],
+   "to": [
+    6,
+    5,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:mannequin 3.5 4 4.5 {Rotation:[0f,0f],equipment:{head:{id:\"minecraft:iron_helmet\",components:{\"minecraft:trim\":{pattern:\"minecraft:wild\",material:\"minecraft:gold\"}}},chest:{id:\"minecraft:iron_chestplate\",components:{\"minecraft:trim\":{pattern:\"minecraft:wild\",material:\"minecraft:gold\"}}},legs:{id:\"minecraft:iron_leggings\",components:{\"minecraft:trim\":{pattern:\"minecraft:wild\",material:\"minecraft:gold\"}}},feet:{id:\"minecraft:iron_boots\",components:{\"minecraft:trim\":{pattern:\"minecraft:wild\",material:\"minecraft:gold\"}}}}}",
+    "summon minecraft:mannequin 2.0 4 4.5 {Rotation:[0f,0f],equipment:{head:{id:\"minecraft:golden_helmet\",components:{\"minecraft:trim\":{pattern:\"minecraft:sentry\",material:\"minecraft:gold\"}}},chest:{id:\"minecraft:golden_chestplate\",components:{\"minecraft:trim\":{pattern:\"minecraft:sentry\",material:\"minecraft:gold\"}}},legs:{id:\"minecraft:golden_leggings\",components:{\"minecraft:trim\":{pattern:\"minecraft:sentry\",material:\"minecraft:gold\"}}},feet:{id:\"minecraft:golden_boots\",components:{\"minecraft:trim\":{pattern:\"minecraft:sentry\",material:\"minecraft:gold\"}}}}}",
+    "summon minecraft:mannequin 0.5 4 4.5 {Rotation:[0f,0f],equipment:{head:{id:\"minecraft:diamond_helmet\",components:{\"minecraft:trim\":{pattern:\"minecraft:coast\",material:\"minecraft:diamond\"}}},chest:{id:\"minecraft:diamond_chestplate\",components:{\"minecraft:trim\":{pattern:\"minecraft:coast\",material:\"minecraft:diamond\"}}},legs:{id:\"minecraft:diamond_leggings\",components:{\"minecraft:trim\":{pattern:\"minecraft:coast\",material:\"minecraft:diamond\"}}},feet:{id:\"minecraft:diamond_boots\",components:{\"minecraft:trim\":{pattern:\"minecraft:coast\",material:\"minecraft:diamond\"}}}}}",
+    "summon minecraft:mannequin -1.0 4 4.5 {Rotation:[0f,0f],equipment:{head:{id:\"minecraft:netherite_helmet\",components:{\"minecraft:trim\":{pattern:\"minecraft:eye\",material:\"minecraft:emerald\"}}},chest:{id:\"minecraft:netherite_chestplate\",components:{\"minecraft:trim\":{pattern:\"minecraft:eye\",material:\"minecraft:emerald\"}}},legs:{id:\"minecraft:netherite_leggings\",components:{\"minecraft:trim\":{pattern:\"minecraft:eye\",material:\"minecraft:emerald\"}}},feet:{id:\"minecraft:netherite_boots\",components:{\"minecraft:trim\":{pattern:\"minecraft:eye\",material:\"minecraft:emerald\"}}}}}",
+    "summon minecraft:mannequin -2.5 4 4.5 {Rotation:[0f,0f],equipment:{head:{id:\"minecraft:leather_helmet\",components:{\"minecraft:dyed_color\":3949738,\"minecraft:trim\":{pattern:\"minecraft:silence\",material:\"minecraft:quartz\"}}},chest:{id:\"minecraft:leather_chestplate\",components:{\"minecraft:dyed_color\":3949738,\"minecraft:trim\":{pattern:\"minecraft:silence\",material:\"minecraft:quartz\"}}},legs:{id:\"minecraft:leather_leggings\",components:{\"minecraft:dyed_color\":3949738,\"minecraft:trim\":{pattern:\"minecraft:silence\",material:\"minecraft:quartz\"}}},feet:{id:\"minecraft:leather_boots\",components:{\"minecraft:dyed_color\":3949738,\"minecraft:trim\":{pattern:\"minecraft:silence\",material:\"minecraft:quartz\"}}}}}",
+    "summon minecraft:mannequin 3.5 6 7.5 {Rotation:[0f,0f],equipment:{head:{id:\"minecraft:chainmail_helmet\",components:{\"minecraft:trim\":{pattern:\"minecraft:flow\",material:\"minecraft:amethyst\"}}},chest:{id:\"minecraft:chainmail_chestplate\",components:{\"minecraft:trim\":{pattern:\"minecraft:flow\",material:\"minecraft:amethyst\"}}},legs:{id:\"minecraft:chainmail_leggings\",components:{\"minecraft:trim\":{pattern:\"minecraft:flow\",material:\"minecraft:amethyst\"}}},feet:{id:\"minecraft:chainmail_boots\",components:{\"minecraft:trim\":{pattern:\"minecraft:flow\",material:\"minecraft:amethyst\"}}}}}",
+    "summon minecraft:mannequin 2.0 6 7.5 {Rotation:[0f,0f],equipment:{head:{id:\"minecraft:copper_helmet\",components:{\"minecraft:trim\":{pattern:\"minecraft:bolt\",material:\"minecraft:copper\"}}},chest:{id:\"minecraft:copper_chestplate\",components:{\"minecraft:trim\":{pattern:\"minecraft:bolt\",material:\"minecraft:copper\"}}},legs:{id:\"minecraft:copper_leggings\",components:{\"minecraft:trim\":{pattern:\"minecraft:bolt\",material:\"minecraft:copper\"}}},feet:{id:\"minecraft:copper_boots\",components:{\"minecraft:trim\":{pattern:\"minecraft:bolt\",material:\"minecraft:copper\"}}}}}",
+    "summon minecraft:mannequin 0.5 6 7.5 {Rotation:[0f,0f],equipment:{head:{id:\"minecraft:iron_helmet\",components:{\"minecraft:trim\":{pattern:\"minecraft:ward\",material:\"minecraft:lapis\"}}},chest:{id:\"minecraft:iron_chestplate\",components:{\"minecraft:trim\":{pattern:\"minecraft:ward\",material:\"minecraft:lapis\"}}},legs:{id:\"minecraft:iron_leggings\",components:{\"minecraft:trim\":{pattern:\"minecraft:ward\",material:\"minecraft:lapis\"}}},feet:{id:\"minecraft:iron_boots\",components:{\"minecraft:trim\":{pattern:\"minecraft:ward\",material:\"minecraft:lapis\"}}}}}",
+    "summon minecraft:mannequin -1.0 6 7.5 {Rotation:[0f,0f],equipment:{head:{id:\"minecraft:diamond_helmet\",components:{\"minecraft:trim\":{pattern:\"minecraft:vex\",material:\"minecraft:redstone\"}}},chest:{id:\"minecraft:diamond_chestplate\",components:{\"minecraft:trim\":{pattern:\"minecraft:vex\",material:\"minecraft:redstone\"}}},legs:{id:\"minecraft:diamond_leggings\",components:{\"minecraft:trim\":{pattern:\"minecraft:vex\",material:\"minecraft:redstone\"}}},feet:{id:\"minecraft:diamond_boots\",components:{\"minecraft:trim\":{pattern:\"minecraft:vex\",material:\"minecraft:redstone\"}}}}}",
+    "summon minecraft:mannequin -2.5 6 7.5 {Rotation:[0f,0f],equipment:{head:{id:\"minecraft:golden_helmet\",components:{\"minecraft:trim\":{pattern:\"minecraft:tide\",material:\"minecraft:netherite\"}}},chest:{id:\"minecraft:golden_chestplate\",components:{\"minecraft:trim\":{pattern:\"minecraft:tide\",material:\"minecraft:netherite\"}}},legs:{id:\"minecraft:golden_leggings\",components:{\"minecraft:trim\":{pattern:\"minecraft:tide\",material:\"minecraft:netherite\"}}},feet:{id:\"minecraft:golden_boots\",components:{\"minecraft:trim\":{pattern:\"minecraft:tide\",material:\"minecraft:netherite\"}}}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

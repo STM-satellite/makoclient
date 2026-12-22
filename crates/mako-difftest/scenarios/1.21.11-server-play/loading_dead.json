@@ -1,0 +1,422 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "presses": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "dead_join",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 0,
+    "kind": "raw",
+    "id": 102,
+    "hex": "000000001440a00000"
+   }
+  ],
+  "presses": [],
+  "steps": [],
+  "end": 8000,
+  "end_ticks": 180,
+  "all_frames": true,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "dead_no_chunk",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 0,
+    "kind": "raw",
+    "id": 102,
+    "hex": "000000001440a00000"
+   }
+  ],
+  "presses": [],
+  "steps": [],
+  "end": 8000,
+  "end_ticks": 180,
+  "all_frames": true,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "no_chunk": true
+ },
+ {
+  "name": "dead_late_health",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 5000,
+    "kind": "raw",
+    "id": 102,
+    "hex": "000000001440a00000"
+   }
+  ],
+  "presses": [],
+  "steps": [],
+  "end": 10000,
+  "end_ticks": 220,
+  "all_frames": true,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "no_chunk": true
+ },
+ {
+  "name": "dead_respawn",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 0,
+    "kind": "raw",
+    "id": 102,
+    "hex": "000000001440a00000"
+   },
+   {
+    "at": 5000,
+    "kind": "respawn",
+    "keep": 0
+   },
+   {
+    "at": 5050,
+    "kind": "raw",
+    "id": 102,
+    "hex": "41a000001440a00000"
+   },
+   {
+    "at": 5100,
+    "kind": "chunk",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "presses": [],
+  "steps": [],
+  "end": 11000,
+  "end_ticks": 240,
+  "all_frames": true,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "no_chunk": false
+ },
+ {
+  "name": "spectator_blocks",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "presses": [],
+  "steps": [],
+  "end": 8000,
+  "end_ticks": 180,
+  "all_frames": true,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "game_mode": 3,
+  "y": 1.0
+ },
+ {
+  "name": "spectator_blocks_alone",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "presses": [],
+  "steps": [],
+  "end": 8000,
+  "end_ticks": 180,
+  "all_frames": true,
+  "floor": true,
+  "chunks": [
+   [
+    0,
+    0
+   ]
+  ],
+  "game_mode": 3,
+  "y": 1.0
+ },
+ {
+  "name": "spectator_no_chunk",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "presses": [],
+  "steps": [],
+  "end": 8000,
+  "end_ticks": 180,
+  "all_frames": true,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "game_mode": 3,
+  "y": 1.0,
+  "no_chunk": true
+ }
+]

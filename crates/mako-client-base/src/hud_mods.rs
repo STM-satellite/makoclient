@@ -133,6 +133,18 @@ pub struct HudFrame<'a> {
     pub sample: bool,
 }
 
+impl<'a> HudFrame<'a> {
+    /// The 1.21.11 stacks to draw: the player's own, or in a preview that game's sample set.
+    fn stacks(&self) -> Option<&'a ModernItems> {
+        let live = self.modern?;
+        if self.sample {
+            live.sample.as_deref()
+        } else {
+            Some(live)
+        }
+    }
+}
+
 /// One 1.21.11 stack as the item widgets show it: the icon in the UI atlas (or a colour
 /// square when it has none), the count and the durability.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -173,7 +185,7 @@ pub struct ModernBlock {
 
 /// Everything the 1.21.11 item widgets read, copied into fixed arrays so a frame allocates
 /// nothing.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ModernItems {
     /// Head, chest, legs, feet.
     pub armor: [ModernStack; 4],
@@ -184,7 +196,14 @@ pub struct ModernItems {
     pub counter: ModernStack,
     pub counted: i32,
     pub block: ModernBlock,
+    /// The cooldown widget's icons.
+    pub pearl: ModernStack,
+    pub apple: ModernStack,
     pub block_name: String,
+    /// Effects the potion widget shows in the menu's previews; only in a sample set.
+    pub potions: Vec<PotionLine>,
+    /// What the menu's previews draw instead of the player's own; `None` uses the 1.8.9 samples.
+    pub sample: Option<Box<ModernItems>>,
     /// The tool the looked-at block wants, as an item name (`minecraft:stone_pickaxe`); empty
     /// when no tool class mines it faster.
     pub tool_item: String,
@@ -205,6 +224,10 @@ impl Default for ModernItems {
             counter: ModernStack::EMPTY,
             counted: 0,
             block: ModernBlock::default(),
+            pearl: ModernStack::EMPTY,
+            apple: ModernStack::EMPTY,
+            potions: Vec::new(),
+            sample: None,
             block_name: String::new(),
             tool_item: String::new(),
             tool_key: String::new(),
@@ -764,8 +787,8 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
                 }
             }
         }
-        ITEM_COUNTER if !frame.sample && frame.modern.is_some() => {
-            let items = frame.modern?;
+        ITEM_COUNTER if frame.stacks().is_some() => {
+            let items = frame.stacks()?;
             p.modern_item(0.0, 0.0, &items.counter);
             p.text(19.0, 4.0, itoa::Buffer::new().format(items.counted), p.ink);
         }
@@ -833,7 +856,17 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
                 let Some(seconds) = seconds else {
                     continue;
                 };
-                p.item(0.0, y, &ItemStack::new(item, 1, 0));
+                match frame.stacks() {
+                    Some(items) => {
+                        let icon = if item == mako_mods::ENDER_PEARL {
+                            &items.pearl
+                        } else {
+                            &items.apple
+                        };
+                        p.modern_item(0.0, y, icon);
+                    }
+                    None => p.item(0.0, y, &ItemStack::new(item, 1, 0)),
+                }
                 let mut buffer = itoa::Buffer::new();
                 let x = p.text(19.0, y + 4.0, buffer.format(seconds), p.ink);
                 p.text(19.0 + x + 1.0, y + 4.0, "s", p.label);
@@ -853,8 +886,8 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
             )?;
             p.text(0.0, 0.0, time, p.ink);
         }
-        mako_mods::BLOCK_INFO if !frame.sample && frame.modern.is_some() => {
-            let items = frame.modern?;
+        mako_mods::BLOCK_INFO if frame.stacks().is_some() => {
+            let items = frame.stacks()?;
             if !items.block.present {
                 return None;
             }
@@ -1145,9 +1178,7 @@ fn compass(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> 
 fn inventory_grid(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> {
     const STEP: f32 = 18.0;
     let id = mako_mods::INVENTORY_HUD;
-    if !frame.sample
-        && let Some(items) = frame.modern
-    {
+    if let Some(items) = frame.stacks() {
         if config.flag(id, "hide_empty") && items.main.iter().all(ModernStack::is_empty) {
             return None;
         }
@@ -1351,9 +1382,7 @@ fn modern_armor(config: &ModConfig, items: &ModernItems, p: &mut Painter) -> Opt
 }
 
 fn armor(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> {
-    if !frame.sample
-        && let Some(items) = frame.modern
-    {
+    if let Some(items) = frame.stacks() {
         return modern_armor(config, items, p);
     }
     let sample = sample_armor();
@@ -1442,7 +1471,11 @@ fn armor(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> {
 
 fn potions(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> {
     let list = if frame.sample {
-        &SAMPLE_POTIONS[..]
+        frame
+            .stacks()
+            .map(|items| &items.potions[..])
+            .filter(|potions| !potions.is_empty())
+            .unwrap_or(&SAMPLE_POTIONS)
     } else {
         frame.potions
     };
@@ -1888,6 +1921,17 @@ pub fn layout(
     out: &mut Vec<(&'static str, Rect, f32)>,
 ) {
     out.clear();
+    collect(config, active, frame, (screen, base), out);
+    shift_conflicting_defaults(config, screen, out);
+}
+
+fn collect(
+    config: &ModConfig,
+    active: impl Fn(&str) -> bool,
+    frame: &HudFrame,
+    (screen, base): ((f32, f32), f32),
+    out: &mut Vec<(&'static str, Rect, f32)>,
+) {
     for id in hud_ids() {
         if !active(id) {
             continue;
@@ -1909,7 +1953,6 @@ pub fn layout(
         let placement = Placement { scale, ..placement };
         out.push((id, element_rect(placement, size, screen), scale));
     }
-    shift_conflicting_defaults(config, screen, out);
 }
 
 pub fn draw_one(ui: &mut Ui, id: &str, config: &ModConfig, frame: &HudFrame) {
@@ -1929,7 +1972,28 @@ pub fn draw_all(
     frame: &HudFrame,
     scratch: &mut Vec<(&'static str, Rect, f32)>,
 ) {
-    layout(config, active, frame, (ui.size(), ui.scale()), scratch);
+    draw_all_around(ui, config, active, frame, &[], scratch);
+}
+
+/// `draw_all` for a client that draws the boss bars and the sidebar itself: `server` is where
+/// they are, so widgets left at their default place move out of the way.
+pub fn draw_all_around(
+    ui: &mut Ui,
+    config: &ModConfig,
+    active: impl Fn(&str) -> bool,
+    frame: &HudFrame,
+    server: &[(&'static str, Rect, f32)],
+    scratch: &mut Vec<(&'static str, Rect, f32)>,
+) {
+    let screen = (ui.size(), ui.scale());
+    scratch.clear();
+    collect(config, active, frame, screen, scratch);
+    for entry in server {
+        if !scratch.iter().any(|(id, ..)| *id == entry.0) {
+            scratch.push(*entry);
+        }
+    }
+    shift_conflicting_defaults(config, screen.0, scratch);
     for &(id, rect, scale) in scratch.iter() {
         if !is_server_widget(id) && scale > 0.0 {
             let size = ((rect.w / scale).round(), (rect.h / scale).round());

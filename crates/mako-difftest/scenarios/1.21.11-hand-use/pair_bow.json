@@ -1,0 +1,156 @@
+{
+ "name": "pair_bow",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:bow"
+  }
+ ],
+ "offhand": {
+  "slot": 0,
+  "item": "minecraft:torch"
+ },
+ "inventory": [
+  {
+   "slot": 0,
+   "item": "minecraft:arrow",
+   "count": 8
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "idle"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U",
+   "screenshot": "use"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "end"
+  }
+ ],
+ "record_hand": true
+}

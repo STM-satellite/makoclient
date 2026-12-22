@@ -1,0 +1,50 @@
+{
+ "name": "chat_queue_system_first",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "chatDelay": 3.0
+ },
+ "events": [
+  {
+   "tick": 12,
+   "commands": [
+    "tellraw @a {\"text\":\"System line\"}",
+    "say one",
+    "say two"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "base"
+  },
+  {
+   "ticks": 44,
+   "keys": "",
+   "screenshot": "t2"
+  }
+ ]
+}

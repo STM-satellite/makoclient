@@ -81,6 +81,12 @@ impl Ui {
         self.mc_glyph('\u{fffd}');
     }
 
+    /// Sets the game font aside, or takes it back: text in between draws in the interface
+    /// font. Does nothing when no game font was set.
+    pub fn swap_mc_font(&mut self) {
+        std::mem::swap(&mut self.mc, &mut self.parked_mc);
+    }
+
     pub fn has_mc_font(&self) -> bool {
         self.mc.is_some()
     }

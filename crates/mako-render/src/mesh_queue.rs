@@ -131,6 +131,19 @@ impl MeshQueue {
         }
     }
 
+    /// The caller meshes these sections itself, so older results must not replace its meshes.
+    pub fn supersede(&mut self, positions: &[SectionPos]) {
+        for &pos in positions {
+            if let Some(i) = self.ready.iter().position(|(_, at, _)| *at == pos) {
+                let (_, _, mesh) = self.ready.swap_remove(i);
+                self.discard(mesh);
+            }
+            if self.in_flight.contains(&pos) {
+                self.push(&[pos]);
+            }
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.pending.len() + self.parked.len() + self.in_flight.len() + self.ready.len()
     }
@@ -562,6 +575,28 @@ mod tests {
             .push((0, pos(0), heavy_mesh(UPLOAD_BYTES_PER_FRAME)));
         let applied = queue.drain_ready(Duration::from_secs(3600), Instant::now(), 1, |_, _| {});
         assert_eq!(applied, 1);
+    }
+
+    #[test]
+    fn older_results_do_not_replace_a_mesh_made_by_the_caller() {
+        let done = Mailbox::default();
+        let mut queue = MeshQueue::default();
+        queue.done = Some(Arc::clone(&done));
+        queue.ready.push((0, pos(1), heavy_mesh(4)));
+        queue.ready.push((1, pos(2), heavy_mesh(4)));
+        queue.in_flight.extend([pos(3), pos(4)]);
+        queue.supersede(&[pos(1), pos(3), pos(9)]);
+        done.lock().unwrap().extend([3, 4].map(|x| Outcome {
+            epoch: 0,
+            pos: pos(x),
+            mesh: heavy_mesh(4),
+        }));
+        queue.collect();
+        let mut ready: Vec<i32> = queue.ready.iter().map(|(_, pos, _)| pos.x).collect();
+        ready.sort_unstable();
+        assert_eq!(ready, [2, 4]);
+        let pending: Vec<_> = queue.pending.keys().copied().collect();
+        assert_eq!(pending, [pos(3)]);
     }
 
     fn stone_world() -> World {

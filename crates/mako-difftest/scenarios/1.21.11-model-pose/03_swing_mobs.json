@@ -1,0 +1,95 @@
+{
+ "name": "swing_mobs",
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    30
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    9,
+    -6
+   ],
+   "to": [
+    12,
+    9,
+    30
+   ],
+   "state": "minecraft:sea_lantern"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "difficulty normal"
+   ]
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Sw",
+    "count": 1,
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "tp Sw01 -5 4 6 180 0",
+    "effect give @p minecraft:resistance 1000 4 true",
+    "item replace entity Sw01 weapon.mainhand with minecraft:iron_sword"
+   ]
+  },
+  {
+   "tick": 20,
+   "server_swing": {
+    "tag": "bot",
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 35,
+   "server_swing": {
+    "tag": "bot",
+    "hand": "off"
+   }
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "summon minecraft:stray -2 4 12 {Tags:[\"w\"],PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}",
+    "summon minecraft:wither_skeleton 1 4 10 {Tags:[\"w\"],PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:stone_sword\",count:1}}}",
+    "summon minecraft:husk 4 4 9 {Tags:[\"w\"],PersistenceRequired:1b}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 160,
+   "keys": ""
+  }
+ ]
+}

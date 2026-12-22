@@ -1,0 +1,53 @@
+{
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ],
+ "name": "spectator_armor_stand",
+ "entities": [
+  {
+   "type": "object",
+   "x": 0.5,
+   "y": 4.6425,
+   "z": 2.2,
+   "name": "minecraft:armor_stand",
+   "floating": true,
+   "baby": true
+  }
+ ],
+ "spectator": true
+}

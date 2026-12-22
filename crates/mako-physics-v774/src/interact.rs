@@ -4,8 +4,9 @@ use mako_protocol::v774::entities::serverbound::{
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::serverbound::{SetHeldSlot, SwingArm};
 
-use crate::combat::{AttackCooldown, EntityHit, EntityUse};
+use crate::combat::{AttackCooldown, EntityHit};
 use crate::dig::DESTROY_DELAY_TICKS;
+use crate::entity_use::EntityUse;
 use crate::raycast::{BlockHit, Direction};
 
 pub const MAIN_HAND: i32 = 0;

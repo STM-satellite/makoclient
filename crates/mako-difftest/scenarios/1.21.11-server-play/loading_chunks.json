@@ -1,0 +1,358 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "presses": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "square_join",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "presses": [],
+  "steps": [],
+  "end": 8000,
+  "end_ticks": 180,
+  "all_frames": true,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "cross_join",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "presses": [],
+  "steps": [],
+  "end": 8000,
+  "end_ticks": 180,
+  "all_frames": true,
+  "floor": true,
+  "chunks": [
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "name": "square_late",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 5000,
+    "kind": "chunk",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "presses": [],
+  "steps": [],
+  "end": 12000,
+  "end_ticks": 260,
+  "all_frames": true,
+  "floor": true
+ },
+ {
+  "name": "centre_late",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 5000,
+    "kind": "chunk",
+    "floor": true
+   }
+  ],
+  "presses": [],
+  "steps": [],
+  "end": 12000,
+  "end_ticks": 260,
+  "all_frames": true,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "air_square",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "presses": [],
+  "steps": [],
+  "end": 8000,
+  "end_ticks": 180,
+  "all_frames": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "no_wait_long",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "presses": [],
+  "steps": [],
+  "end": 70000,
+  "end_ticks": 1420,
+  "all_frames": true,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "no_wait_event": true
+ },
+ {
+  "name": "wait_event_late",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 8000,
+    "kind": "raw",
+    "id": 38,
+    "hex": "0d00000000"
+   }
+  ],
+  "presses": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 420,
+  "all_frames": true,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "no_wait_event": true
+ }
+]

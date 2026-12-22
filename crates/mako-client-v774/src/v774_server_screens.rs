@@ -23,7 +23,7 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::screens::clientbound::{ServerLinkLabel, ServerLinks};
 use mako_protocol::v774::screens::serverbound::{CustomClickAction, UpdateSign};
-use mako_render::{Ui, Weight, rgb, rgba};
+use mako_render::{Ui, Weight, rgb};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
@@ -291,6 +291,13 @@ struct DialogScreen {
     scroll: f32,
     icon: Rect,
     title_x: f32,
+    scrolls: bool,
+    content_h: f32,
+    footer_h: f32,
+    applied: f32,
+    bar_x: f32,
+    start: f32,
+    bar_drag: Option<(f32, f32)>,
 }
 
 struct UrlPrompt {
@@ -304,6 +311,8 @@ struct UrlPrompt {
     /// run 50552004375, scenario `links_copy`: the next screen is "Game Menu").
     copy_to_pause: bool,
     buttons: [Rect; 3],
+    /// The address wrapped for the screen width it was last drawn at.
+    wrapped: (f32, Vec<String>),
 }
 
 struct LinkEntry {
@@ -488,6 +497,13 @@ impl DialogScreen {
             scroll: 0.0,
             icon: Rect::new(0.0, 0.0, 0.0, 0.0),
             title_x: 0.0,
+            scrolls: false,
+            content_h: 0.0,
+            footer_h: AREA_TOP,
+            applied: 0.0,
+            bar_x: 0.0,
+            start: FIT_TOP,
+            bar_drag: None,
         }
     }
 }
@@ -615,6 +631,7 @@ impl ServerScreens {
             trusted: true,
             copy_to_pause: false,
             buttons: [Rect::new(0.0, 0.0, 0.0, 0.0); 3],
+            wrapped: (0.0, Vec::new()),
         });
         true
     }
@@ -628,21 +645,30 @@ impl ServerScreens {
         self.links.iter().map(|l| l.label.as_str()).collect()
     }
 
-    /// The Server Links screen is open: the world behind it is blurred like behind the pause menu.
+    /// A dialog or a link prompt is open: the world behind it is blurred like behind the pause menu.
     pub fn wants_blur(&self) -> bool {
-        self.prompt.is_some()
-            || matches!(&self.screen, Some(Screen::Dialog(stack))
-                if stack.last().is_some_and(|d| matches!(d.dialog.kind, Kind::ServerLinks { .. })))
+        self.prompt.is_some() || matches!(self.screen, Some(Screen::Dialog(_)))
     }
 
-    /// Mouse wheel over the Server Links list (a notch is half a row).
+    pub fn takes_wheel(&self) -> bool {
+        matches!(&self.screen, Some(Screen::Dialog(_)))
+    }
+
+    /// Mouse wheel over a dialog (a notch is half a row on the Server Links list).
     pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
+        if self.prompt.is_some() || self.info.is_some() {
+            return;
+        }
         if let Some(Screen::Dialog(stack)) = &mut self.screen
             && let Some(top) = stack.last_mut()
-            && matches!(top.dialog.kind, Kind::ServerLinks { .. })
         {
-            top.scroll -= notches as f32 * LINKS_ROW / 2.0;
-            place_links(top, size);
+            if matches!(top.dialog.kind, Kind::ServerLinks { .. }) {
+                top.scroll -= notches as f32 * LINKS_ROW / 2.0;
+                place_links(top, size);
+            } else {
+                top.scroll -= notches as f32 * WHEEL_STEP;
+                place_scroll(top);
+            }
         }
     }
 
@@ -733,7 +759,7 @@ impl ServerScreens {
                 ClickEvent::OpenUrl(url) => {
                     self.run_action(Action::OpenUrl(url), lang, now, out, false);
                 }
-                ClickEvent::ChangePage(_) => {}
+                ClickEvent::ChangePage(_) | ClickEvent::OpenFile(_) => {}
             },
         }
     }
@@ -902,6 +928,9 @@ impl ServerScreens {
                         .position(|n| Some(*n) == top.focus)
                         .map(|p| texts[(p + 1) % texts.len()])
                         .or_else(|| texts.first().copied());
+                    if let Some(index) = top.focus {
+                        reveal_input(top, index);
+                    }
                     return out;
                 }
                 if code == KeyCode::Escape && top.dialog.can_close_with_escape {
@@ -1016,9 +1045,31 @@ impl ServerScreens {
             return out;
         }
         top.focus = None;
+        if button == MouseButton::Left
+            && let Some(track) = bar_track(top)
+            && track.contains(cursor)
+        {
+            if let Some(thumb) = bar_thumb(top) {
+                let on_thumb = thumb.contains(cursor);
+                let grab = if on_thumb {
+                    cursor.1
+                } else {
+                    thumb.y + thumb.h / 2.0
+                };
+                top.bar_drag = Some((grab, top.scroll));
+                if !on_thumb {
+                    drag_bar(top, cursor.1);
+                }
+            }
+            return out;
+        }
+        let visible = content_visible(top, cursor);
         let mut action = None;
         let mut close_after = false;
         for (index, input) in top.inputs.iter_mut().enumerate() {
+            if !visible {
+                break;
+            }
             match input {
                 InputState::Text { rect, .. } if rect.contains(cursor) => {
                     top.focus = Some(index);
@@ -1047,8 +1098,14 @@ impl ServerScreens {
         if let Some(index) = top.dragging {
             set_range(top, index, cursor.0);
         }
-        let in_list = !matches!(top.dialog.kind, Kind::ServerLinks { .. })
-            || links_area(size).contains(cursor);
+        if let Some(index) = top.focus {
+            reveal_input(top, index);
+        }
+        let in_list = if matches!(top.dialog.kind, Kind::ServerLinks { .. }) {
+            links_area(size).contains(cursor)
+        } else {
+            visible || footer_kind(top)
+        };
         if button == MouseButton::Left {
             let hit = top
                 .buttons
@@ -1078,9 +1135,12 @@ impl ServerScreens {
     pub fn drag(&mut self, cursor: (f32, f32)) {
         if let Some(Screen::Dialog(stack)) = &mut self.screen
             && let Some(top) = stack.last_mut()
-            && let Some(index) = top.dragging
         {
-            set_range(top, index, cursor.0);
+            if top.bar_drag.is_some() {
+                drag_bar(top, cursor.1);
+            } else if let Some(index) = top.dragging {
+                set_range(top, index, cursor.0);
+            }
         }
     }
 
@@ -1089,6 +1149,7 @@ impl ServerScreens {
             && let Some(top) = stack.last_mut()
         {
             top.dragging = None;
+            top.bar_drag = None;
         }
     }
 
@@ -1164,6 +1225,7 @@ impl ServerScreens {
                         copy_to_pause: from_links,
                         then_close: apply_after,
                         buttons: [Rect::new(0.0, 0.0, 0.0, 0.0); 3],
+                        wrapped: (0.0, Vec::new()),
                     });
                     return;
                 }
@@ -1515,7 +1577,11 @@ fn layout(ui: &mut Ui, d: &mut DialogScreen, (w, h): (f32, f32)) {
     let top = 63.0f32;
     let mut y = top;
     for (i, (lines, width)) in d.body.iter_mut().enumerate() {
-        *lines = wrap(ui, lines, *width);
+        *lines = wrap(ui, lines, *width - 8.0);
+        // The space a line breaks at takes no part in centring it.
+        for span in lines.iter_mut().filter_map(|line| line.last_mut()) {
+            span.text.truncate(span.text.trim_end().len());
+        }
         d.body_y[i] = y + 4.0;
         y += lines.len() as f32 * LINE + 4.0 + 14.0;
     }
@@ -1527,8 +1593,10 @@ fn layout(ui: &mut Ui, d: &mut DialogScreen, (w, h): (f32, f32)) {
                 *rect = Rect::new(cx - 100.0, y, 200.0, BUTTON_H);
                 y += BUTTON_H + 10.0;
             }
-            InputState::Bool { rect, .. } => {
-                *rect = Rect::new(cx - 100.0, y, 17.0, 17.0);
+            InputState::Bool { rect, label, .. } => {
+                // The box and its label are one widget, centred like the others.
+                let width = 17.0 + 4.0 + ui.text_width(label, TEXT_SIZE, Weight::Regular);
+                *rect = Rect::new((cx - width / 2.0).floor(), y, width, 17.0);
                 y += 17.0 + 10.0;
             }
             InputState::Choice { rect, .. } | InputState::Range { rect, .. } => {
@@ -1574,7 +1642,157 @@ fn layout(ui: &mut Ui, d: &mut DialogScreen, (w, h): (f32, f32)) {
     if let Some(exit) = &mut d.exit {
         exit.rect = Rect::new(cx - exit.width / 2.0, footer_y, exit.width, BUTTON_H);
     }
+    let mut right = d
+        .body
+        .iter()
+        .map(|(_, width)| cx + width / 2.0)
+        .fold(cx, f32::max);
+    if !d.inputs.is_empty() {
+        right = right.max(cx + 100.0);
+    }
+    if !in_footer {
+        right = d
+            .buttons
+            .iter()
+            .map(|b| b.rect.x + b.rect.w)
+            .fold(right, f32::max);
+    }
+    d.bar_x = right + 4.0;
+    // The column ends at its last item: the 10 below a widget, or the 2 below a button row.
+    let grid = !in_footer && !d.buttons.is_empty();
+    d.content_h = y - FIT_TOP - if grid { 2.0 } else { 10.0 };
+    // A grid dialog without an exit button has a footer 5 high.
+    d.footer_h = if in_footer || d.exit.is_some() {
+        AREA_TOP
+    } else {
+        5.0
+    };
+    let room = h - AREA_TOP - d.footer_h;
+    d.scrolls = d.content_h > room;
+    d.start = (h - d.footer_h - d.content_h.min(room)).min(FIT_TOP);
+    d.applied = 0.0;
     d.laid_out = Some((w, h));
+    place_scroll(d);
+}
+
+/// The header and footer of a dialog are 33 high and its column starts at y 63 unless it does
+/// not fit between them (real frames, oracle run 50908762194: 14 body lines start at 63, 16 at
+/// 55, 18 at 37, and from 19 on it starts at 33 and scrolls).
+const AREA_TOP: f32 = 33.0;
+const FIT_TOP: f32 = 63.0;
+const WHEEL_STEP: f32 = 10.0;
+const BAR_W: f32 = 6.0;
+
+fn dialog_area(d: &DialogScreen, (w, h): (f32, f32)) -> Rect {
+    Rect::new(0.0, AREA_TOP, w, h - AREA_TOP - d.footer_h)
+}
+
+fn scroll_max(d: &DialogScreen) -> f32 {
+    let Some(size) = d.laid_out else {
+        return 0.0;
+    };
+    if d.scrolls {
+        (d.content_h - dialog_area(d, size).h).max(0.0)
+    } else {
+        0.0
+    }
+}
+
+fn footer_kind(d: &DialogScreen) -> bool {
+    matches!(
+        d.dialog.kind,
+        Kind::Confirmation { .. } | Kind::Notice { .. }
+    )
+}
+
+/// Clamps the scroll and moves the content widgets to where it leaves them.
+fn place_scroll(d: &mut DialogScreen) {
+    d.scroll = d.scroll.clamp(0.0, scroll_max(d));
+    let target = d.start - FIT_TOP - d.scroll;
+    let dy = target - d.applied;
+    if dy == 0.0 {
+        return;
+    }
+    for y in &mut d.body_y {
+        *y += dy;
+    }
+    for input in &mut d.inputs {
+        match input {
+            InputState::Text { rect, .. }
+            | InputState::Bool { rect, .. }
+            | InputState::Choice { rect, .. }
+            | InputState::Range { rect, .. } => rect.y += dy,
+        }
+    }
+    if !footer_kind(d) {
+        for b in &mut d.buttons {
+            b.rect.y += dy;
+        }
+    }
+    d.applied = target;
+}
+
+fn bar_track(d: &DialogScreen) -> Option<Rect> {
+    let size = d.laid_out?;
+    (d.scrolls && scroll_max(d) > 0.0).then(|| {
+        let area = dialog_area(d, size);
+        Rect::new(d.bar_x, area.y, BAR_W, area.h)
+    })
+}
+
+fn bar_handle(d: &DialogScreen) -> f32 {
+    let track = bar_track(d).map_or(0.0, |r| r.h);
+    (track * track / d.content_h.max(1.0))
+        .floor()
+        .clamp(32.0, (track - 8.0).max(32.0))
+}
+
+fn bar_thumb(d: &DialogScreen) -> Option<Rect> {
+    let track = bar_track(d)?;
+    let handle = bar_handle(d);
+    let y = track.y + ((track.h - handle) * d.scroll / scroll_max(d)).floor();
+    Some(Rect::new(track.x, y, BAR_W, handle))
+}
+
+fn drag_bar(d: &mut DialogScreen, cursor_y: f32) {
+    let Some((start_y, start_scroll)) = d.bar_drag else {
+        return;
+    };
+    let Some(track) = bar_track(d) else {
+        return;
+    };
+    let room = (track.h - bar_handle(d)).max(1.0);
+    d.scroll = start_scroll + (cursor_y - start_y) * scroll_max(d) / room;
+    place_scroll(d);
+}
+
+/// Scrolls so that the span `top..bottom` (in current coordinates) is inside the visible area.
+fn reveal(d: &mut DialogScreen, top: f32, bottom: f32) {
+    let Some(size) = d.laid_out.filter(|_| d.scrolls) else {
+        return;
+    };
+    let area = dialog_area(d, size);
+    if top < area.y {
+        d.scroll -= area.y - top;
+    } else if bottom > area.y + area.h {
+        d.scroll += bottom - (area.y + area.h);
+    }
+    place_scroll(d);
+}
+
+fn reveal_input(d: &mut DialogScreen, index: usize) {
+    let Some(InputState::Text { rect, label, .. }) = d.inputs.get(index) else {
+        return;
+    };
+    let top = rect.y - 4.0 - label.len() as f32 * LINE;
+    let bottom = rect.y + rect.h;
+    reveal(d, top, bottom);
+}
+
+fn content_visible(d: &DialogScreen, cursor: (f32, f32)) -> bool {
+    !d.scrolls
+        || d.laid_out
+            .is_some_and(|size| dialog_area(d, size).contains(cursor))
 }
 
 /// The Server Links screen as the real 1.21.11 client lays it out (oracle pack server mode,
@@ -1716,7 +1934,7 @@ fn draw_dialog(
         return;
     }
     let (w, _h) = size;
-    // Real frames: the world is only blurred, nothing dims it (oracle run 50612411833).
+    crate::v774_pause::Pause::draw_shade(ui);
     let cx = (w / 2.0).floor();
     if let Some(line) = d.title.first() {
         draw_spans(ui, (d.title_x, d.title_y), line, 1.0, true);
@@ -1724,12 +1942,17 @@ fn draw_dialog(
     if let Some(src) = crate::v774_options::warning_button_sprite(d.icon.contains(cursor)) {
         ui.sprite(d.icon.x, d.icon.y, d.icon.w, d.icon.h, src, rgb(WHITE));
     }
+    let area = d
+        .laid_out
+        .filter(|_| d.scrolls)
+        .map(|size| dialog_area(d, size));
+    ui.set_clip(area.map(|a| (a.x, a.y, a.w, a.h)));
     for (i, (lines, _)) in d.body.iter().enumerate() {
         for (row, line) in lines.iter().enumerate() {
             let lw = crate::v774_chat::spans_width(ui, line);
             draw_spans(
                 ui,
-                ((cx - lw / 2.0).floor(), d.body_y[i] + row as f32 * LINE),
+                (cx - (lw / 2.0).floor(), d.body_y[i] + row as f32 * LINE),
                 line,
                 1.0,
                 true,
@@ -1760,7 +1983,13 @@ fn draw_dialog(
                 );
                 ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0x000000), 0.0);
                 let text = edit.text();
-                ui.set_clip(Some((rect.x + 2.0, rect.y, rect.w - 4.0, rect.h)));
+                let field = Rect::new(rect.x + 2.0, rect.y, rect.w - 4.0, rect.h);
+                let field = area.map_or(field, |a| {
+                    let top = field.y.max(a.y);
+                    let bottom = (field.y + field.h).min(a.y + a.h);
+                    Rect::new(field.x, top, field.w, (bottom - top).max(0.0))
+                });
+                ui.set_clip(Some((field.x, field.y, field.w, field.h)));
                 ui.text(
                     rect.x + 4.0,
                     rect.y + 6.0,
@@ -1782,31 +2011,36 @@ fn draw_dialog(
                         rgb(0xe0e0e0),
                     );
                 }
-                ui.set_clip(None);
+                ui.set_clip(area.map(|a| (a.x, a.y, a.w, a.h)));
             }
             (_, InputState::Bool { value, rect, label }) => {
-                ui.rect(
-                    rect.x,
-                    rect.y,
-                    17.0,
-                    17.0,
-                    rgb(if rect.contains(cursor) {
-                        0xffffff
-                    } else {
-                        0x000000
-                    }),
-                    0.0,
-                );
-                ui.rect(rect.x + 1.0, rect.y + 1.0, 15.0, 15.0, rgb(0x2b2b2b), 0.0);
-                if *value {
-                    ui.text(
-                        rect.x + 4.0,
-                        rect.y + 4.0,
-                        "\u{2713}",
-                        TEXT_SIZE,
-                        Weight::Regular,
-                        rgb(WHITE),
+                let hover = rect.contains(cursor);
+                if let Some(src) = crate::v774_options::checkbox_sprite(*value, hover) {
+                    ui.sprite(rect.x, rect.y, 17.0, 17.0, src, rgb(WHITE));
+                } else {
+                    ui.rect(
+                        rect.x,
+                        rect.y,
+                        17.0,
+                        17.0,
+                        rgb(if rect.contains(cursor) {
+                            0xffffff
+                        } else {
+                            0x000000
+                        }),
+                        0.0,
                     );
+                    ui.rect(rect.x + 1.0, rect.y + 1.0, 15.0, 15.0, rgb(0x2b2b2b), 0.0);
+                    if *value {
+                        ui.text(
+                            rect.x + 4.0,
+                            rect.y + 4.0,
+                            "\u{2713}",
+                            TEXT_SIZE,
+                            Weight::Regular,
+                            rgb(WHITE),
+                        );
+                    }
                 }
                 ui.text(
                     rect.x + 17.0 + 4.0,
@@ -1831,73 +2065,89 @@ fn draw_dialog(
             }
             (Input::NumberRange { start, end, .. }, InputState::Range { value, rect, label }) => {
                 let text = format!("{label}: {}", dialog::number_text(*value));
-                draw_button(ui, *rect, &text, true, rect.contains(cursor), WHITE);
                 let t = ((*value - start) / (end - start).max(f64::EPSILON)) as f32;
-                ui.rect(
-                    rect.x + t * (rect.w - 4.0),
-                    rect.y,
-                    4.0,
-                    rect.h,
-                    rgba(0xffffff, 0.8),
-                    0.0,
-                );
+                let hover = rect.contains(cursor);
+                crate::v774_options::draw_slider(ui, *rect, t, hover, &text);
             }
             _ => {}
         }
     }
     let mut tip: Option<&Vec<Vec<FlatSpan>>> = None;
-    for b in d.buttons.iter().chain(d.exit.iter()) {
-        let hover = b.rect.contains(cursor);
+    let fixed = footer_kind(d);
+    let reach = area.is_none_or(|a| a.contains(cursor));
+    for (b, fixed) in d
+        .buttons
+        .iter()
+        .map(|b| (b, fixed))
+        .chain(d.exit.iter().map(|b| (b, true)))
+    {
+        if fixed {
+            ui.set_clip(None);
+        }
+        let hover = b.rect.contains(cursor) && (fixed || reach);
         draw_button(ui, b.rect, &b.label, !d.waiting, hover, WHITE);
         if hover && !b.tooltip.is_empty() {
             tip = Some(&b.tooltip);
         }
+    }
+    ui.set_clip(None);
+    if let Some(track) = bar_track(d)
+        && let Some(thumb) = bar_thumb(d)
+    {
+        ui.rect(track.x, track.y, track.w, track.h, rgb(0x000000), 0.0);
+        ui.rect(thumb.x, thumb.y, thumb.w, thumb.h, rgb(0x808080), 0.0);
+        ui.rect(
+            thumb.x,
+            thumb.y,
+            thumb.w - 1.0,
+            thumb.h - 1.0,
+            rgb(0xc0c0c0),
+            0.0,
+        );
     }
     if let Some(lines) = tip {
         draw_tooltip(ui, lines, cursor);
     }
 }
 
-/// The note about custom screens (real frame `links_info`, oracle run 50527630411): the title from y 49,
-/// the text wrapped at about 366 and centred from y 66 with a blank row between paragraphs, and Disconnect
-/// and Back (150 wide, 4 apart) at y 171.
+/// The note about custom screens (real frames, oracle runs 50527630411 and 50912725382 in five
+/// languages): title, 8 px, the text wrapped 50 short of the screen, 24 px, Disconnect and Back (150
+/// wide, 4 apart), the whole column centred.
 fn draw_info(
     ui: &mut Ui,
     buttons: &mut [Rect; 2],
-    (w, _h): (f32, f32),
+    (w, h): (f32, f32),
     cursor: (f32, f32),
     lang: &Lang,
 ) {
     crate::v774_pause::Pause::draw_shade(ui);
     let cx = (w / 2.0).floor();
+    let contents = translate(
+        lang,
+        "menu.custom_screen_info.contents",
+        "The contents of this screen are controlled by third-party servers and maps that are not owned, operated, or supervised by Mojang Studios or Microsoft.\n\nHandle with care! Always be careful when following links and never give away your personal information, including login details.\n\nIf this screen prevents you from playing, you can also disconnect from the current server by using the button below.",
+    );
+    let lines = wrap_spans(ui, &[plain_span(contents)], w - 50.0);
+    let text_height = lines.len() as f32 * LINE;
+    let top = column_top(h, note_height(text_height));
     let title = translate(
         lang,
         "menu.custom_screen_info.title",
         "Note about custom screens",
     );
     let tw = ui.text_width(title, TEXT_SIZE, Weight::Regular);
-    crate::v774_options::shadowed(ui, (cx - tw / 2.0).floor(), 49.0, title, WHITE);
-    let contents = translate(
-        lang,
-        "menu.custom_screen_info.contents",
-        "The contents of this screen are controlled by third-party servers and maps that are not owned, operated, or supervised by Mojang Studios or Microsoft.\n\nHandle with care! Always be careful when following links and never give away your personal information, including login details.\n\nIf this screen prevents you from playing, you can also disconnect from the current server by using the button below.",
-    );
-    let mut y = 65.0;
-    for paragraph in contents.split('\n') {
-        if paragraph.is_empty() {
-            y += LINE;
-            continue;
-        }
-        for line in wrap_spans(ui, &[plain_span(paragraph)], 367.0) {
-            let text: String = line.iter().map(|span| span.text.as_str()).collect();
-            let text = text.trim_end();
-            let lw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
-            crate::v774_options::shadowed(ui, (cx - lw / 2.0).floor() + 1.0, y, text, WHITE);
-            y += LINE;
-        }
+    crate::v774_options::shadowed(ui, (cx - tw / 2.0).floor(), top, title, WHITE);
+    let mut y = top + LINE + 8.0;
+    for line in &lines {
+        let text: String = line.iter().map(|span| span.text.as_str()).collect();
+        let text = text.trim_end();
+        let lw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+        // The real widget halves the line's width in whole pixels.
+        crate::v774_options::shadowed(ui, cx - (lw / 2.0).floor(), y, text, WHITE);
+        y += LINE;
     }
-    buttons[0] = Rect::new(cx - 152.0, 171.0, 150.0, BUTTON_H);
-    buttons[1] = Rect::new(cx + 2.0, 171.0, 150.0, BUTTON_H);
+    buttons[0] = Rect::new(cx - 152.0, y + 24.0, 150.0, BUTTON_H);
+    buttons[1] = Rect::new(cx + 2.0, y + 24.0, 150.0, BUTTON_H);
     let labels = [
         translate(lang, "menu.disconnect", "Disconnect"),
         translate(lang, "gui.back", "Back"),
@@ -1907,6 +2157,21 @@ fn draw_info(
     }
 }
 
+/// Title, 8 px, text, 24 px, buttons.
+fn note_height(text_height: f32) -> f32 {
+    LINE + 8.0 + text_height + 24.0 + BUTTON_H
+}
+
+/// The note's column with the warning, which the pause menu's own links leave out, under the address.
+fn confirm_height(url_height: f32, trusted: bool) -> f32 {
+    note_height(url_height) + if trusted { 0.0 } else { 8.0 + LINE }
+}
+
+/// Where a vertically centred column of widgets starts on a screen `h` high.
+fn column_top(h: f32, height: f32) -> f32 {
+    ((h - height) / 2.0).floor().max(0.0)
+}
+
 fn draw_prompt(
     ui: &mut Ui,
     prompt: &mut UrlPrompt,
@@ -1914,60 +2179,57 @@ fn draw_prompt(
     cursor: (f32, f32),
     lang: &Lang,
 ) {
-    // The real ConfirmLinkScreen (oracle run 50455189593, scenario `links_play`, 427 x 240 GUI):
-    // the menu shade over the blurred world, three centred lines 17 apart from y 75 (the url
-    // white, the warning pink 0xffcccc), and three 100 wide buttons 4 apart at y 144.
+    // The real ConfirmLinkScreen (oracle runs 50455189593, 50527630411 and 50912725382): one column
+    // centred on the screen, of the heading, 8 px, the address wrapped 50 short of the screen, 8 px,
+    // the warning (not for the pause menu's own links), 24 px and three 100 wide buttons 4 apart.
     crate::v774_pause::Pause::draw_shade(ui);
-    // The pause menu's own links (oracle run 50527630411, scenario `feedback_play`, widgets
-    // measured): two lines from y 85 and the buttons at y 135.
-    let top = if prompt.trusted { 85.0 } else { 75.0 };
-    let button_y = if prompt.trusted { 135.0 } else { 144.0 };
-    let lines = [
-        (
-            if prompt.trusted {
-                translate(
-                    lang,
-                    "chat.link.confirmTrusted",
-                    "Do you want to open this link or copy it to your clipboard?",
-                )
-            } else {
-                translate(
-                    lang,
-                    "chat.link.confirm",
-                    "Are you sure you want to open the following website?",
-                )
-            },
-            top,
-            WHITE,
-        ),
-        (prompt.url.as_str(), top + 17.0, WHITE),
-        (
-            translate(
-                lang,
-                "chat.link.warning",
-                "Never open links from people that you don't trust!",
-            ),
-            top + 34.0,
-            0xffcccc,
-        ),
-    ];
-    let shown = if prompt.trusted { 2 } else { 3 };
-    for &(text, y, color) in &lines[..shown] {
-        let tw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
-        ui.set_clip(Some((8.0, y, w - 16.0, LINE)));
-        ui.text(
-            // The trusted prompt's heading starts 1 px left of the centre (real widget at x 64,
-            // oracle run 50610935430, frame diff 0 after the shift).
-            ((w - tw) / 2.0).max(8.0).floor() - if prompt.trusted && y == top { 1.0 } else { 0.0 },
-            y,
-            text,
-            TEXT_SIZE,
-            Weight::Regular,
-            rgb(color),
-        );
-        ui.set_clip(None);
+    if prompt.wrapped.0 != w {
+        let lines = wrap_spans(ui, &[plain_span(&prompt.url)], w - 50.0)
+            .iter()
+            .map(|line| line.iter().map(|span| span.text.as_str()).collect())
+            .collect();
+        prompt.wrapped = (w, lines);
     }
-    let _ = h;
+    let url_height = prompt.wrapped.1.len() as f32 * LINE;
+    let height = confirm_height(url_height, prompt.trusted);
+    let top = column_top(h, height);
+    let heading = if prompt.trusted {
+        translate(
+            lang,
+            "chat.link.confirmTrusted",
+            "Do you want to open this link or copy it to your clipboard?",
+        )
+    } else {
+        translate(
+            lang,
+            "chat.link.confirm",
+            "Are you sure you want to open the following website?",
+        )
+    };
+    let centred = |ui: &mut Ui, text: &str, y: f32, color: u32, nudge: f32| {
+        let tw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+        let x = ((w - tw) / 2.0).max(8.0).floor() - nudge;
+        ui.set_clip(Some((8.0, y, w - 16.0, LINE + 1.0)));
+        crate::v774_options::shadowed(ui, x, y, text, color);
+        ui.set_clip(None);
+    };
+    // The trusted prompt's heading starts 1 px left of the centre (real widget at x 64, oracle run
+    // 50610935430, frame diff 0 after the shift).
+    let nudge = if prompt.trusted { 1.0 } else { 0.0 };
+    centred(ui, heading, top, WHITE, nudge);
+    let mut y = top + LINE + 8.0;
+    for line in &prompt.wrapped.1 {
+        centred(ui, line, y, WHITE, 0.0);
+        y += LINE;
+    }
+    if !prompt.trusted {
+        let warning = translate(
+            lang,
+            "chat.link.warning",
+            "Never open links from people that you don't trust!",
+        );
+        centred(ui, warning, y + 8.0, 0xffcccc, 0.0);
+    }
     let labels = if prompt.trusted {
         [
             translate(lang, "chat.link.open", "Open in Browser"),
@@ -1985,7 +2247,7 @@ fn draw_prompt(
     for (i, label) in labels.into_iter().enumerate() {
         let rect = Rect::new(
             left.floor() + i as f32 * (100.0 + GAP),
-            button_y,
+            top + height - BUTTON_H,
             100.0,
             BUTTON_H,
         );
@@ -2462,9 +2724,10 @@ mod tests {
         assert!(screens.info.is_some());
         draw(&mut screens, (0.0, 0.0));
         let [disconnect, back] = screens.info.unwrap();
+        // The test font wraps the text into eight lines (the game's font into nine: y 171).
         assert_eq!(
             [disconnect, back].map(|r| (r.x, r.y, r.w)),
-            [(61.0, 171.0, 150.0), (215.0, 171.0, 150.0)]
+            [(61.0, 166.0, 150.0), (215.0, 166.0, 150.0)]
         );
         screens.press(
             MouseButton::Left,
@@ -2489,6 +2752,50 @@ mod tests {
             now(),
         );
         assert!(screens.take_disconnect());
+    }
+
+    /// The column is centred: the real widgets put the buttons of a one line address at y 143 and of
+    /// the pause menu's own links at y 135, and a longer address moves them down.
+    #[test]
+    fn the_confirm_screen_centres_its_column() {
+        let mut screens = ServerScreens::new();
+        let buttons_y = |screens: &mut ServerScreens| {
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            screens.draw(
+                &mut ui,
+                (0.0, 0.0),
+                &lang(),
+                now(),
+                &ContainerTextures::empty(),
+            );
+            screens.prompt.as_ref().map(|p| p.buttons[0].y)
+        };
+        assert!(screens.open_link_prompt("https://example.com/"));
+        assert_eq!(buttons_y(&mut screens), Some(135.0));
+        let prompt = screens.prompt.as_mut().unwrap();
+        prompt.trusted = false;
+        assert_eq!(buttons_y(&mut screens), Some(143.0));
+        let prompt = screens.prompt.as_mut().unwrap();
+        prompt.url = "a".repeat(200);
+        prompt.wrapped.0 = 0.0;
+        assert!(buttons_y(&mut screens) > Some(143.0));
+    }
+
+    /// The widget rows the real client reported for the note in English, German and Chinese (9, 10
+    /// and 6 lines) and for confirm screens with one and three address lines (oracle run
+    /// 50912725382).
+    #[test]
+    fn the_columns_start_where_the_real_widgets_do() {
+        for (lines, top) in [(9.0, 49.0), (10.0, 44.0), (6.0, 62.0)] {
+            assert_eq!(column_top(240.0, note_height(lines * LINE)), top);
+        }
+        for (lines, trusted, top) in [(1.0, false, 76.0), (3.0, false, 67.0), (1.0, true, 85.0)] {
+            assert_eq!(
+                column_top(240.0, confirm_height(lines * LINE, trusted)),
+                top
+            );
+        }
     }
 
     #[test]
@@ -2543,5 +2850,331 @@ mod tests {
             .map(|b| format!("{b:02x}"))
             .collect();
         assert_eq!(hex, REAL_UPDATE_SIGN);
+    }
+
+    fn plain(text: &str) -> Nbt {
+        c(vec![("type", s("plain_message")), ("contents", s(text))])
+    }
+
+    fn custom(id: &str) -> Nbt {
+        c(vec![("type", s("custom")), ("id", s(id))])
+    }
+
+    fn tall_notice() -> Nbt {
+        c(vec![
+            ("type", s("notice")),
+            ("title", s("Tall")),
+            (
+                "body",
+                Nbt::List((0..20).map(|i| plain(&format!("Line {i}"))).collect()),
+            ),
+            ("action", c(vec![("label", s("OK"))])),
+        ])
+    }
+
+    fn many_actions(count: usize) -> Nbt {
+        c(vec![
+            ("type", s("multi_action")),
+            ("title", s("Many")),
+            (
+                "actions",
+                Nbt::List(
+                    (0..count)
+                        .map(|i| {
+                            c(vec![
+                                ("label", s(&format!("A{i}"))),
+                                ("action", custom(&format!("t:{i}"))),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+            ("columns", Nbt::Int(1)),
+            ("exit_action", c(vec![("label", s("Close"))])),
+        ])
+    }
+
+    fn draw_sized(screens: &mut ServerScreens, size: (f32, f32)) {
+        let mut ui = Ui::new();
+        ui.begin((size.0 * 2.0) as u32, (size.1 * 2.0) as u32, 2.0);
+        screens.draw(
+            &mut ui,
+            (0.0, 0.0),
+            &lang(),
+            now(),
+            &ContainerTextures::empty(),
+        );
+    }
+
+    fn top_of(screens: &mut ServerScreens) -> &mut DialogScreen {
+        let Some(Screen::Dialog(stack)) = &mut screens.screen else {
+            panic!("no dialog")
+        };
+        stack.last_mut().unwrap()
+    }
+
+    #[test]
+    fn a_dialog_that_fits_does_not_scroll() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &many_actions(3));
+        screens.scroll(-5, SIZE);
+        let top = top_of(&mut screens);
+        assert!(!top.scrolls);
+        assert_eq!(top.scroll, 0.0);
+        assert_eq!(top.buttons[0].rect.y, 63.0);
+        assert_eq!(top.buttons[1].rect.y, 85.0);
+        assert_eq!(top.exit.as_ref().unwrap().rect.y, 214.0);
+        assert!(bar_track(top).is_none());
+    }
+
+    fn notice_with_bodies(count: usize) -> Nbt {
+        c(vec![
+            ("type", s("notice")),
+            ("title", s("Bodies")),
+            (
+                "body",
+                Nbt::List((0..count).map(|i| plain(&format!("Line {i}"))).collect()),
+            ),
+            ("action", c(vec![("label", s("OK"))])),
+        ])
+    }
+
+    #[test]
+    fn a_dialog_a_little_too_tall_starts_higher_without_scrolling() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &notice_with_bodies(5));
+        assert_eq!(top_of(&mut screens).body_y[0], 67.0);
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &notice_with_bodies(6));
+        let top = top_of(&mut screens);
+        assert!(!top.scrolls);
+        assert_eq!(top.body_y[0], 59.0);
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &notice_with_bodies(6));
+        screens.scroll(-5, SIZE);
+        assert_eq!(top_of(&mut screens).body_y[0], 59.0);
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &notice_with_bodies(7));
+        let top = top_of(&mut screens);
+        assert!(top.scrolls);
+        assert_eq!(top.body_y[0], 37.0);
+    }
+
+    #[test]
+    fn a_tall_dialog_keeps_its_footer_inside_the_window() {
+        for size in [(427.0, 240.0), (320.0, 240.0)] {
+            let mut screens = ServerScreens::new();
+            open(&mut screens, &tall_notice());
+            draw_sized(&mut screens, size);
+            let top = top_of(&mut screens);
+            assert!(top.scrolls);
+            let ok = top.buttons[0].rect;
+            assert_eq!(ok.y, size.1 - 26.0);
+            assert!(ok.x >= 0.0 && ok.x + ok.w <= size.0);
+            assert!(ok.y + ok.h <= size.1);
+            let track = bar_track(top).unwrap();
+            assert_eq!((track.y, track.h), (33.0, size.1 - 66.0));
+            assert!(track.x + track.w <= size.0);
+            assert_eq!(top.body_y[0], 37.0);
+        }
+    }
+
+    #[test]
+    fn the_wheel_stops_at_both_ends() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &tall_notice());
+        screens.scroll(1, SIZE);
+        assert_eq!(top_of(&mut screens).scroll, 0.0);
+        screens.scroll(-1, SIZE);
+        assert_eq!(top_of(&mut screens).scroll, WHEEL_STEP);
+        screens.scroll(-1000, SIZE);
+        let top = top_of(&mut screens);
+        let max = scroll_max(top);
+        assert!(max > 0.0);
+        assert_eq!(top.scroll, max);
+        assert_eq!(top.content_h - dialog_area(top, SIZE).h, max);
+        assert!(top.body_y[19] + LINE <= 207.0);
+        screens.scroll(1000, SIZE);
+        assert_eq!(top_of(&mut screens).scroll, 0.0);
+    }
+
+    #[test]
+    fn a_hidden_button_cannot_be_clicked_and_a_scrolled_one_is() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &many_actions(14));
+        let top = top_of(&mut screens);
+        assert!(top.scrolls);
+        let x = top.buttons[0].rect.x + 5.0;
+        top.scroll = 10.0;
+        place_scroll(top);
+        assert_eq!(top.buttons[0].rect.y, 23.0);
+        let out = screens.press(MouseButton::Left, (x, 28.0), SIZE, &lang(), now());
+        assert!(out.send.is_empty());
+        let out = screens.press(MouseButton::Left, (x, 40.0), SIZE, &lang(), now());
+        assert_eq!(
+            out.send,
+            vec![ScreenSend::Custom(CustomClickAction {
+                id: "t:0".into(),
+                payload: None,
+            })]
+        );
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &many_actions(14));
+        let top = top_of(&mut screens);
+        top.scroll = 66.0;
+        place_scroll(top);
+        assert_eq!(top.buttons[3].rect.y, 33.0);
+        let x = top.buttons[3].rect.x + 5.0;
+        let out = screens.press(MouseButton::Left, (x, 40.0), SIZE, &lang(), now());
+        assert_eq!(
+            out.send,
+            vec![ScreenSend::Custom(CustomClickAction {
+                id: "t:3".into(),
+                payload: None,
+            })]
+        );
+    }
+
+    #[test]
+    fn the_footer_button_works_while_the_content_is_scrolled() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &many_actions(14));
+        screens.scroll(-1000, SIZE);
+        let exit = top_of(&mut screens).exit.as_ref().unwrap().rect;
+        assert_eq!(exit.y, 214.0);
+        let out = screens.press(
+            MouseButton::Left,
+            (exit.x + 5.0, exit.y + 5.0),
+            SIZE,
+            &lang(),
+            now(),
+        );
+        assert!(out.closed);
+    }
+
+    #[test]
+    fn dragging_the_bar_moves_the_content_and_stops_at_the_ends() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &tall_notice());
+        let top = top_of(&mut screens);
+        let thumb = bar_thumb(top).unwrap();
+        let track = bar_track(top).unwrap();
+        assert_eq!(thumb.y, track.y);
+        let at = (thumb.x + 2.0, thumb.y + 5.0);
+        screens.press(MouseButton::Left, at, SIZE, &lang(), now());
+        screens.drag((at.0, at.1 + 1000.0));
+        let top = top_of(&mut screens);
+        assert_eq!(top.scroll, scroll_max(top));
+        let thumb = bar_thumb(top).unwrap();
+        assert_eq!(thumb.y + thumb.h, track.y + track.h);
+        screens.drag((at.0, at.1 - 1000.0));
+        assert_eq!(top_of(&mut screens).scroll, 0.0);
+        screens.release();
+        assert!(top_of(&mut screens).bar_drag.is_none());
+    }
+
+    #[test]
+    fn a_resize_clamps_the_scroll() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &tall_notice());
+        screens.scroll(-1000, SIZE);
+        let small = top_of(&mut screens).scroll;
+        draw_sized(&mut screens, (427.0, 400.0));
+        let top = top_of(&mut screens);
+        assert!(top.scroll <= scroll_max(top));
+        assert!(top.scroll < small);
+        draw_sized(&mut screens, (427.0, 2000.0));
+        let top = top_of(&mut screens);
+        assert!(!top.scrolls);
+        assert_eq!(top.scroll, 0.0);
+        assert_eq!(top.body_y[0], 67.0);
+    }
+
+    #[test]
+    fn a_new_dialog_starts_at_the_top() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &tall_notice());
+        screens.scroll(-1000, SIZE);
+        assert!(top_of(&mut screens).scroll > 0.0);
+        open(&mut screens, &tall_notice());
+        assert_eq!(top_of(&mut screens).scroll, 0.0);
+    }
+
+    #[test]
+    fn tab_scrolls_the_focused_text_field_into_view() {
+        let mut inputs = Vec::new();
+        for i in 0..8 {
+            inputs.push(c(vec![
+                ("type", s("text")),
+                ("key", s(&format!("k{i}"))),
+                ("label", s("Field")),
+            ]));
+        }
+        let tag = c(vec![
+            ("type", s("multi_action")),
+            ("title", s("Form")),
+            ("inputs", Nbt::List(inputs)),
+            ("actions", Nbt::List(vec![c(vec![("label", s("Go"))])])),
+        ]);
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &tag);
+        assert!(top_of(&mut screens).scrolls);
+        for _ in 0..8 {
+            screens.key(KeyCode::Tab, None, false, false, &lang(), now());
+        }
+        let top = top_of(&mut screens);
+        assert_eq!(top.focus, Some(7));
+        let InputState::Text { rect, .. } = &top.inputs[7] else {
+            panic!("not a text input")
+        };
+        let area = dialog_area(top, SIZE);
+        assert!(rect.y >= area.y && rect.y + rect.h <= area.y + area.h);
+        assert!(top.scroll > 0.0);
+        screens.key(KeyCode::Tab, None, false, false, &lang(), now());
+        let top = top_of(&mut screens);
+        assert_eq!(top.focus, Some(0));
+        assert_eq!(top.scroll, 0.0);
+    }
+
+    #[test]
+    fn a_scrolled_check_box_still_toggles() {
+        let mut inputs = Vec::new();
+        for i in 0..9 {
+            inputs.push(c(vec![
+                ("type", s("boolean")),
+                ("key", s(&format!("b{i}"))),
+                ("label", s("Box")),
+            ]));
+        }
+        let tag = c(vec![
+            ("type", s("notice")),
+            ("title", s("Checks")),
+            ("inputs", Nbt::List(inputs)),
+            ("action", c(vec![("label", s("OK"))])),
+        ]);
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &tag);
+        screens.scroll(-1000, SIZE);
+        let top = top_of(&mut screens);
+        let InputState::Bool { rect, .. } = top.inputs[8] else {
+            panic!("not a check box")
+        };
+        assert!(rect.y + rect.h <= 207.0);
+        screens.press(
+            MouseButton::Left,
+            (rect.x + 3.0, rect.y + 3.0),
+            SIZE,
+            &lang(),
+            now(),
+        );
+        let top = top_of(&mut screens);
+        assert!(matches!(
+            top.inputs[8],
+            InputState::Bool { value: true, .. }
+        ));
+        assert!(matches!(
+            top.inputs[0],
+            InputState::Bool { value: false, .. }
+        ));
     }
 }

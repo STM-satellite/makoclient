@@ -1,0 +1,66 @@
+{
+ "name": "sneak_diagonal_wall",
+ "start": {
+  "x": 0.5,
+  "y": 7.0,
+  "z": 0.5,
+  "yaw": -125.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    30,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -2
+   ],
+   "to": [
+    3,
+    6,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    7,
+    -2
+   ],
+   "to": [
+    4,
+    8,
+    3
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "WN"
+  },
+  {
+   "ticks": 60,
+   "keys": "SN"
+  },
+  {
+   "ticks": 40,
+   "keys": "WAN"
+  }
+ ],
+ "attrs": true
+}

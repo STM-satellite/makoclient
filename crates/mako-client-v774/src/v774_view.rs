@@ -78,12 +78,14 @@ fn panel(out: &mut Vec<Aabb>, at: [i32; 3], side: &str) {
     }
 }
 
+/// How far above a sleeping player's eye the first person camera sits (same recording).
+pub const SLEEPING_CAMERA_LIFT: f64 = 0.3;
+
 /// The yaw of the direction a bed faces (south 0, west 90, north 180, east 270) for the bed at
-/// the block holding `feet`, `None` when that block is no bed. A sleeping player's camera takes
-/// its look from the bed, not from the mouse: the first person camera looks 180 degrees from
-/// this yaw and the back camera along it, with the pitch level (measured with the real client,
-/// `1.21.11-camera-sleep`: bed facing south, west, north and east give first person camera yaws
-/// -180, -90, 0 and 90; the back camera for south looks along +z, yaw 0).
+/// the block holding `feet`, `None` when that block is no bed. A sleeping player's first person
+/// camera looks 180 degrees from this yaw with the pitch level (measured with the real client,
+/// `1.21.11-camera-sleep`: beds facing south, west, north and east give camera yaws -180, -90, 0
+/// and 90). The F5 views keep the player's own yaw.
 pub fn bed_facing_yaw(world: &WorldCollider<'_>, feet: [f64; 3]) -> Option<f32> {
     let at = feet.map(|v| v.floor() as i32);
     let state = world.world.block(at[0], at[1], at[2])?;
@@ -193,19 +195,70 @@ fn thin_shape(
             _ => px(out, at, [6.5, 0.0, 6.5], [9.5, 16.0, 9.5]),
         },
         "end_rod" | "lightning_rod" => px(out, at, [6.0, 0.0, 6.0], [10.0, 16.0, 10.0]),
-        // From the wiki's collision shape; the real run's anvil fell to the floor, so it is not
-        // measured.
         "anvil" | "chipped_anvil" | "damaged_anvil" => {
             px(out, at, [2.0, 0.0, 2.0], [14.0, 4.0, 14.0]);
             if matches!(prop(info, "facing"), Some("east" | "west")) {
-                px(out, at, [4.0, 4.0, 3.0], [12.0, 5.0, 13.0]);
-                px(out, at, [6.0, 5.0, 4.0], [10.0, 10.0, 12.0]);
-                px(out, at, [3.0, 10.0, 0.0], [13.0, 16.0, 16.0]);
-            } else {
                 px(out, at, [3.0, 4.0, 4.0], [13.0, 5.0, 12.0]);
                 px(out, at, [4.0, 5.0, 6.0], [12.0, 10.0, 10.0]);
                 px(out, at, [0.0, 10.0, 3.0], [16.0, 16.0, 13.0]);
+            } else {
+                px(out, at, [4.0, 4.0, 3.0], [12.0, 5.0, 13.0]);
+                px(out, at, [6.0, 5.0, 4.0], [10.0, 10.0, 12.0]);
+                px(out, at, [3.0, 10.0, 0.0], [13.0, 16.0, 16.0]);
             }
+        }
+        "brewing_stand" => {
+            px(out, at, [1.0, 0.0, 1.0], [15.0, 2.0, 15.0]);
+            px(out, at, [7.0, 0.0, 7.0], [9.0, 14.0, 9.0]);
+        }
+        "lectern" => {
+            px(out, at, [0.0, 0.0, 0.0], [16.0, 2.0, 16.0]);
+            px(out, at, [4.0, 2.0, 4.0], [12.0, 14.0, 12.0]);
+        }
+        // Only the floor forms of these two are measured.
+        "grindstone" if prop(info, "face") == Some("floor") => {
+            if matches!(prop(info, "facing"), Some("east" | "west")) {
+                px(out, at, [2.0, 4.0, 4.0], [14.0, 16.0, 12.0]);
+            } else {
+                px(out, at, [4.0, 4.0, 2.0], [12.0, 16.0, 14.0]);
+            }
+        }
+        "bell" if prop(info, "attachment") == Some("floor") => {
+            if matches!(prop(info, "facing"), Some("east" | "west")) {
+                px(out, at, [4.0, 0.0, 0.0], [12.0, 16.0, 16.0]);
+            } else {
+                px(out, at, [0.0, 0.0, 4.0], [16.0, 16.0, 12.0]);
+            }
+        }
+        "cake" => {
+            let bites = prop(info, "bites").and_then(|b| b.parse::<u8>().ok());
+            let west = 1.0 + 2.0 * f64::from(bites.unwrap_or(0));
+            px(out, at, [west, 0.0, 1.0], [15.0, 8.0, 15.0]);
+        }
+        // Fewer than four candles are not measured.
+        "candle" if prop(info, "candles") == Some("4") => {
+            px(out, at, [5.0, 0.0, 5.0], [11.0, 6.0, 10.0]);
+        }
+        _ if short.ends_with("_candle") && prop(info, "candles") == Some("4") => {
+            px(out, at, [5.0, 0.0, 5.0], [11.0, 6.0, 10.0]);
+        }
+        // The rim, the funnel and, pointing down, the spout (a side spout is above the funnel's foot).
+        "hopper" => {
+            px(out, at, [0.0, 10.0, 0.0], [16.0, 16.0, 16.0]);
+            px(out, at, [4.0, 4.0, 4.0], [12.0, 10.0, 12.0]);
+            if prop(info, "facing") == Some("down") {
+                px(out, at, [6.0, 0.0, 6.0], [10.0, 4.0, 10.0]);
+            }
+        }
+        "campfire" | "soul_campfire" => px(out, at, [0.0, 0.0, 0.0], [16.0, 7.0, 16.0]),
+        "daylight_detector" => px(out, at, [0.0, 0.0, 0.0], [16.0, 6.0, 16.0]),
+        "conduit" => px(out, at, [5.0, 5.0, 5.0], [11.0, 11.0, 11.0]),
+        "dragon_egg" | "decorated_pot" | "cactus" => {
+            px(out, at, [1.0, 0.0, 1.0], [15.0, 16.0, 15.0])
+        }
+        "heavy_core" => px(out, at, [4.0, 0.0, 4.0], [12.0, 8.0, 12.0]),
+        "turtle_egg" if prop(info, "eggs") != Some("1") => {
+            px(out, at, [1.0, 0.0, 1.0], [15.0, 7.0, 15.0])
         }
         "flower_pot" => px(out, at, [5.0, 0.0, 5.0], [11.0, 6.0, 11.0]),
         _ if short.ends_with("_skull") || short.ends_with("_head") => {

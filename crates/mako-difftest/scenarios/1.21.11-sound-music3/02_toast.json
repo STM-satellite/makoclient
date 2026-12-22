@@ -1,0 +1,78 @@
+{
+ "music": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "name": "02_toast",
+ "steps": [
+  {
+   "ticks": 110,
+   "keys": "",
+   "screenshot": "t110"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t112"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t116"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t120"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t130"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "t150"
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "t200"
+  }
+ ],
+ "options": {
+  "musicFrequency": 2.0,
+  "musicToast": 2.0
+ },
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "stopsound @a music"
+   ]
+  }
+ ],
+ "master_volume": 1.0,
+ "toasts": true,
+ "harness_now_playing": "Amos Roddy - O's Piano"
+}

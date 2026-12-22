@@ -19,32 +19,6 @@
     16
    ],
    "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    0,
-    4,
-    1
-   ],
-   "to": [
-    0,
-    4,
-    1
-   ],
-   "state": "minecraft:red_bed[facing=east,part=foot]"
-  },
-  {
-   "from": [
-    1,
-    4,
-    1
-   ],
-   "to": [
-    1,
-    4,
-    1
-   ],
-   "state": "minecraft:red_bed[facing=east,part=head]"
   }
  ],
  "events": [
@@ -53,13 +27,26 @@
    "commands": [
     "time set 13000",
     "difficulty peaceful",
-    "gamerule advance_time false"
+    "gamerule advance_time false",
+    "fill -3 4 -3 4 6 5 air"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "tp @p 0.5 4.0 0.5 0 40",
+    "setblock 0 4 1 minecraft:red_bed[facing=east,part=foot]",
+    "setblock 1 4 1 minecraft:red_bed[facing=east,part=head]"
    ]
   }
  ],
  "steps": [
   {
-   "ticks": 10,
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
    "keys": "",
    "f5": 1
   },
@@ -70,15 +57,6 @@
   {
    "ticks": 50,
    "keys": ""
-  },
-  {
-   "ticks": 12,
-   "keys": "N"
-  },
-  {
-   "ticks": 2,
-   "keys": "",
-   "f5": 2
   }
  ],
  "name": "east_third",

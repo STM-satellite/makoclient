@@ -1,0 +1,117 @@
+{
+ "name": "hud_names",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stone"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:iron_sword",
+   "custom_name": "My Blade"
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:elytra"
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:diamond_sword",
+   "ench": [
+    {
+     "id": "minecraft:sharpness",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:apple"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "slot": 1,
+   "screenshot": "custom"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "slot": 2,
+   "screenshot": "epic"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "slot": 3,
+   "screenshot": "ench"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "slot": 4,
+   "screenshot": "t30"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t33"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t37"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t41"
+  }
+ ],
+ "events": [
+  {
+   "tick": 50,
+   "held_slot": 1
+  },
+  {
+   "tick": 60,
+   "held_slot": 2
+  },
+  {
+   "tick": 70,
+   "held_slot": 3
+  },
+  {
+   "tick": 80,
+   "held_slot": 4
+  }
+ ]
+}

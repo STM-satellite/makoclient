@@ -320,6 +320,18 @@ pub fn is_package_name(name: &str) -> bool {
     name.to_lowercase().ends_with(".mpk")
 }
 
+pub fn package_refusal(name: &str) -> Option<&'static str> {
+    if is_package_name(name) {
+        None
+    } else if name.to_lowercase().ends_with(".jar") {
+        Some(
+            "That is a Java mod (.jar). Mako is not written in Java and cannot run it. It takes Mako mods (.mpk).",
+        )
+    } else {
+        Some("Choose a Mako mod, a .mpk file.")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,6 +349,17 @@ mod tests {
             local: false,
             has_icon: false,
         }
+    }
+
+    #[test]
+    fn a_java_mod_is_refused_with_the_reason() {
+        assert_eq!(package_refusal("my.mpk"), None);
+        assert!(
+            package_refusal("OptiFine.JAR")
+                .unwrap()
+                .contains("Java mod")
+        );
+        assert!(package_refusal("mod.zip").unwrap().contains(".mpk"));
     }
 
     #[test]

@@ -294,7 +294,53 @@ pub struct DebugScreen {
     /// The overlay key is held.
     overlay_down: bool,
     combo: bool,
+    action: Option<DebugAction>,
+    /// F3+B and F3+G, which stay on with the screen closed.
+    pub hitboxes: bool,
+    pub chunk_borders: bool,
     pub frames: FpsCounter,
+}
+
+/// What a key pressed with the debug modifier asks the game to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DebugAction {
+    ReloadChunks,
+    Hitboxes,
+    ClearChat,
+    CopyLocation,
+    ChunkBorders,
+    AdvancedTooltips,
+    CopyData,
+    Spectate,
+    FocusPause,
+    VersionInfo,
+    ReloadPacks,
+}
+
+/// Each action with the bind that starts it.
+const ACTIONS: [(ModernBind, DebugAction); 11] = [
+    (ModernBind::DebugReloadChunk, DebugAction::ReloadChunks),
+    (ModernBind::DebugShowHitboxes, DebugAction::Hitboxes),
+    (ModernBind::DebugClearChat, DebugAction::ClearChat),
+    (ModernBind::DebugCopyLocation, DebugAction::CopyLocation),
+    (ModernBind::DebugShowChunkBorders, DebugAction::ChunkBorders),
+    (
+        ModernBind::DebugAdvancedTooltips,
+        DebugAction::AdvancedTooltips,
+    ),
+    (ModernBind::DebugCopyData, DebugAction::CopyData),
+    (ModernBind::DebugSpectate, DebugAction::Spectate),
+    (ModernBind::DebugFocusPause, DebugAction::FocusPause),
+    (ModernBind::DebugDumpVersion, DebugAction::VersionInfo),
+    (ModernBind::DebugReloadPacks, DebugAction::ReloadPacks),
+];
+
+fn action_for(code: KeyCode, binds: &ModernOptions) -> Option<DebugAction> {
+    let key = Bind::Key(code);
+    ACTIONS
+        .iter()
+        .find(|(bind, _)| binds.bind(*bind) == key)
+        .map(|&(_, action)| action)
 }
 
 /// Keys that count as combo keys whatever the debug binds say: the vanilla F3 combo keys that
@@ -311,7 +357,6 @@ fn fixed_combo_key(code: KeyCode) -> bool {
             | KeyCode::F10
             | KeyCode::F11
             | KeyCode::F12
-            | KeyCode::KeyQ
     )
 }
 
@@ -370,9 +415,16 @@ impl DebugScreen {
         }
         if self.modifier_down && pressed && is_combo_key(code, binds) {
             self.combo = true;
+            if !repeat {
+                self.action = action_for(code, binds);
+            }
             return true;
         }
         false
+    }
+
+    pub fn take_action(&mut self) -> Option<DebugAction> {
+        self.action.take()
     }
 
     pub fn release_keys(&mut self) {
@@ -422,14 +474,22 @@ impl DebugScreen {
     }
 }
 
-/// Horizontal and vertical reach of an axis of the crosshair gizmo, in window pixels, measured on
-/// the real client's frames (oracle run 50532798736, scenarios `10_gz_a` to `14_gz_e`).
-const AXIS_REACH: (f32, f32) = (7.0, 4.5);
+/// The length of an axis of the crosshair gizmo across the view, in window pixels, measured on the
+/// real client's frames (oracle run 50532798736, scenarios `10_gz_a` to `14_gz_e`).
+const AXIS_REACH: f32 = 7.0;
+/// Pixels from the centre that the gizmo can touch.
+const GIZMO_HALF: usize = 10;
+const GIZMO_SIDE: usize = GIZMO_HALF * 2;
 
-/// The three world axes as the camera sees them, drawn at the crosshair: X red, Y green, Z blue,
-/// each a 2 pixel line with a 1 pixel black outline.
-fn draw_axes(ui: &mut Ui, snapshot: &Snapshot) {
-    let (yaw, pitch) = (snapshot.yaw.to_radians(), snapshot.pitch.to_radians());
+/// The colour of each pixel around the window's centre, row by row from the top.
+type Gizmo = [[Option<u32>; GIZMO_SIDE]; GIZMO_SIDE];
+
+/// The three world axes as the camera sees them: X red, Y green, Z blue, each a 2 pixel line in a
+/// 4 pixel black one. A line covers the pixels whose centre lies in the rectangle from the centre
+/// to its tip, and is depth tested: its depth runs from 0 at the centre to how far the tip points
+/// away, and at equal depth the colours win over the black.
+fn gizmo(yaw: f32, pitch: f32) -> Gizmo {
+    let (yaw, pitch) = (yaw.to_radians(), pitch.to_radians());
     let forward = [
         -yaw.sin() * pitch.cos(),
         -pitch.sin(),
@@ -444,86 +504,94 @@ fn draw_axes(ui: &mut Ui, snapshot: &Snapshot) {
         right[2] * forward[0] - right[0] * forward[2],
         right[0] * forward[1] - right[1] * forward[0],
     ];
-    let (width, height) = ui.size();
-    let px = 1.0 / snapshot.gui_scale.max(1.0);
-    // The gizmo sits on the window's centre; its lines are 2 px thick, with a 1 px black outline
-    // along their sides but not at their ends (pixel grids of the real frames).
-    let (cx, cy) = (width / 2.0, height / 2.0);
-    // Depth tested like the real gizmo: the axis whose tip is farther from the camera is drawn
-    // first, so it hides under the fill and the wider black outline of the nearer ones (the axes
-    // only meet at the centre, so ordering whole lines equals a per pixel depth test).
     let axes = [
         ([1.0f32, 0.0, 0.0], 0xff0000),
         ([0.0, 1.0, 0.0], 0x00ff00),
-        ([0.0, 0.0, 1.0], 0x8080ff),
+        ([0.0, 0.0, 1.0], 0x7f7fff),
     ];
-    let mut lines = [(0.0f32, 0.0f32, 0.0f32, 0u32); 3];
-    for (slot, (axis, color)) in axes.into_iter().enumerate() {
-        let dot = |v: [f32; 3]| axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
-        lines[slot] = (
-            dot(forward),
-            dot(right) * AXIS_REACH.0,
-            -dot(up) * AXIS_REACH.1,
-            color,
-        );
-    }
-    // Far to near; stable for equal depths.
-    lines.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-    // Axes at nearly the same depth (within 0.15 along the view direction) draw all outlines
-    // first, so one axis's outline does not cut into another's fill near the centre (real frames
-    // a to c); an axis clearly nearer than another still draws its outline over it (d and e).
-    let mut start = 0;
-    while start < lines.len() {
-        let mut end = start + 1;
-        while end < lines.len() && (lines[end - 1].0 - lines[end].0).abs() < 0.15 {
-            end += 1;
-        }
-        for pass in 0..2 {
-            for &(_, dx, dy, color) in &lines[start..end] {
-                let len = (dx * dx + dy * dy).sqrt();
-                if len < 1.0 {
-                    continue;
-                }
-                // Flat ends: the outline is wider than the line along its sides only.
-                let (width, c) = if pass == 0 {
-                    (4.0, 0x000000)
-                } else {
-                    (2.0, color)
-                };
-                if dx.abs().min(dy.abs()) < 1.0 {
-                    ui.flat_line((cx, cy), (cx + dx * px, cy + dy * px), width * px, rgb(c));
-                    continue;
-                }
-                // A slanted line is drawn the way the real client rasterises it, as a chain of
-                // 2 px squares along the axis with a 4x2 or 2x4 black block behind each.
-                let steps = dx.abs().max(dy.abs()).round() as i32;
-                let (bw, bh) = if dx.abs() >= dy.abs() {
-                    (2.0, 4.0)
-                } else {
-                    (4.0, 2.0)
-                };
-                for step in 1..steps {
-                    let t = step as f32 / steps as f32;
-                    let (x, y) = ((dx * t).round(), (dy * t).round());
-                    let (w, h) = if pass == 0 { (bw, bh) } else { (2.0, 2.0) };
-                    ui.rect(
-                        cx + (x - w / 2.0) * px,
-                        cy + (y - h / 2.0) * px,
-                        w * px,
-                        h * px,
-                        rgb(c),
-                        0.0,
-                    );
+    let mut pixels: Gizmo = [[None; GIZMO_SIDE]; GIZMO_SIDE];
+    let mut depths = [[f32::INFINITY; GIZMO_SIDE]; GIZMO_SIDE];
+    for (width, outline) in [(4.0f32, true), (2.0, false)] {
+        for (axis, color) in axes {
+            let dot = |v: [f32; 3]| axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
+            let (dx, dy) = (dot(right) * AXIS_REACH, -dot(up) * AXIS_REACH);
+            let length = (dx * dx + dy * dy).sqrt();
+            if length < 0.5 {
+                continue;
+            }
+            let (ux, uy) = (dx / length, dy / length);
+            let depth = dot(forward);
+            for (row, (pixels, depths)) in pixels.iter_mut().zip(&mut depths).enumerate() {
+                for (column, (pixel, nearest)) in pixels.iter_mut().zip(depths).enumerate() {
+                    let x = column as f32 + 0.5 - GIZMO_HALF as f32;
+                    let y = row as f32 + 0.5 - GIZMO_HALF as f32;
+                    let along = x * ux + y * uy;
+                    let across = y * ux - x * uy;
+                    if along < -1e-3
+                        || along > length + 1e-3
+                        || across <= -width / 2.0
+                        || across > width / 2.0
+                    {
+                        continue;
+                    }
+                    let z = depth * (along / length).clamp(0.0, 1.0);
+                    if z <= *nearest + 5e-4 {
+                        *nearest = z;
+                        *pixel = Some(if outline { 0x000000 } else { color });
+                    }
                 }
             }
         }
-        start = end;
+    }
+    pixels
+}
+
+fn draw_axes(ui: &mut Ui, snapshot: &Snapshot) {
+    let (width, height) = ui.size();
+    let px = 1.0 / snapshot.gui_scale.max(1.0);
+    let left = width / 2.0 - GIZMO_HALF as f32 * px;
+    let top = height / 2.0 - GIZMO_HALF as f32 * px;
+    for (row, pixels) in gizmo(snapshot.yaw, snapshot.pitch).iter().enumerate() {
+        let mut start = 0;
+        for run in pixels.chunk_by(|a, b| a == b) {
+            if let Some(color) = run[0] {
+                ui.rect(
+                    left + start as f32 * px,
+                    top + row as f32 * px,
+                    run.len() as f32 * px,
+                    px,
+                    rgb(color),
+                    0.0,
+                );
+            }
+            start += run.len();
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_combination_asks_for_its_action_and_does_not_close_the_screen() {
+        let binds = ModernOptions::default();
+        let mut screen = DebugScreen::default();
+        assert!(!screen.key(KeyCode::KeyB, true, false, &binds));
+        screen.key(KeyCode::F3, true, false, &binds);
+        for (code, action) in [
+            (KeyCode::KeyB, DebugAction::Hitboxes),
+            (KeyCode::KeyG, DebugAction::ChunkBorders),
+            (KeyCode::KeyH, DebugAction::AdvancedTooltips),
+        ] {
+            assert!(screen.key(code, true, false, &binds));
+            assert_eq!(screen.take_action(), Some(action));
+            assert!(screen.key(code, true, true, &binds));
+            assert_eq!(screen.take_action(), None);
+        }
+        screen.key(KeyCode::F3, false, false, &binds);
+        assert!(!screen.shown());
+    }
 
     fn snapshot(target: Option<Target>) -> Snapshot {
         Snapshot {
@@ -579,6 +647,70 @@ mod tests {
         );
         assert_eq!(lines.left.last().unwrap(), "To edit: press [F3+F6]");
         assert_eq!(lines.right, [(VERSION.to_string(), TEXT_COLOR)]);
+    }
+
+    /// The pixels around the crosshair as letters, rows -7 to 6 and columns -8 to 7 from the
+    /// window's centre.
+    fn gizmo_rows(yaw: f32, pitch: f32) -> Vec<String> {
+        gizmo(yaw, pitch)[GIZMO_HALF - 7..GIZMO_HALF + 7]
+            .iter()
+            .map(|row| {
+                row[GIZMO_HALF - 8..GIZMO_HALF + 8]
+                    .iter()
+                    .map(|pixel| match pixel {
+                        Some(0x000000) => '#',
+                        Some(0xff0000) => 'R',
+                        Some(0x00ff00) => 'G',
+                        Some(_) => 'B',
+                        None => '.',
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The real client's pixels for the same two views (oracle run 50532798736, `10_gz_a` and
+    /// `12_gz_c`).
+    #[test]
+    fn the_crosshair_axes_cover_the_real_pixels() {
+        assert_eq!(
+            gizmo_rows(0.0, 0.0),
+            [
+                "......#GG#......",
+                "......#GG#......",
+                "......#GG#......",
+                "......#GG#......",
+                "......#GG#......",
+                ".######GG#......",
+                ".RRRRRRGG#......",
+                ".RRRRRRR........",
+                ".#######........",
+                "................",
+                "................",
+                "................",
+                "................",
+                "................",
+            ]
+        );
+        assert_eq!(
+            gizmo_rows(0.0, -45.0),
+            [
+                "................",
+                "................",
+                "......#GG#......",
+                "......#GG#......",
+                "......#GG#......",
+                ".#######G#......",
+                ".RRRRRRRG#......",
+                ".RRRRRRRB#......",
+                ".#######B#......",
+                "......#BB#......",
+                "......#BB#......",
+                "......#BB#......",
+                "................",
+                "................",
+            ]
+        );
     }
 
     #[test]

@@ -13,6 +13,7 @@ use std::time::Instant;
 use glam::{DVec3, Vec3};
 use mako_assets::Image;
 use mako_auth::texture_hash;
+use mako_mods::Placement;
 use mako_protocol::play::players::parse_textures;
 use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::login::ProfileProperty;
@@ -31,6 +32,7 @@ use rustc_hash::FxHashMap;
 use crate::chat::Span;
 use crate::font::{BitmapFont, Format};
 use crate::heads;
+use crate::hud_mods::element_rect;
 use crate::scoreboard_ui::{columns, ping_color, ping_icon, ping_text};
 use crate::text::{colored_glyphs, span_lines};
 use crate::ui_style::{BoardStyle, BossStyle, TabStyle};
@@ -39,6 +41,7 @@ use crate::v774_chat::{
     named, spans_width, wrap_spans,
 };
 use crate::v774_game::{default_skin_index, default_skin_model};
+use crate::widgets::Rect;
 
 type Lang = HashMap<String, String>;
 
@@ -1056,34 +1059,82 @@ impl Sidebar {
         }
     }
 
-    pub fn draw(&self, ui: &mut Ui, style: BoardStyle) {
-        if self.key.is_none() || style.hidden || (self.lines.is_empty() && self.title.is_empty()) {
-            return;
-        }
-        let base = ui.scale();
-        let scale = style.scale.clamp(0.5, 2.0);
-        if scale != 1.0 {
-            ui.set_scale(base * scale);
-        }
-        self.draw_at(ui, style);
-        ui.set_scale(base);
+    fn shown(&self, style: BoardStyle) -> bool {
+        self.key.is_some() && !style.hidden && (!self.lines.is_empty() || !self.title.is_empty())
     }
 
-    fn draw_at(&self, ui: &mut Ui, style: BoardStyle) {
-        let (w, h) = ui.size();
-        let (w, h) = (w.ceil(), h.ceil());
-        let width = if style.numbers {
+    fn row_width(&self, style: BoardStyle) -> f32 {
+        if style.numbers {
             self.width
         } else {
             self.plain_width
+        }
+    }
+
+    /// Where the sidebar is drawn and at what scale, on a screen of `screen` GUI pixels.
+    pub fn rect(
+        &self,
+        screen: (f32, f32),
+        style: BoardStyle,
+        placement: Option<Placement>,
+    ) -> Option<(Rect, f32)> {
+        if !self.shown(style) {
+            return None;
+        }
+        let rows = self.lines.len() as f32 * LINE;
+        let size = (self.row_width(style) + 4.0, rows + LINE + 1.0);
+        if let Some(placement) = placement {
+            return Some((element_rect(placement, size, screen), placement.scale));
+        }
+        let scale = style.scale.clamp(0.5, 2.0);
+        let (left, bottom) = self.origin((screen.0 / scale, screen.1 / scale), style);
+        let rect = Rect {
+            x: (left - 2.0) * scale,
+            y: (bottom - rows - LINE - 1.0) * scale,
+            w: size.0 * scale,
+            h: size.1 * scale,
         };
+        Some((rect, scale))
+    }
+
+    /// The left edge of the names and the bottom of the last row, at vanilla's place.
+    fn origin(&self, (w, h): (f32, f32), style: BoardStyle) -> (f32, f32) {
+        let (w, h) = (w.ceil(), h.ceil());
         let rows = self.lines.len() as f32 * LINE;
         let bottom = (h / 2.0).floor() + (rows / 3.0).floor() + (h * style.offset).round();
         let left = if style.left {
             SIDEBAR_MARGIN + 2.0
         } else {
-            w - width - SIDEBAR_MARGIN
+            w - self.row_width(style) - SIDEBAR_MARGIN
         };
+        (left, bottom)
+    }
+
+    /// `placement` is where the player moved the sidebar to; `None` keeps vanilla's place.
+    pub fn draw(&self, ui: &mut Ui, style: BoardStyle, placement: Option<Placement>) {
+        if !self.shown(style) {
+            return;
+        }
+        let base = ui.scale();
+        let moved = placement.and_then(|placement| self.rect(ui.size(), style, Some(placement)));
+        let scale = moved.map_or(style.scale.clamp(0.5, 2.0), |(_, scale)| scale);
+        if scale != 1.0 {
+            ui.set_scale(base * scale);
+        }
+        let origin = match moved {
+            Some((rect, _)) => (
+                rect.x / scale + 2.0,
+                rect.y / scale + self.lines.len() as f32 * LINE + LINE + 1.0,
+            ),
+            None => self.origin(ui.size(), style),
+        };
+        self.draw_at(ui, style, origin);
+        ui.set_scale(base);
+    }
+
+    fn draw_at(&self, ui: &mut Ui, style: BoardStyle, (left, bottom): (f32, f32)) {
+        let width = self.row_width(style);
+        let rows = self.lines.len() as f32 * LINE;
         let right = left + width + 2.0;
         let top = bottom - rows;
         let alpha = |a: f32| rgba(0, (a * style.background).min(1.0));
@@ -1141,6 +1192,15 @@ impl ShownBar {
     }
 }
 
+/// The filled part of a bar in pixels: any health above zero shows at least one.
+fn boss_fill(health: f32) -> f32 {
+    if health > 0.0 {
+        (health * (BOSS_WIDTH - 1.0)).floor() + 1.0
+    } else {
+        0.0
+    }
+}
+
 /// Boss bars in the order the server added them, easing toward a new health
 /// over a tenth of a second like vanilla's.
 #[derive(Debug, Default)]
@@ -1185,23 +1245,78 @@ impl BossBars {
         }
     }
 
-    pub fn draw(&self, ui: &mut Ui, now: Instant, style: BossStyle) {
+    /// The bars' bounds from their vanilla top centre, for `rows` of screen height.
+    fn bounds(&self, style: BossStyle, screen_height: f32) -> Rect {
+        let mut width = BOSS_WIDTH;
+        let mut shown = 0;
+        let mut y = BOSS_TOP + style.offset;
+        for bar in &self.bars {
+            if style.name {
+                width = width.max(bar.title_width);
+            }
+            shown += 1;
+            y += BOSS_STEP;
+            if y >= screen_height / 3.0 {
+                break;
+            }
+        }
+        let title = if style.name { LINE } else { 0.0 };
+        Rect {
+            x: -(width / 2.0).floor(),
+            y: -title,
+            w: width,
+            h: (shown.max(1) - 1) as f32 * BOSS_STEP + BOSS_HEIGHT + title,
+        }
+    }
+
+    /// Where the bars are drawn and at what scale, on a screen of `screen` GUI pixels.
+    pub fn rect(
+        &self,
+        screen: (f32, f32),
+        style: BossStyle,
+        placement: Option<Placement>,
+    ) -> Option<(Rect, f32)> {
+        if self.bars.is_empty() || style.hidden {
+            return None;
+        }
+        let scale = placement.map_or(style.scale.clamp(0.5, 2.0), |p| p.scale);
+        let bounds = self.bounds(style, screen.1 / scale);
+        if let Some(placement) = placement {
+            return Some((element_rect(placement, (bounds.w, bounds.h), screen), scale));
+        }
+        let center = ((screen.0 / scale).ceil() / 2.0).floor();
+        let rect = Rect {
+            x: (center + bounds.x) * scale,
+            y: (BOSS_TOP + style.offset + bounds.y) * scale,
+            w: bounds.w * scale,
+            h: bounds.h * scale,
+        };
+        Some((rect, scale))
+    }
+
+    /// `placement` is where the player moved the bars to; `None` keeps vanilla's place.
+    pub fn draw(&self, ui: &mut Ui, now: Instant, style: BossStyle, placement: Option<Placement>) {
         if self.bars.is_empty() || style.hidden {
             return;
         }
         let base = ui.scale();
-        let scale = style.scale.clamp(0.5, 2.0);
+        let moved = placement.and_then(|placement| self.rect(ui.size(), style, Some(placement)));
+        let scale = moved.map_or(style.scale.clamp(0.5, 2.0), |(_, scale)| scale);
         if scale != 1.0 {
             ui.set_scale(base * scale);
         }
         let (w, h) = ui.size();
-        let center = (w.ceil() / 2.0).floor();
+        let (center, top) = match moved {
+            Some((rect, _)) => {
+                let bounds = self.bounds(style, h);
+                (rect.x / scale - bounds.x, rect.y / scale - bounds.y)
+            }
+            None => ((w.ceil() / 2.0).floor(), BOSS_TOP + style.offset),
+        };
         let x = center - (BOSS_WIDTH / 2.0).floor();
-        let mut y = BOSS_TOP + style.offset;
+        let mut y = top;
         for bar in &self.bars {
-            let fill = (bar.progress(now) * (BOSS_WIDTH + 1.0))
-                .floor()
-                .min(BOSS_WIDTH);
+            let fill = boss_fill(bar.progress(now));
             let colour = bar.color * 2;
             let notch = bar.notches.map(|n| (BOSS_COLOURS.len() + n) * 2);
             ui.sprite(
@@ -1247,7 +1362,7 @@ impl BossBars {
                 draw_spans(ui, (tx, y - LINE), &bar.title, 1.0, true);
             }
             y += BOSS_STEP;
-            if y >= h / 3.0 {
+            if y - top + BOSS_TOP + style.offset >= (h / 3.0).floor() {
                 break;
             }
         }
@@ -1777,6 +1892,7 @@ mod tests {
             on_ground: true,
             data: 0,
             passengers: Vec::new(),
+            leash_holder: None,
             attributes: FxHashMap::default(),
             effects: FxHashMap::default(),
             metadata: FxHashMap::default(),
@@ -1954,6 +2070,7 @@ mod tests {
             on_ground: true,
             data: 0,
             passengers: Vec::new(),
+            leash_holder: None,
             attributes: FxHashMap::default(),
             effects: FxHashMap::default(),
             metadata: FxHashMap::default(),
@@ -2070,6 +2187,14 @@ mod tests {
     }
 
     #[test]
+    fn a_boss_bar_shows_a_pixel_for_any_health() {
+        assert_eq!(boss_fill(0.0), 0.0);
+        assert_eq!(boss_fill(0.001), 1.0);
+        assert_eq!(boss_fill(0.5), 91.0);
+        assert_eq!(boss_fill(1.0), BOSS_WIDTH);
+    }
+
+    #[test]
     fn the_sidebar_measures_and_draws_and_boss_bars_ease() {
         let mut world = world();
         let board = &mut world.ui.scoreboard;
@@ -2087,7 +2212,18 @@ mod tests {
         assert_eq!(sidebar.lines.len(), 2);
         assert_eq!(plain_text(&sidebar.lines[0].name), "p02");
         assert!(sidebar.width >= sidebar.lines[0].name_width + sidebar.lines[0].score_width);
-        sidebar.draw(&mut ui, crate::ui_style::UiStyle::default().board);
+        let board_style = crate::ui_style::UiStyle::default().board;
+        sidebar.draw(&mut ui, board_style, None);
+        let corner = Placement {
+            x: 0.0,
+            y: 0.0,
+            scale: 1.0,
+        };
+        let screen = ui.size();
+        let (vanilla, _) = sidebar.rect(screen, board_style, None).unwrap();
+        let (moved, scale) = sidebar.rect(screen, board_style, Some(corner)).unwrap();
+        assert_eq!((moved.w, moved.h, scale), (vanilla.w, vanilla.h, 1.0));
+        assert!(moved.x < 3.0 && moved.y < 3.0 && vanilla.x > screen.0 / 2.0);
 
         let now = Instant::now();
         world.ui.apply_boss_event(&BossEvent {
@@ -2113,6 +2249,11 @@ mod tests {
         assert!((bosses.bars[0].progress(halfway) - 0.75).abs() < 1e-3);
         let done = now + std::time::Duration::from_millis(200);
         assert_eq!(bosses.bars[0].progress(done), 0.5);
-        bosses.draw(&mut ui, done, crate::ui_style::UiStyle::default().boss);
+        let boss_style = crate::ui_style::UiStyle::default().boss;
+        bosses.draw(&mut ui, done, boss_style, None);
+        let (vanilla, _) = bosses.rect(screen, boss_style, None).unwrap();
+        let (moved, _) = bosses.rect(screen, boss_style, Some(corner)).unwrap();
+        assert_eq!((moved.w, moved.h), (vanilla.w, vanilla.h));
+        assert!(moved.y < 3.0 && vanilla.x > moved.x);
     }
 }

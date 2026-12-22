@@ -123,3 +123,15 @@ export function catalogNote(result, shown, total = result.catalog.length) {
 export function isPackageName(name) {
   return /\.mpk$/i.test(name);
 }
+
+export function packageRefusal(name) {
+  if (isPackageName(name)) return null;
+  if (/\.jar$/i.test(name)) {
+    return "That is a Java mod (.jar). Mako is not written in Java and cannot run it. It takes Mako mods (.mpk).";
+  }
+  return "Choose a Mako mod, a .mpk file.";
+}
+
+export const PACKAGE_PICKER = {
+  types: [{ description: "Mako mod (.mpk)", accept: { "application/octet-stream": [".mpk"] } }],
+};

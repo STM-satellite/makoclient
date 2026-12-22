@@ -568,10 +568,6 @@ fn crafting_matches_the_real_server() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    // Known, written in the checklist row: the real server gives a taken extended map a new id
-    // (0 here, the first fresh one) and its own data; this server holds no map data and keeps
-    // the id.
-    mismatches.retain(|m| !m.starts_with("c15_map_extend") || !m.contains("cursor"));
     assert!(
         mismatches.is_empty(),
         "components differ from the real server:\n{}",

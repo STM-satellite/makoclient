@@ -1,0 +1,152 @@
+{
+ "name": "chat_scroll",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "tellraw @a {\"text\":\"Scroll line 01\"}",
+    "tellraw @a {\"text\":\"Scroll line 02\"}",
+    "tellraw @a {\"text\":\"Scroll line 03\"}",
+    "tellraw @a {\"text\":\"Scroll line 04\"}",
+    "tellraw @a {\"text\":\"Scroll line 05\"}",
+    "tellraw @a {\"text\":\"Scroll line 06\"}",
+    "tellraw @a {\"text\":\"Scroll line 07\"}",
+    "tellraw @a {\"text\":\"Scroll line 08\"}",
+    "tellraw @a {\"text\":\"Scroll line 09\"}",
+    "tellraw @a {\"text\":\"Scroll line 10\"}",
+    "tellraw @a {\"text\":\"Scroll line 11\"}",
+    "tellraw @a {\"text\":\"Scroll line 12\"}",
+    "tellraw @a {\"text\":\"Scroll line 13\"}",
+    "tellraw @a {\"text\":\"Scroll line 14\"}",
+    "tellraw @a {\"text\":\"Scroll line 15\"}",
+    "tellraw @a {\"text\":\"Scroll line 16\"}",
+    "tellraw @a {\"text\":\"Scroll line 17\"}",
+    "tellraw @a {\"text\":\"Scroll line 18\"}",
+    "tellraw @a {\"text\":\"Scroll line 19\"}",
+    "tellraw @a {\"text\":\"Scroll line 20\"}",
+    "tellraw @a {\"text\":\"Scroll line 21\"}",
+    "tellraw @a {\"text\":\"Scroll line 22\"}",
+    "tellraw @a {\"text\":\"Scroll line 23\"}",
+    "tellraw @a {\"text\":\"Scroll line 24\"}",
+    "tellraw @a {\"text\":\"Scroll line 25\"}",
+    "tellraw @a {\"text\":\"Scroll line 26\"}",
+    "tellraw @a {\"text\":\"Scroll line 27\"}",
+    "tellraw @a {\"text\":\"Scroll line 28\"}",
+    "tellraw @a {\"text\":\"Scroll line 29\"}",
+    "tellraw @a {\"text\":\"Scroll line 30\"}",
+    "tellraw @a {\"text\":\"Scroll line 31\"}",
+    "tellraw @a {\"text\":\"Scroll line 32\"}",
+    "tellraw @a {\"text\":\"Scroll line 33\"}",
+    "tellraw @a {\"text\":\"Scroll line 34\"}",
+    "tellraw @a {\"text\":\"Scroll line 35\"}",
+    "tellraw @a {\"text\":\"Scroll line 36\"}",
+    "tellraw @a {\"text\":\"Scroll line 37\"}",
+    "tellraw @a {\"text\":\"Scroll line 38\"}",
+    "tellraw @a {\"text\":\"Scroll line 39\"}",
+    "tellraw @a {\"text\":\"Scroll line 40\"}"
+   ]
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "scroll": 1
+   }
+  },
+  {
+   "tick": 30,
+   "ui": {
+    "scroll": 1
+   }
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "tellraw @a {\"text\":\"Arrived while scrolled\"}"
+   ]
+  },
+  {
+   "tick": 50,
+   "ui": {
+    "scroll": 10
+   }
+  },
+  {
+   "tick": 52,
+   "ui": {
+    "scroll": 10
+   }
+  },
+  {
+   "tick": 54,
+   "ui": {
+    "scroll": 10
+   }
+  },
+  {
+   "tick": 56,
+   "ui": {
+    "scroll": 10
+   }
+  },
+  {
+   "tick": 58,
+   "ui": {
+    "scroll": 10
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 16,
+   "keys": "",
+   "chat": true,
+   "screenshot": "bottom"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "chat": true,
+   "screenshot": "up1"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "chat": true,
+   "screenshot": "up2"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "chat": true,
+   "screenshot": "arrived"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "chat": true,
+   "screenshot": "top"
+  }
+ ]
+}

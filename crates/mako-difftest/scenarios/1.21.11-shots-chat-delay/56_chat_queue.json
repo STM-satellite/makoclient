@@ -1,0 +1,61 @@
+{
+ "name": "chat_queue",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "chatDelay": 3.0
+ },
+ "events": [
+  {
+   "tick": 12,
+   "commands": [
+    "say one",
+    "say two",
+    "say three",
+    "tellraw @a {\"text\":\"System line\"}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "base"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t1"
+  },
+  {
+   "ticks": 44,
+   "keys": "",
+   "screenshot": "t2"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "t3"
+  }
+ ]
+}

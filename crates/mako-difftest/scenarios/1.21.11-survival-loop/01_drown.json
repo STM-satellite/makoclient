@@ -1,0 +1,137 @@
+{
+ "name": "01_drown",
+ "received_wire": true,
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    6,
+    12
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    1,
+    4,
+    0
+   ],
+   "to": [
+    1,
+    5,
+    0
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    0
+   ],
+   "to": [
+    -1,
+    5,
+    0
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    0,
+    4,
+    1
+   ],
+   "to": [
+    0,
+    5,
+    1
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -1
+   ],
+   "to": [
+    0,
+    5,
+    -1
+   ],
+   "state": "minecraft:glass"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect clear @p minecraft:fire_resistance",
+    "xp add @p 40 points"
+   ]
+  },
+  {
+   "tick": 5,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     0
+    ],
+    "state": "minecraft:water"
+   }
+  },
+  {
+   "tick": 5,
+   "server_block": {
+    "pos": [
+     0,
+     5,
+     0
+    ],
+    "state": "minecraft:water"
+   }
+  },
+  {
+   "tick": 620,
+   "respawn": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 660,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "xp set @p 0 points",
+  "xp set @p 0 levels"
+ ]
+}

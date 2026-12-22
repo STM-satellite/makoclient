@@ -1014,7 +1014,7 @@ fn stand_in_avatar() -> Vec<u8> {
 }
 
 fn store_creators_catalog() {
-    use crate::cosmetics::{Catalog, Creator, CreatorLinks};
+    use crate::cosmetics::{Catalog, Collection, Creator, CreatorLinks};
     let picture: std::sync::Arc<[u8]> = stand_in_avatar().into();
     let creator = |id: &str, name: &str, avatar: Option<std::sync::Arc<[u8]>>| Creator {
         id: id.into(),
@@ -1030,7 +1030,54 @@ fn store_creators_catalog() {
             creator("neo", "M00nNeo", Some(picture)),
             creator("straw", "strawbariz", None),
         ],
+        collections: vec![Collection {
+            id: "sample".into(),
+            title: "Sample collection".into(),
+            subtitle: "Only in this screenshot scene".into(),
+            banner: None,
+            items: std::sync::Arc::from(
+                ["mako_beta", "hat_top_hat", "hat_halo"].map(std::sync::Arc::<str>::from),
+            ),
+            order: 0,
+        }],
         ..Catalog::default()
+    });
+}
+
+/// A signed-in player with some coins, so the Store shows its real states without a server.
+fn store_wallet(scene: &str) {
+    if scene == "store-signed-out" {
+        return;
+    }
+    let daily = mako_auth::EarnRule {
+        id: "daily".into(),
+        coins: Some(25),
+        max: Some(50),
+        step: Some(5),
+        every: Some("day".into()),
+        per_minutes: None,
+        max_per_day: None,
+        via: None,
+    };
+    let playtime = mako_auth::EarnRule {
+        id: "playtime".into(),
+        coins: Some(10),
+        max: None,
+        step: None,
+        every: None,
+        per_minutes: Some(30),
+        max_per_day: Some(60),
+        via: None,
+    };
+    crate::coins::set_status(mako_auth::CoinStatus {
+        balance: if scene == "store-short" { 455 } else { 1_240 },
+        earned_today: 65,
+        daily_cap: 60,
+        streak: 3,
+        daily_claimed: true,
+        next_daily_at: 0,
+        next_daily_coins: 40,
+        earn: vec![daily, playtime],
     });
 }
 
@@ -1078,8 +1125,21 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         | "inventory-hud-editor"
         | "hud-editor-sakura"
         | "hub-sakura" => Some(ModPage::HudEditor),
-        "store" | "store-coins" | "store-explore" => Some(ModPage::Store),
+        "store" | "store-coins" | "store-explore" | "store-signed-out" => {
+            store_wallet(name);
+            Some(ModPage::Store)
+        }
+        "store-item" | "store-confirm" | "store-short" | "store-earn" | "store-search" => {
+            store_wallet(name);
+            Some(ModPage::Store)
+        }
+        "store-collections" | "store-collection" => {
+            store_wallet(name);
+            store_creators_catalog();
+            Some(ModPage::Store)
+        }
         "store-creators" | "store-creator" => {
+            store_wallet(name);
             store_creators_catalog();
             Some(ModPage::Store)
         }
@@ -1088,6 +1148,7 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
             set_owned(Owned::from_items(["beta", "mako_beta"]));
             set(CapeChoice::from_item("mako_beta").unwrap_or_default());
             set_claim(Claim::Done("Claimed: Beta access, Mako Beta.".into()));
+            store_wallet(name);
             Some(ModPage::Store)
         }
         "locker" | "locker-hats" => {
@@ -4280,6 +4341,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 | "title-winter"
                 | "title-import"
                 | "title-safe-mode"
+                | "title-software-renderer"
         )
     ) || (scene.name == Some("title-panorama") && !panorama_ready)
     {
@@ -4335,6 +4397,16 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             Some("store-explore") => menu.open_store_view(crate::mod_menu::StoreView::Explore),
             Some("store-creators") => menu.open_store_view(crate::mod_menu::StoreView::Creators),
             Some("store-creator") => menu.open_store_view(crate::mod_menu::StoreView::Creator(0)),
+            Some("store-earn") => menu.open_store_view(crate::mod_menu::StoreView::Coins),
+            Some("store-search") => menu.set_store_query("gold"),
+            Some("store-item" | "store-short") => menu.open_store_hat("hat_shark_beanie", false),
+            Some("store-confirm") => menu.open_store_hat("hat_shark_beanie", true),
+            Some("store-collections") => {
+                menu.open_store_view(crate::mod_menu::StoreView::Collections);
+            }
+            Some("store-collection") => {
+                menu.open_store_view(crate::mod_menu::StoreView::Collection(0));
+            }
             _ => {}
         }
         if let Some((x, y)) = scene.cursor {
@@ -4445,6 +4517,13 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         }
         hud.set_cursor(8.0, ui.size().1 - 44.0);
     }
+    if scene.name == Some("chat-closed") {
+        for text in ["<Steve> anyone here?", "<Harbor> yes, this line shows"] {
+            let message = serde_json::json!({ "text": text });
+            let pieces = crate::chat::parse_styled(&message.to_string(), &lang);
+            hud.push_chat_styled(&pieces, 0, Instant::now());
+        }
+    }
     if scene.name == Some("sign-editor") {
         let lines = [
             "Mako".to_string(),
@@ -4477,6 +4556,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         hud.editing_layout = mod_scene.as_ref().is_some_and(|(_, menu)| menu.is_some());
         let crosshair = mod_scene.as_ref().and_then(|(mods, _)| mods.crosshair);
         hud.draw(ui, &info, &inventory, Instant::now(), crosshair, None);
+        hud.draw_chat_overlay(ui, Instant::now());
     }
     let mut health_preview = None;
     let mut locker_preview = None;
@@ -4563,6 +4643,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         | "title-winter"
         | "title-import"
         | "title-safe-mode"
+        | "title-software-renderer"
         | "servers"
         | "servers-drag"
         | "servers-hover"
@@ -4596,7 +4677,12 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 crate::importer::OFFER.replace("{label}", "Lunar Client"),
             ));
         }
-        title.set_safe_mode_notice(name == "title-safe-mode");
+        if name == "title-safe-mode" {
+            title.show_notice(&crate::safe_mode::NOTICE);
+        }
+        if name == "title-software-renderer" {
+            title.show_notice(&crate::software_renderer::NOTICE);
+        }
         if name == "title-hover"
             && let Some((x, y)) =
                 title.button_center((width as f32 / scale, height as f32 / scale), "Mods")

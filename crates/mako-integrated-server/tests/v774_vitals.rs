@@ -12,8 +12,8 @@ use mako_protocol::v774::PROTOCOL;
 use mako_protocol::v774::chunk::ChunkData;
 use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
-use mako_protocol::v774::entities::clientbound::HurtAnimation;
 use mako_protocol::v774::entities::serverbound::PlayerAction;
+use mako_protocol::v774::hud::clientbound::DamageEvent;
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
@@ -91,7 +91,7 @@ impl Client {
             play_cb::SetHealth::ID => {
                 self.health = Some(play_cb::SetHealth::decode(payload).unwrap());
             }
-            HurtAnimation::ID => self.hurts += 1,
+            DamageEvent::ID => self.hurts += 1,
             _ => return false,
         }
         true

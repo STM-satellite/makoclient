@@ -1,0 +1,72 @@
+{
+ "name": "chat_queue_click",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "chatDelay": 3.0
+ },
+ "events": [
+  {
+   "tick": 12,
+   "commands": [
+    "say one",
+    "say two",
+    "say three"
+   ]
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -200,
+    "y": 204,
+    "button": 0
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "base"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "chat": true,
+   "screenshot": "before"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "chat": true,
+   "screenshot": "after"
+  }
+ ]
+}

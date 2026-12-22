@@ -1,0 +1,117 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "toast_times",
+  "stage": "play",
+  "config": [],
+  "enforce_secure_chat": false,
+  "script": [],
+  "steps": [
+   {
+    "tick": 1,
+    "do": "shot",
+    "name": "t001"
+   },
+   {
+    "tick": 3,
+    "do": "shot",
+    "name": "t003"
+   },
+   {
+    "tick": 5,
+    "do": "shot",
+    "name": "t005"
+   },
+   {
+    "tick": 8,
+    "do": "shot",
+    "name": "t008"
+   },
+   {
+    "tick": 11,
+    "do": "shot",
+    "name": "t011"
+   },
+   {
+    "tick": 14,
+    "do": "shot",
+    "name": "t014"
+   },
+   {
+    "tick": 30,
+    "do": "shot",
+    "name": "t030"
+   },
+   {
+    "tick": 100,
+    "do": "shot",
+    "name": "t100"
+   },
+   {
+    "tick": 180,
+    "do": "shot",
+    "name": "t180"
+   },
+   {
+    "tick": 190,
+    "do": "shot",
+    "name": "t190"
+   },
+   {
+    "tick": 200,
+    "do": "shot",
+    "name": "t200"
+   },
+   {
+    "tick": 204,
+    "do": "shot",
+    "name": "t204"
+   },
+   {
+    "tick": 208,
+    "do": "shot",
+    "name": "t208"
+   },
+   {
+    "tick": 212,
+    "do": "shot",
+    "name": "t212"
+   },
+   {
+    "tick": 216,
+    "do": "shot",
+    "name": "t216"
+   },
+   {
+    "tick": 220,
+    "do": "shot",
+    "name": "t220"
+   },
+   {
+    "tick": 226,
+    "do": "shot",
+    "name": "t226"
+   },
+   {
+    "tick": 240,
+    "do": "shot",
+    "name": "t240"
+   },
+   {
+    "tick": 260,
+    "do": "shot",
+    "name": "t260"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 280
+ }
+]

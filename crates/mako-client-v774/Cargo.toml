@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+jiff.workspace = true
 anyhow.workspace = true
 base64.workspace = true
 glam.workspace = true
@@ -15,6 +16,7 @@ mako-assets.workspace = true
 mako-audio.workspace = true
 mako-auth.workspace = true
 mako-client-base.workspace = true
+mako-client-survival.workspace = true
 mako-integrated-server.workspace = true
 mako-inventory.workspace = true
 mako-mods.workspace = true

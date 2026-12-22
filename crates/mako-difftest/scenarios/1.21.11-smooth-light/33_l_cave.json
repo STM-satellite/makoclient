@@ -1,0 +1,174 @@
+{
+ "name": "33_l_cave",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -7,
+    3,
+    -3
+   ],
+   "to": [
+    7,
+    9,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -2
+   ],
+   "to": [
+    4,
+    6,
+    13
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -1,
+    7,
+    3
+   ],
+   "to": [
+    2,
+    7,
+    9
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    7
+   ],
+   "to": [
+    -3,
+    4,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    6
+   ],
+   "to": [
+    3,
+    6,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    4,
+    10
+   ],
+   "to": [
+    4,
+    4,
+    13
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    5,
+    11
+   ],
+   "to": [
+    4,
+    5,
+    13
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    11
+   ],
+   "to": [
+    -1,
+    6,
+    11
+   ],
+   "state": "minecraft:oak_log"
+  },
+  {
+   "from": [
+    0,
+    4,
+    8
+   ],
+   "to": [
+    0,
+    4,
+    8
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    -4,
+    5,
+    4
+   ],
+   "to": [
+    -4,
+    5,
+    4
+   ],
+   "state": "minecraft:wall_torch[facing=east]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -16 0 -12 16 12 34 minecraft:plains",
+    "time set 18000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 300,
+   "keys": "",
+   "screenshot": "view"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "right",
+   "yaw": 40.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "left",
+   "yaw": -40.0,
+   "pitch": 10.0
+  }
+ ]
+}

@@ -904,8 +904,8 @@ fn the_effect_swirl_matches_the_real_one() {
     let births = real["births"].as_array().unwrap().len() as f64;
     let rate = births / real_ticks;
     let (speed, strength) = (
-        more::effect_colour(1).unwrap(),
-        more::effect_colour(5).unwrap(),
+        more::effect_colour("minecraft:speed").unwrap(),
+        more::effect_colour("minecraft:strength").unwrap(),
     );
     let mut effects = Effects::new(77);
     let ticks = 4000;

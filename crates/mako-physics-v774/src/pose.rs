@@ -154,6 +154,7 @@ mod tests {
             on_ground: true,
             data: 0,
             passengers: Vec::new(),
+            leash_holder: None,
             attributes: Default::default(),
             effects: Default::default(),
             metadata: Default::default(),

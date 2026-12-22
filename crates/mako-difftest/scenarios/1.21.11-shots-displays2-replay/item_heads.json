@@ -1,0 +1,50 @@
+{
+ "name": "item_heads",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:item_display 2.0 5.0 4.0 {item:{id:\"minecraft:iron_sword\",count:1,components:{\"minecraft:enchantment_glint_override\":true}},item_display:\"fixed\"}",
+    "summon minecraft:item_display 0.5 5.0 4.0 {item:{id:\"minecraft:player_head\",count:1},item_display:\"fixed\"}",
+    "summon minecraft:item_display -1.0 5.0 4.0 {item:{id:\"minecraft:zombie_head\",count:1},item_display:\"fixed\"}",
+    "summon minecraft:item_display -2.5 5.0 4.0 {item:{id:\"minecraft:player_head\",count:1},item_display:\"ground\"}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

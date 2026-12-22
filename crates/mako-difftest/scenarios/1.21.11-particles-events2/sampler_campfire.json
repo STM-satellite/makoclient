@@ -1,0 +1,138 @@
+{
+ "name": "sampler_campfire",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    5
+   ],
+   "to": [
+    -4,
+    3,
+    5
+   ],
+   "state": "minecraft:hay_block"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    5
+   ],
+   "to": [
+    -4,
+    4,
+    5
+   ],
+   "state": "minecraft:campfire[lit=true]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    5
+   ],
+   "to": [
+    0,
+    4,
+    5
+   ],
+   "state": "minecraft:campfire[lit=true]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    5
+   ],
+   "to": [
+    4,
+    4,
+    5
+   ],
+   "state": "minecraft:soul_campfire[lit=true]"
+  },
+  {
+   "from": [
+    8,
+    4,
+    5
+   ],
+   "to": [
+    8,
+    4,
+    5
+   ],
+   "state": "minecraft:spawner"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    5
+   ],
+   "to": [
+    -8,
+    4,
+    5
+   ],
+   "state": "minecraft:trial_spawner[trial_spawner_state=active]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    10
+   ],
+   "to": [
+    0,
+    4,
+    10
+   ],
+   "state": "minecraft:vault"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 600,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 3,
+   "commands": [
+    "data merge block 0 4 5 {Items:[{Slot:0b,id:\"minecraft:porkchop\",count:1},{Slot:2b,id:\"minecraft:beef\",count:1}],CookingTotalTimes:[10000,10000,10000,10000]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "fill -24 4 -10 24 12 40 minecraft:air",
+  "kill @e[type=!player]"
+ ]
+}

@@ -1,0 +1,62 @@
+{
+ "name": "03_advanced_tooltip",
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "ui": {
+    "open": "f3_advanced"
+   }
+  },
+  {
+   "tick": 10,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 15,
+   "ui": {
+    "mouse": "move",
+    "x": 16,
+    "y": 150
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "hover"
+  }
+ ]
+}

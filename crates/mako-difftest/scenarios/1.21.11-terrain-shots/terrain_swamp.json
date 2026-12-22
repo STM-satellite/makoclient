@@ -1,0 +1,37 @@
+{
+ "name": "terrain_swamp",
+ "harness_generated": {
+  "seed": 731,
+  "radius": 6
+ },
+ "harness_hold_player": true,
+ "start": {
+  "x": 0.5,
+  "y": 136.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 22.0
+ },
+ "blocks": [
+  {
+   "from": [
+    0,
+    135,
+    0
+   ],
+   "to": [
+    0,
+    135,
+    0
+   ],
+   "state": "minecraft:glass"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": "",
+   "screenshot": "view"
+  }
+ ]
+}

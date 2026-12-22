@@ -1,0 +1,1 @@
+{"display":{"icon":{"id":"minecraft:gold_ingot"},"title":{"text":"Tab 17"},"description":{"text":"d"},"frame":"task","show_toast":false,"announce_to_chat":false,"hidden":false,"background":"minecraft:gui/advancements/backgrounds/nether"},"criteria":{"x":{"trigger":"minecraft:impossible"}}}

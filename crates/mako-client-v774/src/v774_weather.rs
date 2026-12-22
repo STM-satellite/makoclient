@@ -49,8 +49,8 @@ const DRY: Climate = Climate {
     precipitation: false,
 };
 
-/// Temperature and precipitation of a 1.21.11 biome by registry name. Names
-/// this table does not know get the plains climate.
+/// Temperature and precipitation of a vanilla 1.21.11 biome by registry name,
+/// for a server that sends no biome data. Unknown names get the plains climate.
 fn biome_climate(name: &str) -> Climate {
     let name = name.strip_prefix("minecraft:").unwrap_or(name);
     match name {
@@ -88,6 +88,21 @@ fn biome_climate(name: &str) -> Climate {
         "stony_peaks" => climate(1.0),
         _ => climate(0.8),
     }
+}
+
+/// The climate the server's registry gives the biome with this id, or the
+/// built-in one of its name when the server sends no data.
+fn registry_climate(world: &World, id: i32) -> Climate {
+    if let Some(info) = world.registries.biome_info(id) {
+        return Climate {
+            temperature: info.temperature,
+            precipitation: info.precipitation,
+        };
+    }
+    world
+        .registries
+        .name(REGISTRY_BIOME, id)
+        .map_or(climate(0.8), biome_climate)
 }
 
 /// Whether a block of this kind stops falling rain: it blocks movement or
@@ -274,10 +289,7 @@ impl Weather {
         if let Some(Some(known)) = self.climates.get(index) {
             return *known;
         }
-        let found = world
-            .registries
-            .name(REGISTRY_BIOME, id as i32)
-            .map_or(climate(0.8), biome_climate);
+        let found = registry_climate(world, id as i32);
         if index < 4096 {
             if self.climates.len() <= index {
                 self.climates.resize(index + 1, None);
@@ -506,6 +518,25 @@ mod tests {
         Weather {
             columns,
             ..Weather::default()
+        }
+    }
+
+    #[test]
+    fn the_built_in_climates_are_the_real_clients() {
+        let data: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/traces/1.21.11-sound-music3/registry.json"
+        ))
+        .unwrap();
+        let biomes = data["minecraft:worldgen/biome"].as_object().unwrap();
+        assert_eq!(biomes.len(), 65);
+        for (name, entry) in biomes {
+            let ours = biome_climate(name);
+            let rains = entry["has_precipitation"].as_bool().unwrap();
+            assert_eq!(ours.precipitation, rains, "{name}");
+            if rains {
+                let real = entry["temperature"].as_f64().unwrap() as f32;
+                assert_eq!(ours.temperature, real, "{name}");
+            }
         }
     }
 

@@ -1,0 +1,95 @@
+{
+ "harness_cursor": [213.5, 120],
+ "name": "tooltip_inventory_scale2",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "inventory": [
+  {
+   "slot": 0,
+   "item": "minecraft:cobblestone",
+   "count": 32
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:diamond",
+   "count": 3
+  },
+  {
+   "slot": 11,
+   "item": "minecraft:oak_planks",
+   "count": 7
+  },
+  {
+   "slot": 26,
+   "item": "minecraft:apple",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 12,
+   "ui": {
+    "mouse": "move",
+    "x": 16,
+    "y": 150,
+    "button": 0
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "cartography"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:filled_map",
+   "count": 1,
+   "map_id": 112
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:paper",
+   "count": 4
+  }
+ ],
+ "maps": [
+  {
+   "id": 112,
+   "pattern": "palette",
+   "scale": 2,
+   "x": 0,
+   "z": 0,
+   "unlocked": true
+  }
+ ]
+}

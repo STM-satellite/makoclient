@@ -1,0 +1,922 @@
+acacia_boat|0|C|N lead
+acacia_boat|10000|P|N lead
+acacia_boat|80000|C
+acacia_boat|50000|-|C shears
+acacia_chest_boat|0|C|N lead
+acacia_chest_boat|80000|C
+allay|0|C|N lead spawn_egg|P empty empty_off
+allay|400|P|C empty name_tag+name|N lead spawn_egg
+allay|80000|C|N spawn_egg
+armadillo|0|P|C brush name_tag+name|N lead spawn_egg spider_eye
+armadillo|1|-|C spider_eye|P brush
+armadillo|8|-|C shears
+armadillo|40000|-|C shears
+armadillo|80000|C|N spawn_egg
+armadillo|48|-|P shears
+armadillo|10008|-|P shears
+armadillo|80048|-|C shears
+armadillo|90008|-|C shears
+armor_stand|0|A|C name_tag+name|P name_tag
+axolotl|0|P|C name_tag+name water_bucket|N lead spawn_egg tropical_fish_bucket
+axolotl|1|-|C tropical_fish_bucket
+axolotl|8|-|C shears
+axolotl|40000|-|C shears
+axolotl|80000|C|N spawn_egg
+axolotl|48|-|P shears
+axolotl|10008|-|P shears
+axolotl|80048|-|C shears
+axolotl|90008|-|C shears
+bamboo_chest_raft|0|C|N lead
+bamboo_chest_raft|80000|C
+bamboo_raft|0|C|N lead
+bamboo_raft|10000|P|N lead
+bamboo_raft|80000|C
+bamboo_raft|50000|-|C shears
+bat|0|P|C name_tag+name|N lead spawn_egg
+bat|8|-|C shears
+bat|40000|-|C shears
+bat|80000|C|N spawn_egg
+bat|48|-|P shears
+bat|10008|-|P shears
+bat|80048|-|C shears
+bat|90008|-|C shears
+bee|0|P|C name_tag+name open_eyeblossom wither_rose|N allium azure_bluet blue_orchid cactus_flower cherry_leaves chorus_flower cornflower dandelion flowering_azalea flowering_azalea_leaves lead lilac lily_of_the_valley mangrove_propagule orange_tulip oxeye_daisy peony pink_petals pink_tulip pitcher_plant poppy red_tulip rose_bush spawn_egg spore_blossom sunflower torchflower white_tulip wildflowers
+bee|1|-|C allium azure_bluet blue_orchid cactus_flower cherry_leaves chorus_flower cornflower dandelion flowering_azalea flowering_azalea_leaves lilac lily_of_the_valley mangrove_propagule orange_tulip oxeye_daisy peony pink_petals pink_tulip pitcher_plant poppy red_tulip rose_bush spore_blossom sunflower torchflower white_tulip wildflowers
+bee|8|-|C shears
+bee|40000|-|C shears
+bee|80000|C|N spawn_egg
+bee|48|-|P shears
+bee|10008|-|P shears
+bee|80048|-|C shears
+bee|90008|-|C shears
+birch_boat|0|C|N lead
+birch_boat|10000|P|N lead
+birch_boat|80000|C
+birch_boat|50000|-|C shears
+birch_chest_boat|0|C|N lead
+birch_chest_boat|80000|C
+blaze|0|P|C name_tag+name|N lead spawn_egg
+blaze|8|-|C shears
+blaze|40000|-|C shears
+blaze|80000|C|N spawn_egg
+blaze|48|-|P shears
+blaze|10008|-|P shears
+blaze|80048|-|C shears
+blaze|90008|-|C shears
+bogged|0|P|C name_tag+name shears|N lead spawn_egg
+bogged|100|-|P shears
+bogged|80000|C|N spawn_egg
+breeze|0|P|C name_tag+name|N lead spawn_egg
+breeze|8|-|C shears
+breeze|40000|-|C shears
+breeze|80000|C|N spawn_egg
+breeze|48|-|P shears
+breeze|10008|-|P shears
+breeze|80048|-|C shears
+breeze|90008|-|C shears
+breeze_wind_charge|0|P
+camel|0|N|C name_tag+name saddle
+camel|1|-|N saddle
+camel|8|-|C shears|N saddle
+camel|10000|C|N lead spawn_egg
+camel|40000|-|C shears
+camel|80000|C|N spawn_egg
+camel|48|-|N shears
+camel|10001|N|C name_tag+name
+camel|10048|-|C shears
+camel|80048|-|C shears
+camel|90001|C|N spawn_egg
+camel_husk|0|N|C name_tag+name saddle
+camel_husk|1|-|N saddle
+camel_husk|8|-|C shears|N saddle
+camel_husk|10000|C|N lead spawn_egg
+camel_husk|40000|-|C shears
+camel_husk|80000|C|N spawn_egg
+camel_husk|48|-|N shears
+camel_husk|10001|N|C name_tag+name
+camel_husk|10048|-|C shears
+camel_husk|80048|-|C shears
+camel_husk|90001|C|N spawn_egg
+cat|0|P|C cod name_tag+name salmon|N lead spawn_egg
+cat|2|-|N cod salmon
+cat|8|-|C shears
+cat|40000|-|C shears
+cat|80000|C|N spawn_egg
+cat|3|-|C cod salmon
+cat|6|C|N cod lead salmon spawn_egg
+cat|48|-|P shears
+cat|10008|-|P shears
+cat|7|-|C cod salmon
+cat|26|-|C cod salmon
+cat|80006|C|N spawn_egg
+cat|80048|-|C shears
+cat|90008|-|C shears
+cave_spider|0|P|C name_tag+name|N lead spawn_egg
+cave_spider|8|-|C shears
+cave_spider|40000|-|C shears
+cave_spider|80000|C|N spawn_egg
+cave_spider|48|-|P shears
+cave_spider|10008|-|P shears
+cave_spider|80048|-|C shears
+cave_spider|90008|-|C shears
+cherry_boat|0|C|N lead
+cherry_boat|10000|P|N lead
+cherry_boat|80000|C
+cherry_boat|50000|-|C shears
+cherry_chest_boat|0|C|N lead
+cherry_chest_boat|80000|C
+chest_minecart|0|C
+chicken|0|P|C name_tag+name|N beetroot_seeds lead melon_seeds pitcher_pod pumpkin_seeds spawn_egg torchflower_seeds wheat_seeds
+chicken|1|-|C beetroot_seeds melon_seeds pitcher_pod pumpkin_seeds torchflower_seeds wheat_seeds
+chicken|8|-|C shears
+chicken|40000|-|C shears
+chicken|80000|C|N spawn_egg
+chicken|48|-|P shears
+chicken|10008|-|P shears
+chicken|80048|-|C shears
+chicken|90008|-|C shears
+cod|0|P|C name_tag+name water_bucket|N lead spawn_egg
+cod|8|-|C shears
+cod|40000|-|C shears
+cod|80000|C|N spawn_egg
+cod|48|-|P shears
+cod|10008|-|P shears
+cod|80048|-|C shears
+cod|90008|-|C shears
+command_block_minecart|0|P
+command_block_minecart|8000|C
+copper_golem|0|P|C name_tag+name|N lead spawn_egg
+copper_golem|8|-|C shears
+copper_golem|400|-|C empty empty_off
+copper_golem|40000|-|C shears
+copper_golem|80000|C|N spawn_egg
+copper_golem|48|-|P shears
+copper_golem|10008|-|P shears
+copper_golem|80048|-|C shears
+copper_golem|90008|-|C shears
+cow|0|P|C bucket name_tag+name|N lead spawn_egg wheat
+cow|1|-|C wheat|P bucket
+cow|8|-|C shears
+cow|40000|-|C shears
+cow|80000|C|N spawn_egg
+cow|48|-|P shears
+cow|10008|-|P shears
+cow|80048|-|C shears
+cow|90008|-|C shears
+creaking|0|P|C name_tag+name|N lead spawn_egg
+creaking|8|-|C shears
+creaking|40000|-|C shears
+creaking|80000|C|N spawn_egg
+creaking|48|-|P shears
+creaking|10008|-|P shears
+creaking|80048|-|C shears
+creaking|90008|-|C shears
+creeper|0|P|C fire_charge flint_and_steel name_tag+name|N lead spawn_egg
+creeper|8|-|C shears
+creeper|40000|-|C shears
+creeper|80000|C|N spawn_egg
+creeper|48|-|P shears
+creeper|10008|-|P shears
+creeper|80048|-|C shears
+creeper|90008|-|C shears
+dark_oak_boat|0|C|N lead
+dark_oak_boat|10000|P|N lead
+dark_oak_boat|80000|C
+dark_oak_boat|50000|-|C shears
+dark_oak_chest_boat|0|C|N lead
+dark_oak_chest_boat|80000|C
+dolphin|0|P|C cod cooked_cod cooked_salmon name_tag+name pufferfish salmon tropical_fish|N lead spawn_egg
+dolphin|8|-|C shears
+dolphin|40000|-|C shears
+dolphin|80000|C|N spawn_egg
+dolphin|48|-|P shears
+dolphin|10008|-|P shears
+dolphin|80048|-|C shears
+dolphin|90008|-|C shears
+donkey|0|C|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
+donkey|1|-|P empty empty_off
+donkey|40|P|C name_tag+name|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
+donkey|80000|C|N spawn_egg
+donkey|3|P|C chest name_tag+name|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
+donkey|42|-|C saddle
+donkey|10002|C|N lead spawn_egg
+donkey|10003|P|C chest name_tag+name|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
+donkey|10042|P|C name_tag+name saddle|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
+donkey|90002|-|C lead
+drowned|0|P|C name_tag+name|N lead spawn_egg
+drowned|8|-|C shears
+drowned|40000|-|C shears
+drowned|80000|C|N spawn_egg
+drowned|48|-|P shears
+drowned|10008|-|P shears
+drowned|80048|-|C shears
+drowned|90008|-|C shears
+elder_guardian|0|P|C name_tag+name|N lead spawn_egg
+elder_guardian|8|-|C shears
+elder_guardian|40000|-|C shears
+elder_guardian|80000|C|N spawn_egg
+elder_guardian|48|-|P shears
+elder_guardian|10008|-|P shears
+elder_guardian|80048|-|C shears
+elder_guardian|90008|-|C shears
+end_crystal|0|P
+enderman|0|P|C name_tag+name|N lead spawn_egg
+enderman|8|-|C shears
+enderman|40000|-|C shears
+enderman|80000|C|N spawn_egg
+enderman|48|-|P shears
+enderman|10008|-|P shears
+enderman|80048|-|C shears
+enderman|90008|-|C shears
+endermite|0|P|C name_tag+name|N lead spawn_egg
+endermite|8|-|C shears
+endermite|40000|-|C shears
+endermite|80000|C|N spawn_egg
+endermite|48|-|P shears
+endermite|10008|-|P shears
+endermite|80048|-|C shears
+endermite|90008|-|C shears
+evoker|0|P|C name_tag+name|N lead spawn_egg
+evoker|8|-|C shears
+evoker|40000|-|C shears
+evoker|80000|C|N spawn_egg
+evoker|48|-|P shears
+evoker|10008|-|P shears
+evoker|80048|-|C shears
+evoker|90008|-|C shears
+falling_block|0|P
+fireball|0|P
+fox|0|P|C name_tag+name|N glow_berries lead spawn_egg sweet_berries
+fox|1|-|C glow_berries sweet_berries
+fox|8|-|C shears
+fox|40000|-|C shears
+fox|80000|C|N spawn_egg
+fox|48|-|P shears
+fox|10008|-|P shears
+fox|80048|-|C shears
+fox|90008|-|C shears
+frog|0|P|C name_tag+name|N lead slime_ball spawn_egg
+frog|8|-|C shears
+frog|40000|-|C shears
+frog|80000|C|N spawn_egg
+frog|48|-|P shears
+frog|10008|-|P shears
+frog|80048|-|C shears
+frog|90008|-|C shears
+furnace_minecart|0|C
+ghast|0|P|C name_tag+name|N lead spawn_egg
+ghast|8|-|C shears
+ghast|40000|-|C shears
+ghast|80000|C|N spawn_egg
+ghast|48|-|P shears
+ghast|10008|-|P shears
+ghast|80048|-|C shears
+ghast|90008|-|C shears
+giant|0|P|C name_tag+name|N lead spawn_egg
+giant|8|-|C shears
+giant|40000|-|C shears
+giant|80000|C|N spawn_egg
+giant|48|-|P shears
+giant|10008|-|P shears
+giant|80048|-|C shears
+giant|90008|-|C shears
+glow_item_frame|0|C|P empty empty_off
+glow_squid|0|P|C name_tag+name|N lead spawn_egg
+glow_squid|8|-|C shears
+glow_squid|40000|-|C shears
+glow_squid|80000|C|N spawn_egg
+glow_squid|48|-|P shears
+glow_squid|10008|-|P shears
+glow_squid|80048|-|C shears
+glow_squid|90008|-|C shears
+goat|0|P|C bucket name_tag+name|N lead spawn_egg wheat
+goat|1|-|C wheat|P bucket
+goat|8|-|C shears
+goat|40000|-|C shears
+goat|80000|C|N spawn_egg
+goat|48|-|P shears
+goat|10008|-|P shears
+goat|80048|-|C shears
+goat|90008|-|C shears
+guardian|0|P|C name_tag+name|N lead spawn_egg
+guardian|8|-|C shears
+guardian|40000|-|C shears
+guardian|80000|C|N spawn_egg
+guardian|48|-|P shears
+guardian|10008|-|P shears
+guardian|80048|-|C shears
+guardian|90008|-|C shears
+happy_ghast|0|P|C black_harness blue_harness brown_harness cyan_harness gray_harness green_harness light_blue_harness light_gray_harness lime_harness magenta_harness name_tag+name orange_harness pink_harness purple_harness red_harness white_harness yellow_harness|N lead snowball spawn_egg
+happy_ghast|1|P|C name_tag+name snowball|N lead spawn_egg
+happy_ghast|8|-|C shears
+happy_ghast|10|C|N lead spawn_egg
+happy_ghast|40000|-|C shears
+happy_ghast|80000|C|N spawn_egg
+happy_ghast|48|-|P shears
+happy_ghast|10008|-|P shears
+happy_ghast|10010|P|C name_tag+name|N lead snowball spawn_egg
+happy_ghast|80048|-|C shears
+happy_ghast|90008|-|C shears
+hoglin|0|P|C name_tag+name|N crimson_fungus lead spawn_egg
+hoglin|1|-|C crimson_fungus
+hoglin|8|-|C shears
+hoglin|40000|-|C shears
+hoglin|80000|C|N spawn_egg
+hoglin|48|-|P shears
+hoglin|10008|-|P shears
+hoglin|80048|-|C shears
+hoglin|90008|-|C shears
+hopper_minecart|0|C
+horse|0|C|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
+horse|1|-|P empty empty_off
+horse|40|P|C name_tag+name saddle|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
+horse|80000|C|N spawn_egg
+horse|3|P|C name_tag+name saddle|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
+horse|48|-|P saddle
+horse|10002|C|N lead spawn_egg
+horse|10003|P|C name_tag+name saddle|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
+horse|10042|P|C name_tag+name saddle|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
+horse|80048|-|C saddle
+horse|90002|-|C lead
+husk|0|P|C name_tag+name|N lead spawn_egg
+husk|8|-|C shears
+husk|40000|-|C shears
+husk|80000|C|N spawn_egg
+husk|48|-|P shears
+husk|10008|-|P shears
+husk|80048|-|C shears
+husk|90008|-|C shears
+illusioner|0|P|C name_tag+name|N lead spawn_egg
+illusioner|8|-|C shears
+illusioner|40000|-|C shears
+illusioner|80000|C|N spawn_egg
+illusioner|48|-|P shears
+illusioner|10008|-|P shears
+illusioner|80048|-|C shears
+illusioner|90008|-|C shears
+interaction|0|N
+iron_golem|0|P|C name_tag+name|N lead spawn_egg
+iron_golem|8|-|C shears
+iron_golem|20|-|C iron_ingot
+iron_golem|40000|-|C shears
+iron_golem|80000|C|N spawn_egg
+iron_golem|48|-|P shears
+iron_golem|10008|-|P shears
+iron_golem|80048|-|C shears
+iron_golem|90008|-|C shears
+item_frame|0|C|P empty empty_off
+jungle_boat|0|C|N lead
+jungle_boat|10000|P|N lead
+jungle_boat|80000|C
+jungle_boat|50000|-|C shears
+jungle_chest_boat|0|C|N lead
+jungle_chest_boat|80000|C
+leash_knot|0|C
+llama|0|C|N hay_block lead spawn_egg wheat
+llama|1|-|P empty empty_off
+llama|40|P|C name_tag+name|N hay_block lead spawn_egg wheat
+llama|80000|C|N spawn_egg
+llama|3|P|C chest name_tag+name|N hay_block lead spawn_egg wheat
+llama|10002|-|C hay_block wheat
+llama|10003|-|N hay_block wheat
+llama|10042|-|N hay_block wheat
+magma_cube|0|P|C name_tag+name|N lead spawn_egg
+magma_cube|8|-|C shears
+magma_cube|40000|-|C shears
+magma_cube|80000|C|N spawn_egg
+magma_cube|48|-|P shears
+magma_cube|10008|-|P shears
+magma_cube|80048|-|C shears
+magma_cube|90008|-|C shears
+mangrove_boat|0|C|N lead
+mangrove_boat|10000|P|N lead
+mangrove_boat|80000|C
+mangrove_boat|50000|-|C shears
+mangrove_chest_boat|0|C|N lead
+mangrove_chest_boat|80000|C
+mannequin|0|P|C name_tag+name
+minecart|0|C
+minecart|40|P
+minecart|10000|P
+mooshroom|0|P|C bowl bucket name_tag+name shears|N lead spawn_egg wheat
+mooshroom|1|-|C wheat|P bowl bucket shears
+mooshroom|200|-|C allium azure_bluet blue_orchid closed_eyeblossom cornflower dandelion lily_of_the_valley open_eyeblossom orange_tulip oxeye_daisy pink_tulip poppy red_tulip torchflower white_tulip wither_rose
+mooshroom|80000|C|N spawn_egg
+mooshroom|9|-|C shears
+mooshroom|10009|-|P shears
+mooshroom|90009|-|C shears
+mule|0|C|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
+mule|1|-|P empty empty_off
+mule|40|P|C name_tag+name|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
+mule|80000|C|N spawn_egg
+mule|3|P|C chest name_tag+name|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
+mule|42|-|C saddle
+mule|10002|C|N lead spawn_egg
+mule|10003|P|C chest name_tag+name|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
+mule|10042|P|C name_tag+name saddle|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
+mule|90002|-|C lead
+nautilus|0|P|C name_tag+name|N lead pufferfish pufferfish_bucket spawn_egg
+nautilus|1|-|C cod cod_bucket cooked_cod cooked_salmon pufferfish pufferfish_bucket salmon salmon_bucket tropical_fish tropical_fish_bucket
+nautilus|2|C|N cod cod_bucket cooked_cod cooked_salmon lead pufferfish pufferfish_bucket salmon salmon_bucket spawn_egg tropical_fish tropical_fish_bucket
+nautilus|10|-|C shears
+nautilus|20|-|C pufferfish pufferfish_bucket
+nautilus|40000|-|C shears
+nautilus|80000|C|N spawn_egg
+nautilus|3|P|C cod cod_bucket cooked_cod cooked_salmon name_tag+name pufferfish pufferfish_bucket salmon salmon_bucket tropical_fish tropical_fish_bucket|N lead spawn_egg
+nautilus|22|C|N lead spawn_egg
+nautilus|10002|C|N lead spawn_egg
+nautilus|10010|-|P shears
+nautilus|10003|P|C cod cod_bucket cooked_cod cooked_salmon name_tag+name pufferfish pufferfish_bucket salmon salmon_bucket tropical_fish tropical_fish_bucket|N lead spawn_egg
+nautilus|10016|-|C shears
+nautilus|90006|-|C lead
+oak_boat|0|C|N lead
+oak_boat|10000|P|N lead
+oak_boat|80000|C
+oak_boat|50000|-|C shears
+oak_chest_boat|0|C|N lead
+oak_chest_boat|80000|C
+ocelot|0|P|C cod name_tag+name salmon|N lead spawn_egg
+ocelot|8|-|C shears
+ocelot|40000|-|C shears
+ocelot|80000|C|N spawn_egg
+ocelot|48|-|P shears
+ocelot|10008|-|P shears
+ocelot|80048|-|C shears
+ocelot|90008|-|C shears
+painting|0|P
+pale_oak_boat|0|C|N lead
+pale_oak_boat|10000|P|N lead
+pale_oak_boat|80000|C
+pale_oak_boat|50000|-|C shears
+pale_oak_chest_boat|0|C|N lead
+pale_oak_chest_boat|80000|C
+panda|0|P|C name_tag+name|N lead spawn_egg
+panda|1|-|N bamboo
+panda|8|-|C shears
+panda|800|C|N lead spawn_egg
+panda|40000|-|C shears
+panda|80000|C|N spawn_egg
+panda|48|-|P shears
+panda|10008|-|P shears
+panda|80048|-|C shears
+panda|90008|-|C shears
+parched|0|P|C name_tag+name|N lead spawn_egg
+parched|8|-|C shears
+parched|40000|-|C shears
+parched|80000|C|N spawn_egg
+parched|48|-|P shears
+parched|10008|-|P shears
+parched|80048|-|C shears
+parched|90008|-|C shears
+parrot|0|P|C beetroot_seeds cookie melon_seeds name_tag+name pitcher_pod pumpkin_seeds torchflower_seeds wheat_seeds|N lead spawn_egg
+parrot|2|P|C cookie name_tag+name|N lead spawn_egg
+parrot|8|-|C shears
+parrot|40000|-|C shears
+parrot|80000|C|N spawn_egg
+parrot|48|-|P shears
+parrot|10008|-|P shears
+parrot|80048|-|C shears
+parrot|90008|-|C shears
+phantom|0|P|C name_tag+name|N lead spawn_egg
+phantom|8|-|C shears
+phantom|40000|-|C shears
+phantom|80000|C|N spawn_egg
+phantom|48|-|P shears
+phantom|10008|-|P shears
+phantom|80048|-|C shears
+phantom|90008|-|C shears
+pig|0|P|C name_tag+name saddle|N beetroot carrot lead potato spawn_egg
+pig|1|-|C beetroot carrot potato|P saddle
+pig|8|C|N beetroot carrot lead potato spawn_egg
+pig|40000|-|C shears
+pig|80000|C|N spawn_egg
+pig|9|P|C beetroot carrot name_tag+name potato shears|N lead spawn_egg
+pig|48|P|C name_tag+name|N beetroot carrot lead potato spawn_egg
+pig|10008|P|C name_tag+name|N beetroot carrot lead potato spawn_egg
+pig|10009|-|C beetroot carrot potato
+pig|80009|C|N spawn_egg
+pig|80048|C|N spawn_egg
+pig|90008|C|N spawn_egg
+piglin|0|P|C gold_ingot name_tag+name|N lead spawn_egg
+piglin|1|-|P gold_ingot
+piglin|8|-|C shears
+piglin|40000|-|C shears
+piglin|80000|C|N spawn_egg
+piglin|48|-|P shears
+piglin|10008|-|P shears
+piglin|80048|-|C shears
+piglin|90008|-|C shears
+piglin_brute|0|P|C name_tag+name|N lead spawn_egg
+piglin_brute|8|-|C shears
+piglin_brute|40000|-|C shears
+piglin_brute|80000|C|N spawn_egg
+piglin_brute|48|-|P shears
+piglin_brute|10008|-|P shears
+piglin_brute|80048|-|C shears
+piglin_brute|90008|-|C shears
+pillager|0|P|C name_tag+name|N lead spawn_egg
+pillager|8|-|C shears
+pillager|40000|-|C shears
+pillager|80000|C|N spawn_egg
+pillager|48|-|P shears
+pillager|10008|-|P shears
+pillager|80048|-|C shears
+pillager|90008|-|C shears
+polar_bear|0|P|C name_tag+name|N lead spawn_egg
+polar_bear|8|-|C shears
+polar_bear|40000|-|C shears
+polar_bear|80000|C|N spawn_egg
+polar_bear|48|-|P shears
+polar_bear|10008|-|P shears
+polar_bear|80048|-|C shears
+polar_bear|90008|-|C shears
+pufferfish|0|P|C name_tag+name water_bucket|N lead spawn_egg
+pufferfish|8|-|C shears
+pufferfish|40000|-|C shears
+pufferfish|80000|C|N spawn_egg
+pufferfish|48|-|P shears
+pufferfish|10008|-|P shears
+pufferfish|80048|-|C shears
+pufferfish|90008|-|C shears
+rabbit|0|P|C name_tag+name|N carrot dandelion golden_carrot lead spawn_egg
+rabbit|1|-|C carrot dandelion golden_carrot
+rabbit|8|-|C shears
+rabbit|40000|-|C shears
+rabbit|80000|C|N spawn_egg
+rabbit|48|-|P shears
+rabbit|10008|-|P shears
+rabbit|80048|-|C shears
+rabbit|90008|-|C shears
+ravager|0|P|C name_tag+name|N lead spawn_egg
+ravager|8|-|C shears
+ravager|40000|-|C shears
+ravager|80000|C|N spawn_egg
+ravager|48|-|P shears
+ravager|10008|-|P shears
+ravager|80048|-|C shears
+ravager|90008|-|C shears
+salmon|0|P|C name_tag+name water_bucket|N lead spawn_egg
+salmon|8|-|C shears
+salmon|40000|-|C shears
+salmon|80000|C|N spawn_egg
+salmon|48|-|P shears
+salmon|10008|-|P shears
+salmon|80048|-|C shears
+salmon|90008|-|C shears
+sheep|0|P|C black_dye blue_dye brown_dye cyan_dye gray_dye green_dye light_blue_dye light_gray_dye lime_dye magenta_dye name_tag+name orange_dye pink_dye purple_dye red_dye yellow_dye|N lead shears spawn_egg wheat
+sheep|1|-|C wheat
+sheep|8|-|C shears
+sheep|100|P|C name_tag+name|N lead shears spawn_egg wheat
+sheep|40000|-|C shears
+sheep|80000|C|N spawn_egg
+sheep|48|-|N shears
+sheep|101|-|C wheat
+sheep|10008|-|N shears
+sheep|80048|-|C shears
+sheep|90008|-|C shears
+shulker|0|P|C name_tag+name|N lead spawn_egg
+shulker|8|-|C shears
+shulker|40000|-|C shears
+shulker|80000|C|N spawn_egg
+shulker|48|-|P shears
+shulker|10008|-|P shears
+shulker|80048|-|C shears
+shulker|90008|-|C shears
+shulker_bullet|0|P
+silverfish|0|P|C name_tag+name|N lead spawn_egg
+silverfish|8|-|C shears
+silverfish|40000|-|C shears
+silverfish|80000|C|N spawn_egg
+silverfish|48|-|P shears
+silverfish|10008|-|P shears
+silverfish|80048|-|C shears
+silverfish|90008|-|C shears
+skeleton|0|P|C name_tag+name|N lead spawn_egg
+skeleton|8|-|C shears
+skeleton|40000|-|C shears
+skeleton|80000|C|N spawn_egg
+skeleton|48|-|P shears
+skeleton|10008|-|P shears
+skeleton|80048|-|C shears
+skeleton|90008|-|C shears
+skeleton_horse|0|P|C name_tag+name saddle|N lead spawn_egg
+skeleton_horse|2|C|N lead spawn_egg
+skeleton_horse|8|-|C shears|P saddle
+skeleton_horse|40000|-|C shears
+skeleton_horse|80000|C|N spawn_egg
+skeleton_horse|3|P|C apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block name_tag+name saddle sugar wheat|N lead spawn_egg
+skeleton_horse|a|-|C saddle
+skeleton_horse|42|P|C name_tag+name saddle|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
+skeleton_horse|48|-|P shears
+skeleton_horse|10008|-|P shears
+skeleton_horse|1000a|-|C shears
+skeleton_horse|80048|-|C shears
+skeleton_horse|90008|-|C shears
+slime|0|P|C name_tag+name|N lead spawn_egg
+slime|8|-|C shears
+slime|40000|-|C shears
+slime|80000|C|N spawn_egg
+slime|48|-|P shears
+slime|10008|-|P shears
+slime|80048|-|C shears
+slime|90008|-|C shears
+sniffer|0|P|C name_tag+name|N lead spawn_egg torchflower_seeds
+sniffer|1|-|C torchflower_seeds
+sniffer|8|-|C shears
+sniffer|40000|-|C shears
+sniffer|80000|C|N spawn_egg
+sniffer|48|-|P shears
+sniffer|10008|-|P shears
+sniffer|80048|-|C shears
+sniffer|90008|-|C shears
+snow_golem|0|P|C name_tag+name shears|N lead spawn_egg
+snow_golem|1000|-|P shears
+snow_golem|80000|C|N spawn_egg
+spawner_minecart|0|P
+spider|0|P|C name_tag+name|N lead spawn_egg
+spider|8|-|C shears
+spider|40000|-|C shears
+spider|80000|C|N spawn_egg
+spider|48|-|P shears
+spider|10008|-|P shears
+spider|80048|-|C shears
+spider|90008|-|C shears
+spruce_boat|0|C|N lead
+spruce_boat|10000|P|N lead
+spruce_boat|80000|C
+spruce_boat|50000|-|C shears
+spruce_chest_boat|0|C|N lead
+spruce_chest_boat|80000|C
+squid|0|P|C name_tag+name|N lead spawn_egg
+squid|8|-|C shears
+squid|40000|-|C shears
+squid|80000|C|N spawn_egg
+squid|48|-|P shears
+squid|10008|-|P shears
+squid|80048|-|C shears
+squid|90008|-|C shears
+stray|0|P|C name_tag+name|N lead spawn_egg
+stray|8|-|C shears
+stray|40000|-|C shears
+stray|80000|C|N spawn_egg
+stray|48|-|P shears
+stray|10008|-|P shears
+stray|80048|-|C shears
+stray|90008|-|C shears
+strider|0|P|C name_tag+name saddle|N lead spawn_egg warped_fungus
+strider|1|-|C warped_fungus|P saddle
+strider|8|C|N lead spawn_egg warped_fungus
+strider|40000|-|C shears
+strider|80000|C|N spawn_egg
+strider|9|P|C name_tag+name shears warped_fungus|N lead spawn_egg
+strider|48|P|C name_tag+name|N lead spawn_egg warped_fungus
+strider|10008|P|C name_tag+name|N lead spawn_egg warped_fungus
+strider|10009|-|C warped_fungus
+strider|80009|C|N spawn_egg
+strider|80048|C|N spawn_egg
+strider|90008|C|N spawn_egg
+tadpole|0|P|C name_tag+name slime_ball water_bucket|N lead spawn_egg
+tadpole|8|-|C shears
+tadpole|40000|-|C shears
+tadpole|80000|C|N spawn_egg
+tadpole|48|-|P shears
+tadpole|10008|-|P shears
+tadpole|80048|-|C shears
+tadpole|90008|-|C shears
+tnt|0|P
+tnt_minecart|0|P
+trader_llama|0|C|N hay_block lead spawn_egg wheat
+trader_llama|1|-|P empty empty_off
+trader_llama|40|P|C name_tag+name|N hay_block lead spawn_egg wheat
+trader_llama|80000|C|N spawn_egg
+trader_llama|3|P|C chest name_tag+name|N hay_block lead spawn_egg wheat
+trader_llama|10002|-|C hay_block wheat
+trader_llama|10003|-|N hay_block wheat
+trader_llama|10042|-|N hay_block wheat
+tropical_fish|0|P|C name_tag+name water_bucket|N lead spawn_egg
+tropical_fish|8|-|C shears
+tropical_fish|40000|-|C shears
+tropical_fish|80000|C|N spawn_egg
+tropical_fish|48|-|P shears
+tropical_fish|10008|-|P shears
+tropical_fish|80048|-|C shears
+tropical_fish|90008|-|C shears
+turtle|0|P|C name_tag+name|N lead seagrass spawn_egg
+turtle|1|-|C seagrass
+turtle|8|-|C shears
+turtle|40000|-|C shears
+turtle|80000|C|N spawn_egg
+turtle|48|-|P shears
+turtle|10008|-|P shears
+turtle|80048|-|C shears
+turtle|90008|-|C shears
+vex|0|P|C name_tag+name|N lead spawn_egg
+vex|8|-|C shears
+vex|40000|-|C shears
+vex|80000|C|N spawn_egg
+vex|48|-|P shears
+vex|10008|-|P shears
+vex|80048|-|C shears
+vex|90008|-|C shears
+villager|0|C|N lead spawn_egg
+villager|2000|P|C name_tag+name|N lead spawn_egg
+villager|80000|-|C lead
+vindicator|0|P|C name_tag+name|N lead spawn_egg
+vindicator|8|-|C shears
+vindicator|40000|-|C shears
+vindicator|80000|C|N spawn_egg
+vindicator|48|-|P shears
+vindicator|10008|-|P shears
+vindicator|80048|-|C shears
+vindicator|90008|-|C shears
+wandering_trader|0|C|N lead spawn_egg
+wandering_trader|1|P|C name_tag+name|N lead spawn_egg
+wandering_trader|80000|-|C lead
+wandering_trader|9|-|C shears
+wandering_trader|80001|C|N spawn_egg
+wandering_trader|10009|-|P shears
+wandering_trader|90009|-|C shears
+warden|0|P|C name_tag+name|N lead spawn_egg
+warden|8|-|C shears
+warden|40000|-|C shears
+warden|80000|C|N spawn_egg
+warden|48|-|P shears
+warden|10008|-|P shears
+warden|80048|-|C shears
+warden|90008|-|C shears
+wind_charge|0|P
+witch|0|P|C name_tag+name|N lead spawn_egg
+witch|8|-|C shears
+witch|40000|-|C shears
+witch|80000|C|N spawn_egg
+witch|48|-|P shears
+witch|10008|-|P shears
+witch|80048|-|C shears
+witch|90008|-|C shears
+wither|0|P|C name_tag+name|N lead spawn_egg
+wither|8|-|C shears
+wither|40000|-|C shears
+wither|80000|C|N spawn_egg
+wither|48|-|P shears
+wither|10008|-|P shears
+wither|80048|-|C shears
+wither|90008|-|C shears
+wither_skeleton|0|P|C name_tag+name|N lead spawn_egg
+wither_skeleton|8|-|C shears
+wither_skeleton|40000|-|C shears
+wither_skeleton|80000|C|N spawn_egg
+wither_skeleton|48|-|P shears
+wither_skeleton|10008|-|P shears
+wither_skeleton|80048|-|C shears
+wither_skeleton|90008|-|C shears
+wolf|0|P|C name_tag+name|N beef chicken cod cooked_beef cooked_chicken cooked_cod cooked_mutton cooked_porkchop cooked_rabbit cooked_salmon lead mutton porkchop pufferfish rabbit rabbit_stew rotten_flesh salmon spawn_egg tropical_fish
+wolf|1|-|C beef chicken cod cooked_beef cooked_chicken cooked_cod cooked_mutton cooked_porkchop cooked_rabbit cooked_salmon mutton porkchop pufferfish rabbit rabbit_stew rotten_flesh salmon tropical_fish
+wolf|40000|-|C shears
+wolf|80000|C|N spawn_egg
+wolf|6|C|N beef chicken cod cooked_beef cooked_chicken cooked_cod cooked_mutton cooked_porkchop cooked_rabbit cooked_salmon lead mutton porkchop pufferfish rabbit rabbit_stew rotten_flesh salmon spawn_egg tropical_fish|P red_dye
+wolf|22|-|C beef chicken cod cooked_beef cooked_chicken cooked_cod cooked_mutton cooked_porkchop cooked_rabbit cooked_salmon mutton porkchop pufferfish rabbit rabbit_stew rotten_flesh salmon tropical_fish
+wolf|7|C|N lead spawn_egg|P red_dye
+wolf|80006|C|N spawn_egg
+zoglin|0|P|C name_tag+name|N lead spawn_egg
+zoglin|8|-|C shears
+zoglin|40000|-|C shears
+zoglin|80000|C|N spawn_egg
+zoglin|48|-|P shears
+zoglin|10008|-|P shears
+zoglin|80048|-|C shears
+zoglin|90008|-|C shears
+zombie|0|P|C name_tag+name|N lead spawn_egg
+zombie|8|-|C shears
+zombie|40000|-|C shears
+zombie|80000|C|N spawn_egg
+zombie|48|-|P shears
+zombie|10008|-|P shears
+zombie|80048|-|C shears
+zombie|90008|-|C shears
+zombie_horse|0|C|N lead red_mushroom spawn_egg
+zombie_horse|1|-|P empty empty_off
+zombie_horse|40|P|C name_tag+name saddle|N lead red_mushroom spawn_egg
+zombie_horse|80000|C|N spawn_egg
+zombie_horse|3|P|C name_tag+name saddle|N lead red_mushroom spawn_egg
+zombie_horse|48|-|P saddle
+zombie_horse|10002|-|C red_mushroom
+zombie_horse|10003|-|N red_mushroom
+zombie_horse|10042|-|N red_mushroom
+zombie_horse|80048|-|C saddle
+zombie_nautilus|0|P|C name_tag+name|N lead pufferfish pufferfish_bucket spawn_egg
+zombie_nautilus|2|C|N cod cod_bucket cooked_cod cooked_salmon lead pufferfish pufferfish_bucket salmon salmon_bucket spawn_egg tropical_fish tropical_fish_bucket
+zombie_nautilus|10|-|C shears
+zombie_nautilus|20|-|C pufferfish pufferfish_bucket
+zombie_nautilus|40000|-|C shears
+zombie_nautilus|80000|C|N spawn_egg
+zombie_nautilus|22|C|N lead spawn_egg
+zombie_nautilus|10002|C|N lead spawn_egg
+zombie_nautilus|10010|-|P shears
+zombie_nautilus|10016|-|C shears
+zombie_nautilus|90006|-|C lead
+zombie_villager|0|P|C name_tag+name|N golden_apple lead spawn_egg
+zombie_villager|8|-|C shears
+zombie_villager|40000|-|C shears
+zombie_villager|80000|C|N spawn_egg
+zombie_villager|48|-|P shears
+zombie_villager|10008|-|P shears
+zombie_villager|80048|-|C shears
+zombie_villager|90008|-|C shears
+zombified_piglin|0|P|C name_tag+name|N lead spawn_egg
+zombified_piglin|8|-|C shears
+zombified_piglin|40000|-|C shears
+zombified_piglin|80000|C|N spawn_egg
+zombified_piglin|48|-|P shears
+zombified_piglin|10008|-|P shears
+zombified_piglin|80048|-|C shears
+zombified_piglin|90008|-|C shears
+allay|max|20.0
+armadillo|max|12.0
+armor_stand|max|20.0
+axolotl|max|14.0
+bat|max|6.0
+bee|max|10.0
+blaze|max|20.0
+bogged|max|16.0
+breeze|max|30.0
+camel_husk|max|32.0
+camel|max|32.0
+cat|max|10.0
+cave_spider|max|12.0
+chicken|max|4.0
+cod|max|3.0
+copper_golem|max|12.0
+cow|max|10.0
+creaking|max|1.0
+creeper|max|20.0
+dolphin|max|10.0
+donkey|max|53.0
+drowned|max|20.0
+elder_guardian|max|80.0
+enderman|max|40.0
+endermite|max|8.0
+evoker|max|24.0
+fox|max|10.0
+frog|max|10.0
+ghast|max|10.0
+giant|max|100.0
+glow_squid|max|10.0
+goat|max|10.0
+guardian|max|30.0
+happy_ghast|max|20.0
+hoglin|max|40.0
+horse|max|53.0
+husk|max|20.0
+illusioner|max|32.0
+iron_golem|max|100.0
+llama|max|53.0
+magma_cube|max|20.0
+mannequin|max|20.0
+mooshroom|max|10.0
+mule|max|53.0
+nautilus|max|15.0
+ocelot|max|10.0
+panda|max|20.0
+parched|max|16.0
+parrot|max|6.0
+phantom|max|20.0
+piglin_brute|max|50.0
+piglin|max|16.0
+pig|max|10.0
+pillager|max|24.0
+polar_bear|max|30.0
+pufferfish|max|3.0
+rabbit|max|3.0
+ravager|max|100.0
+salmon|max|3.0
+sheep|max|8.0
+shulker|max|30.0
+silverfish|max|8.0
+skeleton_horse|max|15.0
+skeleton|max|20.0
+slime|max|20.0
+sniffer|max|14.0
+snow_golem|max|4.0
+spider|max|16.0
+squid|max|10.0
+stray|max|20.0
+strider|max|20.0
+tadpole|max|6.0
+trader_llama|max|53.0
+tropical_fish|max|3.0
+turtle|max|30.0
+vex|max|14.0
+villager|max|20.0
+vindicator|max|24.0
+wandering_trader|max|20.0
+warden|max|500.0
+witch|max|26.0
+wither_skeleton|max|20.0
+wither|max|300.0
+wolf|max|8.0
+zoglin|max|40.0
+zombie_horse|max|25.0
+zombie_nautilus|max|15.0
+zombie_villager|max|20.0
+zombie|max|20.0
+zombified_piglin|max|20.0

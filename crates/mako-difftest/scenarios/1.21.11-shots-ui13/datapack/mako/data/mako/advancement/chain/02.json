@@ -1,0 +1,1 @@
+{"display":{"icon":{"id":"minecraft:book"},"title":{"text":"Reader"},"description":{"text":"This description is much longer than the title, so the client has to wrap it over several lines and pick a width for the box"},"frame":"task","show_toast":false,"announce_to_chat":false,"hidden":false},"criteria":{"x":{"trigger":"minecraft:impossible"}},"parent":"mako:chain/01"}

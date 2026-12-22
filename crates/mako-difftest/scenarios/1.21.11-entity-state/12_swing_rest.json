@@ -1,0 +1,92 @@
+{
+ "name": "swing_rest",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -6
+   ],
+   "to": [
+    28,
+    3,
+    32
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set midnight",
+    "summon minecraft:armadillo -20.5 4 3 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:axolotl -13.5 4 3 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:bee -6.5 4 3 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:camel 0.5 4 3 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:camel_husk 7.5 4 3 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:cod 14.5 4 3 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:copper_golem 21.5 4 3 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:dolphin -20.5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:donkey -13.5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:elder_guardian -6.5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:ender_dragon 0.5 30 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:fox 7.5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:frog 14.5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:giant 21.5 30 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:glow_squid -20.5 4 13 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:goat -13.5 4 13 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:happy_ghast -6.5 30 13 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:illusioner 0.5 4 13 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:llama 7.5 4 13 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:mooshroom 14.5 4 13 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:mule 21.5 4 13 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:nautilus -20.5 4 18 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:ocelot -13.5 4 18 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:panda -6.5 4 18 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:parched 0.5 4 18 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:parrot 7.5 4 18 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:polar_bear 14.5 4 18 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:pufferfish 21.5 4 18 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:salmon -20.5 4 23 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:shulker -13.5 4 23 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:skeleton_horse -6.5 4 23 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:sniffer 0.5 4 23 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:squid 7.5 4 23 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:strider 14.5 4 23 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:tadpole 21.5 4 23 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:trader_llama -20.5 4 28 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:tropical_fish -13.5 4 28 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:turtle -6.5 4 28 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:wither 0.5 4 28 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:zombie_horse 7.5 4 28 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:zombie_nautilus 14.5 4 28 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}"
+   ]
+  },
+  {
+   "tick": 5,
+   "server_swing": {
+    "tag": "w",
+    "hand": "main"
+   }
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "time set noon"
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": ""
+  }
+ ]
+}

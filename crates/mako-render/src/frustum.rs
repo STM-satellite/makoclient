@@ -180,15 +180,14 @@ mod tests {
         camera
     }
 
-    /// Yaw every 15 degrees and pitch from -85 to 85 degrees.
+    /// Yaw every 15 degrees, pitch from -85 to 85 and both ends of the game camera.
     fn look_grid() -> impl Iterator<Item = (f32, f32)> {
+        // The last two are the game camera's steepest looks.
         (0..24).flat_map(|yaw| {
-            (-5..=5).map(move |pitch| {
-                (
-                    (yaw as f32 * 15.0).to_radians(),
-                    (pitch as f32 * 17.0).to_radians(),
-                )
-            })
+            (-5..=5)
+                .map(|pitch| pitch as f32 * 17.0)
+                .chain([-89.999, 89.999])
+                .map(move |pitch: f32| ((yaw as f32 * 15.0).to_radians(), pitch.to_radians()))
         })
     }
 

@@ -1,0 +1,83 @@
+{
+ "name": "mod_menu",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "mod_menu:editor"
+   }
+  },
+  {
+   "tick": 30,
+   "ui": {
+    "open": "mod_menu:mods"
+   }
+  },
+  {
+   "tick": 44,
+   "ui": {
+    "scroll": -3
+   }
+  },
+  {
+   "tick": 70,
+   "ui": {
+    "open": "mod_menu:armor_status"
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "open": "mod_menu:potion_status"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "editor"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "mods_scrolled"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "armor"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "potion"
+  }
+ ]
+}

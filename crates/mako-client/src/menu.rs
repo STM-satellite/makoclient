@@ -370,7 +370,7 @@ pub struct Menu {
     default_icon: Option<u16>,
     import_offer: Option<String>,
     coin_toast: Option<(String, Instant)>,
-    safe_mode_notice: bool,
+    notice: Option<&'static [&'static str]>,
     accounts_available: bool,
     button_style: ButtonStyle,
     /// The launcher's theme, when it shows (`launcher_look.rs`), with the text colours worked out for one size.
@@ -494,7 +494,7 @@ enum Action {
     Reconnect,
     ImportNow,
     ImportLater,
-    DismissSafeMode,
+    DismissNotice,
     Accounts,
     PickAccount(usize),
     AccountPage(usize),
@@ -612,7 +612,7 @@ impl Menu {
             default_icon: None,
             import_offer: None,
             coin_toast: None,
-            safe_mode_notice: false,
+            notice: None,
             accounts_available: false,
             button_style: ButtonStyle::default(),
             look: None,
@@ -635,13 +635,13 @@ impl Menu {
         self.import_offer = offer;
     }
 
-    pub fn set_safe_mode_notice(&mut self, shown: bool) {
-        self.safe_mode_notice = shown;
+    /// A panel over the title screen until OK. The first one wins, so safe mode is not replaced.
+    pub fn show_notice(&mut self, lines: &'static [&'static str]) {
+        self.notice.get_or_insert(lines);
     }
 
-    fn safe_mode_panel(h: f32) -> (f32, f32, f32) {
-        let lines = crate::safe_mode::NOTICE.len() as f32;
-        let text_h = lines * SAFE_LINE_H;
+    fn notice_panel(h: f32, lines: usize) -> (f32, f32, f32) {
+        let text_h = lines as f32 * SAFE_LINE_H;
         let height = text_h + BUTTON_H + SAFE_PAD * 3.0;
         let top = ((h - height) / 2.0).max(0.0);
         (top, height, top + SAFE_PAD + text_h + SAFE_PAD)
@@ -1136,15 +1136,15 @@ impl Menu {
                 id,
             };
         match &self.page {
-            Page::Title if self.safe_mode_notice => {
-                let (_, _, button_y) = Self::safe_mode_panel(h);
+            Page::Title if let Some(lines) = self.notice => {
+                let (_, _, button_y) = Self::notice_panel(h, lines.len());
                 vec![item(
                     cx - SAFE_BUTTON_W / 2.0,
                     button_y,
                     SAFE_BUTTON_W,
                     "OK",
                     true,
-                    Action::DismissSafeMode,
+                    Action::DismissNotice,
                 )]
             }
             Page::Title => {
@@ -1686,7 +1686,7 @@ impl Menu {
                 self.import_offer = None;
                 return Some(MenuEvent::Import);
             }
-            (Action::DismissSafeMode, _) => self.safe_mode_notice = false,
+            (Action::DismissNotice, _) => self.notice = None,
             (Action::Accounts, _) if self.accounts_available => {
                 self.open_accounts();
                 return Some(MenuEvent::Accounts);
@@ -2033,12 +2033,12 @@ impl Menu {
             let outcome = worlds.key(code, text, self.last_size);
             return self.worlds_outcome(outcome);
         }
-        if self.safe_mode_notice && self.page == Page::Title {
+        if self.notice.is_some() && self.page == Page::Title {
             if matches!(
                 code,
                 KeyCode::Escape | KeyCode::Enter | KeyCode::NumpadEnter
             ) {
-                self.safe_mode_notice = false;
+                self.notice = None;
             }
             return None;
         }
@@ -2309,9 +2309,9 @@ impl Menu {
                     Weight::Regular,
                     grey,
                 );
-                if self.safe_mode_notice {
+                if let Some(lines) = self.notice {
                     ui.rect(0.0, 0.0, w, h, mako_render::rgba(0, 0.6), 0.0);
-                    let (top, height, _) = Self::safe_mode_panel(h);
+                    let (top, height, _) = Self::notice_panel(h, lines.len());
                     let panel_w = SAFE_PANEL_W.min(w - 8.0);
                     ui.rect(
                         (w - panel_w) / 2.0,
@@ -2321,7 +2321,7 @@ impl Menu {
                         mako_render::rgba(0, 0.85),
                         0.0,
                     );
-                    for (index, line) in crate::safe_mode::NOTICE.iter().enumerate() {
+                    for (index, line) in lines.iter().enumerate() {
                         let color = if index == 0 { YELLOW } else { WHITE };
                         font.draw_centered(
                             ui,
@@ -3948,11 +3948,13 @@ mod tests {
     fn the_safe_mode_notice_blocks_the_title_until_ok_and_always_fits() {
         let lang = Arc::new(Translations::default());
         let mut m = menu();
-        m.set_safe_mode_notice(true);
+        m.show_notice(&crate::safe_mode::NOTICE);
+        m.show_notice(&crate::software_renderer::NOTICE);
+        assert_eq!(m.notice, Some(&crate::safe_mode::NOTICE[..]));
         for size in [(320.0, 180.0), (427.0, 240.0), (854.0, 480.0)] {
             let items = m.items(size);
             assert_eq!(items.len(), 1);
-            let (top, height, _) = Menu::safe_mode_panel(size.1);
+            let (top, height, _) = Menu::notice_panel(size.1, crate::safe_mode::NOTICE.len());
             assert!(top >= 0.0);
             assert!(items[0].rect.y + BUTTON_H <= top + height);
             assert!(items[0].rect.y + BUTTON_H <= size.1);
@@ -3963,7 +3965,7 @@ mod tests {
         assert!(!has_label(&m, size, "Singleplayer"));
         assert_eq!(click_label(&mut m, size, "OK"), None);
         assert!(has_label(&m, size, "Singleplayer"));
-        m.set_safe_mode_notice(true);
+        m.show_notice(&crate::software_renderer::NOTICE);
         assert_eq!(m.key(KeyCode::Enter, None, false, &lang), None);
         assert!(has_label(&m, size, "Singleplayer"));
     }

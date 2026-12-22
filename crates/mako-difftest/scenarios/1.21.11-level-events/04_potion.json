@@ -1,0 +1,110 @@
+{
+ "name": "04_potion",
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 225,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "level_event": {
+    "type": 2002,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 3694022
+   }
+  },
+  {
+   "tick": 35,
+   "level_event": {
+    "type": 2007,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 16262179
+   }
+  },
+  {
+   "tick": 65,
+   "level_event": {
+    "type": 2002,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 3694022
+   }
+  },
+  {
+   "tick": 95,
+   "level_event": {
+    "type": 2007,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 16262179
+   }
+  },
+  {
+   "tick": 125,
+   "level_event": {
+    "type": 2002,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 3694022
+   }
+  },
+  {
+   "tick": 155,
+   "level_event": {
+    "type": 2007,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 16262179
+   }
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ],
+ "record_particles": true
+}

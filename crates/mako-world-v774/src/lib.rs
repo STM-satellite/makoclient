@@ -3,15 +3,18 @@ mod block_sounds_data;
 pub mod component_hash;
 pub mod display;
 pub mod entities;
+pub mod environment;
 pub mod inventory;
 pub mod lectern_ui;
 pub mod lid;
+pub mod light;
 pub mod machine_rules;
 pub mod menu_click;
 pub mod menu_pointer;
 pub mod menus;
 pub mod merchant_ui;
 pub mod motion;
+pub mod position;
 pub mod registry;
 pub mod sizes;
 pub mod tool;
@@ -199,6 +202,15 @@ impl Section {
         }
     }
 
+    /// Whether any cell can hold one of `states` (a quick no from the palette).
+    fn may_hold(&self, states: &rustc_hash::FxHashSet<BlockState>) -> bool {
+        match self {
+            Self::Uniform(state) => states.contains(state),
+            Self::Palette { palette, .. } => palette.iter().any(|s| states.contains(s)),
+            Self::Direct(_) => true,
+        }
+    }
+
     pub fn set(&mut self, x: usize, y: usize, z: usize, state: BlockState) {
         let i = cell(x & 15, y & 15, z & 15);
         if self.get(x, y, z) == state {
@@ -313,6 +325,8 @@ impl BiomeSection {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LightSection {
+    /// The server has sent nothing for this section; `World::sky_source` says what it holds.
+    Absent,
     Uniform(u8),
     Array(Box<[u8; LIGHT_ARRAY_BYTES]>),
 }
@@ -329,6 +343,7 @@ impl LightSection {
 
     pub fn get(&self, x: usize, y: usize, z: usize) -> u8 {
         match self {
+            Self::Absent => 0,
             Self::Uniform(v) => *v,
             Self::Array(arr) => {
                 let i = cell(x & 15, y & 15, z & 15);
@@ -341,6 +356,9 @@ impl LightSection {
     /// Sets one cell, turning a uniform section into an array first.
     pub fn set(&mut self, x: usize, y: usize, z: usize, level: u8) {
         let level = level & 15;
+        if let Self::Absent = *self {
+            *self = Self::Uniform(0);
+        }
         if let Self::Uniform(v) = *self {
             if v == level {
                 return;
@@ -358,6 +376,9 @@ impl LightSection {
         }
     }
 }
+
+const NO_SKY: LightSection = LightSection::Uniform(0);
+const OPEN_SKY: LightSection = LightSection::Uniform(15);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BlockEntityEntry {
@@ -442,6 +463,13 @@ pub struct World {
     pub registries: RegistryLookups,
     /// Chests whose lid swings as its own entity: the chunk mesh leaves their lid out.
     lidless: rustc_hash::FxHashSet<[i32; 3]>,
+    /// The states of the blocks whose block entity the client makes itself.
+    tracked: rustc_hash::FxHashSet<BlockState>,
+    /// The dimension type's `has_skylight`.
+    has_sky_light: bool,
+    light_tracking: bool,
+    /// Changed blocks `relight` has not looked at yet.
+    light_changes: Vec<[i32; 3]>,
 }
 
 impl World {
@@ -455,7 +483,38 @@ impl World {
             inventory: InventoryState::default(),
             registries: RegistryLookups::empty(),
             lidless: Default::default(),
+            tracked: Default::default(),
+            has_sky_light: true,
+            light_tracking: false,
+            light_changes: Vec::new(),
         }
+    }
+
+    pub fn set_has_sky_light(&mut self, has_sky_light: bool) {
+        self.has_sky_light = has_sky_light;
+    }
+
+    /// Where the sky light of a light section comes from: the section and, when every cell
+    /// reads one of its layers, that layer. A vanilla server sends nothing for a section away
+    /// from any block, and the real client reads there the bottom layer of the next section
+    /// above that it has data for, or full light when there is none.
+    pub fn sky_source<'a>(
+        &self,
+        column: &'a Column,
+        section: usize,
+    ) -> (&'a LightSection, Option<usize>) {
+        match column.sky_light.get(section) {
+            Some(LightSection::Absent) => {}
+            Some(light) => return (light, None),
+            None => return (&OPEN_SKY, None),
+        }
+        if !self.has_sky_light {
+            return (&NO_SKY, None);
+        }
+        column.sky_light[section + 1..]
+            .iter()
+            .find(|light| !matches!(light, LightSection::Absent))
+            .map_or((&OPEN_SKY, None), |light| (light, Some(0)))
     }
 
     /// Marks a chest as drawn without its lid by the chunk mesh (or not), true when that changed.
@@ -469,6 +528,34 @@ impl World {
 
     pub fn is_lidless(&self, at: [i32; 3]) -> bool {
         !self.lidless.is_empty() && self.lidless.contains(&at)
+    }
+
+    /// Names the states of the blocks a real client gives a block entity as soon as they are
+    /// placed. The server sends no packet for one without data (a bell, an enchanting table), so
+    /// [`Self::block_entities_near`] would miss it.
+    pub fn track_block_entities(&mut self, states: rustc_hash::FxHashSet<BlockState>) {
+        self.tracked = states;
+    }
+
+    /// Adds or drops the block entity of a tracked block that changed from `old` to `new`.
+    fn track(
+        tracked: &rustc_hash::FxHashSet<BlockState>,
+        column: &mut Column,
+        key: (u8, i32, u8),
+        old: BlockState,
+        new: BlockState,
+    ) {
+        if tracked.contains(&new) {
+            column
+                .block_entities
+                .entry(key)
+                .or_insert(BlockEntityEntry {
+                    kind: 0,
+                    data: None,
+                });
+        } else if tracked.contains(&old) {
+            column.block_entities.remove(&key);
+        }
     }
 
     pub fn apply_registries(&mut self, session: &ConfiguredSession) -> Result<(), RegistryError> {
@@ -503,6 +590,7 @@ impl World {
         self.dimension = dimension;
         self.columns.clear();
         self.lidless.clear();
+        self.light_changes.clear();
         self.entities.clear();
         self.inventory.open_container = None;
     }
@@ -522,7 +610,7 @@ impl World {
             .collect::<Option<Vec<_>>>()
             .ok_or(WorldError::BadBiome)?;
         let light_len = self.dimension.light_sections();
-        let mut sky_light = vec![LightSection::Uniform(0); light_len];
+        let mut sky_light = vec![LightSection::Absent; light_len];
         let mut block_light = vec![LightSection::Uniform(0); light_len];
         apply_light_layer(
             &mut sky_light,
@@ -546,6 +634,27 @@ impl World {
                 },
             );
         }
+        // Our own integrated server lists no block entities, so the tracked ones are found here.
+        for (index, section) in sections.iter().enumerate() {
+            if self.tracked.is_empty() || !section.may_hold(&self.tracked) {
+                continue;
+            }
+            let base = self.dimension.min_y + 16 * index as i32;
+            for i in 0..SECTION_BLOCKS {
+                let (x, y, z) = (i & 15, i >> 8, (i >> 4) & 15);
+                if self.tracked.contains(&section.get(x, y, z)) {
+                    block_entities
+                        .entry((x as u8, base + y as i32, z as u8))
+                        .or_insert(BlockEntityEntry {
+                            kind: 0,
+                            data: None,
+                        });
+                }
+            }
+        }
+        // The chunk's own light is newer than what was still to be worked out for it.
+        self.light_changes
+            .retain(|p| (p[0] >> 4, p[2] >> 4) != (chunk.x, chunk.z));
         self.columns.insert(
             (chunk.x, chunk.z),
             Column {
@@ -622,17 +731,18 @@ impl World {
             return false;
         };
         let local_y = (y - self.dimension.min_y) as usize & 15;
-        match self
-            .columns
-            .get_mut(&(x >> 4, z >> 4))
-            .and_then(|c| c.sections.get_mut(section))
-        {
-            Some(s) => {
-                s.set((x & 15) as usize, local_y, (z & 15) as usize, state);
-                true
-            }
-            None => false,
-        }
+        let Some(column) = self.columns.get_mut(&(x >> 4, z >> 4)) else {
+            return false;
+        };
+        let Some(s) = column.sections.get_mut(section) else {
+            return false;
+        };
+        let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
+        let old = s.get(lx, local_y, lz);
+        s.set(lx, local_y, lz, state);
+        Self::track(&self.tracked, column, (lx as u8, y, lz as u8), old, state);
+        self.note_light_change([x, y, z], old, state);
+        true
     }
 
     pub fn biome(&self, x: i32, y: i32, z: i32) -> Option<BiomeId> {
@@ -649,233 +759,37 @@ impl World {
     pub fn sky_light(&self, x: i32, y: i32, z: i32) -> Option<u8> {
         let (section, local_y) = self.dimension.light_section_index(y)?;
         let column = self.columns.get(&(x >> 4, z >> 4))?;
-        Some(
-            column
-                .sky_light
-                .get(section)?
-                .get((x & 15) as usize, local_y, (z & 15) as usize),
-        )
+        if section >= column.sky_light.len() {
+            return None;
+        }
+        let (light, layer) = self.sky_source(column, section);
+        Some(light.get(
+            (x & 15) as usize,
+            layer.unwrap_or(local_y),
+            (z & 15) as usize,
+        ))
     }
 
-    /// Recomputes the sky light inside the box `min..=max` (and a ring of `margin` blocks round
-    /// it in x and z) from the blocks `opaque` calls solid: a column with nothing solid above is
-    /// 15, and light spreads sideways and down losing one level per block. The shot harness
-    /// places blocks on the client alone, with no light update from a server; the real client
-    /// then shades whatever stands under a roof. Cells above the box keep their light. Returns
-    /// the sections (block coordinates divided by 16) whose light changed.
-    pub fn relight_sky_box(
-        &mut self,
-        min: [i32; 3],
-        max: [i32; 3],
-        margin: i32,
-        opaque: &dyn Fn(BlockState) -> bool,
-    ) -> Vec<[i32; 3]> {
-        self.relight_sky_box_dimmed(min, max, margin, opaque, &|_| false)
-    }
-
-    /// `relight_sky_box` where `dims` marks blocks (water) that take one level off the straight
-    /// sky light that falls through them.
-    pub fn relight_sky_box_dimmed(
-        &mut self,
-        min: [i32; 3],
-        max: [i32; 3],
-        margin: i32,
-        opaque: &dyn Fn(BlockState) -> bool,
-        dims: &dyn Fn(BlockState) -> bool,
-    ) -> Vec<[i32; 3]> {
-        let (x0, x1) = (min[0] - margin, max[0] + margin);
-        let (z0, z1) = (min[2] - margin, max[2] + margin);
-        let (y0, y1) = (min[1] - 1, max[1] + 16);
-        let (nx, ny, nz) = (
-            (x1 - x0 + 1) as usize,
-            (y1 - y0 + 1) as usize,
-            (z1 - z0 + 1) as usize,
-        );
-        if nx * ny * nz > 8_000_000 {
-            return Vec::new();
+    /// Writes down what an absent sky section reads, so that single cells of it can be changed.
+    pub(crate) fn materialise_sky(&mut self, key: (i32, i32), section: usize) {
+        let Some(column) = self.columns.get(&key) else {
+            return;
+        };
+        if column.sky_light.get(section) != Some(&LightSection::Absent) {
+            return;
         }
-        let index = |x: usize, y: usize, z: usize| (y * nz + z) * nx + x;
-        let mut level = vec![0u8; nx * ny * nz];
-        let mut solid = vec![false; nx * ny * nz];
-        let mut queue = std::collections::VecDeque::new();
-        for z in 0..nz {
-            for x in 0..nx {
-                let mut open = true;
-                let mut lost = 0u8;
-                for y in (0..ny).rev() {
-                    let at = [x0 + x as i32, y0 + y as i32, z0 + z as i32];
-                    let state = self.block(at[0], at[1], at[2]);
-                    let blocked = state.is_some_and(opaque);
-                    let i = index(x, y, z);
-                    solid[i] = blocked;
-                    if blocked {
-                        open = false;
-                    } else if open {
-                        if state.is_some_and(dims) {
-                            lost = lost.saturating_add(1);
-                        }
-                        level[i] = 15u8.saturating_sub(lost);
-                        if level[i] > 0 {
-                            queue.push_back((x, y, z));
-                        }
-                    }
+        let (source, layer) = self.sky_source(column, section);
+        let mut filled = LightSection::Uniform(source.get(0, layer.unwrap_or(0), 0));
+        for y in 0..16 {
+            for z in 0..16 {
+                for x in 0..16 {
+                    filled.set(x, y, z, source.get(x, layer.unwrap_or(y), z));
                 }
             }
         }
-        while let Some((x, y, z)) = queue.pop_front() {
-            let here = level[index(x, y, z)];
-            if here <= 1 {
-                continue;
-            }
-            for (dx, dy, dz) in [
-                (1i32, 0i32, 0i32),
-                (-1, 0, 0),
-                (0, 1, 0),
-                (0, -1, 0),
-                (0, 0, 1),
-                (0, 0, -1),
-            ] {
-                let (Some(nx_), Some(ny_), Some(nz_)) = (
-                    x.checked_add_signed(dx as isize).filter(|v| *v < nx),
-                    y.checked_add_signed(dy as isize).filter(|v| *v < ny),
-                    z.checked_add_signed(dz as isize).filter(|v| *v < nz),
-                ) else {
-                    continue;
-                };
-                let i = index(nx_, ny_, nz_);
-                if !solid[i] && level[i] + 1 < here {
-                    level[i] = here - 1;
-                    queue.push_back((nx_, ny_, nz_));
-                }
-            }
+        if let Some(column) = self.columns.get_mut(&key) {
+            column.sky_light[section] = filled;
         }
-        let mut changed = Vec::new();
-        for z in 0..nz {
-            for x in 0..nx {
-                for y in 0..ny {
-                    let at = [x0 + x as i32, y0 + y as i32, z0 + z as i32];
-                    let Some((section, local_y)) = self.dimension.light_section_index(at[1]) else {
-                        continue;
-                    };
-                    let Some(column) = self.columns.get_mut(&(at[0] >> 4, at[2] >> 4)) else {
-                        continue;
-                    };
-                    let Some(light) = column.sky_light.get_mut(section) else {
-                        continue;
-                    };
-                    let (lx, lz) = ((at[0] & 15) as usize, (at[2] & 15) as usize);
-                    let new = level[index(x, y, z)];
-                    if light.get(lx, local_y, lz) != new {
-                        light.set(lx, local_y, lz, new);
-                        let pos = [at[0] >> 4, at[1] >> 4, at[2] >> 4];
-                        if !changed.contains(&pos) {
-                            changed.push(pos);
-                        }
-                    }
-                }
-            }
-        }
-        changed
-    }
-
-    /// Recomputes the block light inside `min..=max` plus `margin` round it, from the light
-    /// `emission` gives each block: sources spread to the six neighbours and lose one level per
-    /// block, solid blocks (`opaque`) stop it. The shot harness places `light` blocks and torches
-    /// on the client alone, with no server light update. Returns the changed sections.
-    pub fn relight_block_box(
-        &mut self,
-        min: [i32; 3],
-        max: [i32; 3],
-        margin: i32,
-        opaque: &dyn Fn(BlockState) -> bool,
-        emission: &dyn Fn(BlockState) -> u8,
-    ) -> Vec<[i32; 3]> {
-        let (x0, x1) = (min[0] - margin, max[0] + margin);
-        let (y0, y1) = (min[1] - margin, max[1] + margin);
-        let (z0, z1) = (min[2] - margin, max[2] + margin);
-        let (nx, ny, nz) = (
-            (x1 - x0 + 1) as usize,
-            (y1 - y0 + 1) as usize,
-            (z1 - z0 + 1) as usize,
-        );
-        if nx * ny * nz > 8_000_000 {
-            return Vec::new();
-        }
-        let index = |x: usize, y: usize, z: usize| (y * nz + z) * nx + x;
-        let mut level = vec![0u8; nx * ny * nz];
-        let mut solid = vec![false; nx * ny * nz];
-        let mut queue = std::collections::VecDeque::new();
-        for y in 0..ny {
-            for z in 0..nz {
-                for x in 0..nx {
-                    let at = [x0 + x as i32, y0 + y as i32, z0 + z as i32];
-                    let Some(state) = self.block(at[0], at[1], at[2]) else {
-                        continue;
-                    };
-                    let i = index(x, y, z);
-                    solid[i] = opaque(state);
-                    let source = emission(state).min(15);
-                    if source > 0 {
-                        level[i] = source;
-                        queue.push_back((x, y, z));
-                    }
-                }
-            }
-        }
-        while let Some((x, y, z)) = queue.pop_front() {
-            let here = level[index(x, y, z)];
-            if here <= 1 {
-                continue;
-            }
-            for (dx, dy, dz) in [
-                (1i32, 0i32, 0i32),
-                (-1, 0, 0),
-                (0, 1, 0),
-                (0, -1, 0),
-                (0, 0, 1),
-                (0, 0, -1),
-            ] {
-                let (Some(ax), Some(ay), Some(az)) = (
-                    x.checked_add_signed(dx as isize).filter(|v| *v < nx),
-                    y.checked_add_signed(dy as isize).filter(|v| *v < ny),
-                    z.checked_add_signed(dz as isize).filter(|v| *v < nz),
-                ) else {
-                    continue;
-                };
-                let i = index(ax, ay, az);
-                if !solid[i] && level[i] + 1 < here {
-                    level[i] = here - 1;
-                    queue.push_back((ax, ay, az));
-                }
-            }
-        }
-        let mut changed = Vec::new();
-        for z in 0..nz {
-            for x in 0..nx {
-                for y in 0..ny {
-                    let at = [x0 + x as i32, y0 + y as i32, z0 + z as i32];
-                    let Some((section, local_y)) = self.dimension.light_section_index(at[1]) else {
-                        continue;
-                    };
-                    let Some(column) = self.columns.get_mut(&(at[0] >> 4, at[2] >> 4)) else {
-                        continue;
-                    };
-                    let Some(light) = column.block_light.get_mut(section) else {
-                        continue;
-                    };
-                    let (lx, lz) = ((at[0] & 15) as usize, (at[2] & 15) as usize);
-                    let new = level[index(x, y, z)];
-                    if light.get(lx, local_y, lz) != new {
-                        light.set(lx, local_y, lz, new);
-                        let pos = [at[0] >> 4, at[1] >> 4, at[2] >> 4];
-                        if !changed.contains(&pos) {
-                            changed.push(pos);
-                        }
-                    }
-                }
-            }
-        }
-        changed
     }
 
     pub fn block_light(&self, x: i32, y: i32, z: i32) -> Option<u8> {
@@ -960,20 +874,16 @@ impl World {
         let Some(section_y_base) = update.section.y.checked_mul(16) else {
             return 0;
         };
-        let Some(section_idx) = self.dimension.section_index(section_y_base) else {
+        if self.dimension.section_index(section_y_base).is_none()
+            || self.column(update.section.x, update.section.z).is_none()
+        {
             return 0;
-        };
-        let Some(column) = self.columns.get_mut(&(update.section.x, update.section.z)) else {
-            return 0;
-        };
-        let Some(section) = column.sections.get_mut(section_idx) else {
-            return 0;
-        };
+        }
         for change in &update.records {
-            section.set(
-                usize::from(change.x & 15),
-                usize::from(change.y & 15),
-                usize::from(change.z & 15),
+            self.set_block(
+                update.section.x.wrapping_mul(16) + i32::from(change.x & 15),
+                section_y_base + i32::from(change.y & 15),
+                update.section.z.wrapping_mul(16) + i32::from(change.z & 15),
                 change.state,
             );
         }
@@ -1144,7 +1054,7 @@ mod tests {
         assert_eq!(world.biome(-12, -64, 32), Some(27));
         assert_eq!(world.biome(-8, -48, 40), Some(0));
         assert_eq!(world.sky_light(-16, -65, 32), Some(3));
-        assert_eq!(world.sky_light(-16, -64, 32), Some(0));
+        assert_eq!(world.sky_light(-16, -64, 32), Some(15));
         assert_eq!(world.sky_light(-16, 320, 32), Some(15));
         assert_eq!(world.sky_light(-16, 336, 32), None);
         assert_eq!(world.block_light(-16, -64, 32), Some(4));
@@ -1158,29 +1068,6 @@ mod tests {
         );
         assert!(world.unload(-1, 2));
         assert!(world.is_empty());
-    }
-
-    #[test]
-    fn block_light_spreads_from_a_source_and_stops_at_solid_blocks() {
-        let mut world = World::new(Dimension::OVERWORLD);
-        world.load_chunk(&flat_chunk(0, 0)).unwrap();
-        // State 1 stands for a light source (level 14), state 2 for a wall.
-        assert!(world.set_block(3, 100, 4, 1));
-        assert!(world.set_block(5, 100, 4, 2));
-        let changed =
-            world.relight_block_box([3, 100, 4], [3, 100, 4], 4, &|state| state == 2, &|state| {
-                if state == 1 { 14 } else { 0 }
-            });
-        assert!(!changed.is_empty());
-        assert_eq!(world.block_light(3, 100, 4), Some(14));
-        assert_eq!(world.block_light(4, 100, 4), Some(13));
-        assert_eq!(world.block_light(3, 100, 8), Some(10));
-        assert_eq!(world.block_light(5, 100, 4), Some(0), "the wall");
-        assert_eq!(
-            world.block_light(6, 100, 4),
-            Some(9),
-            "round the wall, five steps"
-        );
     }
 
     #[test]
@@ -1336,6 +1223,22 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn placed_blocks_get_the_block_entity_the_client_makes_itself() {
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&flat_chunk(0, 0)).unwrap();
+        world.track_block_entities([77, 78].into_iter().collect());
+        let count = |world: &World| world.block_entities_near(8.0, 8.0, 4.0).count();
+        let before = count(&world);
+        assert!(world.set_block(3, 70, 3, 77));
+        assert!(world.block_entity(3, 70, 3).is_some());
+        // Turning the same block keeps one; breaking it takes it away.
+        world.set_block(3, 70, 3, 78);
+        assert_eq!(count(&world), before + 1);
+        world.set_block(3, 70, 3, 1);
+        assert_eq!(count(&world), before);
     }
 
     #[test]

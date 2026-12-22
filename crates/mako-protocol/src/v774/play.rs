@@ -2431,6 +2431,29 @@ pub mod serverbound {
     pub const CLIENT_COMMAND_REQUEST_STATS: i32 = 1;
     pub const CLIENT_COMMAND_STATS: i32 = 1;
 
+    /// Asks the server for a game mode: 0 survival, 1 creative, 2 adventure, 3 spectator.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct ChangeGameMode {
+        pub mode: i32,
+    }
+
+    impl Packet for ChangeGameMode {
+        const ID: i32 = 0x04;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_var_int(out, self.mode);
+            Ok(())
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| {
+                Ok(Self {
+                    mode: read_var_int(s)?,
+                })
+            })
+        }
+    }
+
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct ChatCommand {
         pub command: String,
@@ -3202,15 +3225,23 @@ pub(crate) mod tests {
                 }
             }
         }
-        let decoded_ids = [0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x27, 0x79, 0x7c, 0x85, 0x86];
-        for id in decoded_ids {
-            let mut bytes = Vec::new();
-            write_var_int(&mut bytes, id);
-            // Even an empty body must be an error or `Other`, never a panic.
-            assert!(matches!(
-                cb::decode(&bytes),
-                Err(_) | Ok(PlayPacket::Other(_))
-            ));
+        // The client acts on none of these ten, so no body of theirs may end the connection.
+        let ignored = [0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x27, 0x79, 0x7c, 0x85, 0x86];
+        for id in ignored {
+            for len in 0..64 {
+                for _ in 0..200 {
+                    let mut bytes = Vec::new();
+                    write_var_int(&mut bytes, id);
+                    for _ in 0..len {
+                        bytes.push(next() as u8);
+                    }
+                    assert!(cb::decode(&bytes).is_ok(), "id {id:#x}: {bytes:x?}");
+                }
+                let mut huge = Vec::new();
+                write_var_int(&mut huge, id);
+                huge.resize(huge.len() + len, 0xff);
+                assert!(cb::decode(&huge).is_ok(), "id {id:#x}: {huge:x?}");
+            }
         }
     }
 
@@ -3467,6 +3498,12 @@ pub(crate) mod tests {
         assert_eq!(
             sb::ChatCommand::decode(&cmd.encode().unwrap()).unwrap(),
             cmd
+        );
+        let mode = sb::ChangeGameMode { mode: 3 };
+        assert_eq!(mode.encode().unwrap(), [0x04, 0x03]);
+        assert_eq!(
+            sb::ChangeGameMode::decode(&mode.encode().unwrap()).unwrap(),
+            mode
         );
         let cc = sb::ClientCommand {
             action: sb::CLIENT_COMMAND_RESPAWN,

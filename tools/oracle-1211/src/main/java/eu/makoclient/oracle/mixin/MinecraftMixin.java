@@ -14,6 +14,11 @@ public abstract class MinecraftMixin {
 		Oracle.get().beforeTick((Minecraft) (Object) this);
 	}
 
+	@Inject(method = "runTick", at = @At("TAIL"))
+	private void makoOracleAfterFrame(CallbackInfo ci) {
+		Oracle.get().afterFrame((Minecraft) (Object) this);
+	}
+
 	@Inject(method = "tick", at = @At("TAIL"))
 	private void makoOracleAfterTick(CallbackInfo ci) {
 		Oracle.get().afterTick((Minecraft) (Object) this);

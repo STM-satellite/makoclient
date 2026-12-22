@@ -1,0 +1,499 @@
+{
+ "name": "f3_combos",
+ "all_packets": true,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -24
+   ],
+   "to": [
+    24,
+    3,
+    32
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:pig 1.5 4 4.5 {NoAI:1b}",
+    "summon minecraft:zombie -1.5 4 5.5 {NoAI:1b,PersistenceRequired:1b}"
+   ]
+  },
+  {
+   "tick": 41,
+   "ui": {
+    "press": [
+     292,
+     68
+    ],
+    "lift": [
+     68,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 42,
+   "ui": {
+    "press": [
+     292,
+     66
+    ],
+    "lift": [
+     66,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 53,
+   "ui": {
+    "press": [
+     292,
+     66
+    ],
+    "lift": [
+     66,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 65,
+   "ui": {
+    "press": [
+     292,
+     68
+    ],
+    "lift": [
+     68,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 66,
+   "ui": {
+    "press": [
+     292,
+     71
+    ],
+    "lift": [
+     71,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 77,
+   "ui": {
+    "press": [
+     292,
+     71
+    ],
+    "lift": [
+     71,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 89,
+   "ui": {
+    "press": [
+     292,
+     68
+    ],
+    "lift": [
+     68,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 90,
+   "ui": {
+    "press": [
+     292,
+     72
+    ],
+    "lift": [
+     72,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 101,
+   "ui": {
+    "press": [
+     292,
+     68
+    ],
+    "lift": [
+     68,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 102,
+   "ui": {
+    "press": [
+     292,
+     81
+    ],
+    "lift": [
+     81,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 113,
+   "ui": {
+    "press": [
+     292,
+     68
+    ],
+    "lift": [
+     68,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 114,
+   "ui": {
+    "press": [
+     292,
+     67
+    ],
+    "lift": [
+     67,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 125,
+   "ui": {
+    "press": [
+     292,
+     68
+    ],
+    "lift": [
+     68,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 126,
+   "ui": {
+    "press": [
+     292,
+     65
+    ],
+    "lift": [
+     65,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 137,
+   "ui": {
+    "press": [
+     292,
+     68
+    ],
+    "lift": [
+     68,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 138,
+   "ui": {
+    "press": [
+     292,
+     80
+    ],
+    "lift": [
+     80,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 149,
+   "ui": {
+    "press": [
+     292,
+     68
+    ],
+    "lift": [
+     68,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 150,
+   "ui": {
+    "press": [
+     292,
+     78
+    ],
+    "lift": [
+     78,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 169,
+   "ui": {
+    "press": [
+     292,
+     68
+    ],
+    "lift": [
+     68,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 170,
+   "ui": {
+    "press": [
+     292,
+     78
+    ],
+    "lift": [
+     78,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 189,
+   "ui": {
+    "press": [
+     292,
+     68
+    ],
+    "lift": [
+     68,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 190,
+   "ui": {
+    "press": [
+     292,
+     293
+    ]
+   }
+  },
+  {
+   "tick": 205,
+   "ui": {
+    "press": [
+     293
+    ],
+    "lift": [
+     293
+    ]
+   }
+  },
+  {
+   "tick": 217,
+   "ui": {
+    "lift": [
+     293,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 237,
+   "ui": {
+    "press": [
+     292,
+     68
+    ],
+    "lift": [
+     68,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 239,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 249,
+   "ui": {
+    "press": [
+     292,
+     66
+    ],
+    "lift": [
+     66,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 261,
+   "ui": {
+    "press": [
+     290
+    ],
+    "lift": [
+     290
+    ]
+   }
+  },
+  {
+   "tick": 273,
+   "ui": {
+    "press": [
+     290
+    ],
+    "lift": [
+     290
+    ]
+   }
+  },
+  {
+   "tick": 274,
+   "ui": {
+    "press": [
+     294
+    ],
+    "lift": [
+     294
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "hitboxes"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "hitboxes_off"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "borders"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "borders_off"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "advanced"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "help"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "copy"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "reload_chunks"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "focus"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "spectator"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "spectator_back"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "switcher"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "switcher_next"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "switcher_done"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "inv"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "inv_f3b"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "inv_f1"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "inv_f5"
+  }
+ ]
+}

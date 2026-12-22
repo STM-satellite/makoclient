@@ -10,7 +10,8 @@ use mako_render::{
 use mako_world::{SkullOwner, TileData, World};
 
 use crate::banner_tex::{BannerSlots, BannerSpec, WorldBanners};
-use crate::table_books::{READ_RANGE, TableBooks};
+use mako_client_survival::table_books::TableBooks;
+pub use mako_client_survival::table_books::nearest_reader;
 
 const REBUILD_INTERVAL: Duration = Duration::from_millis(250);
 const MOVE_REBUILD: f32 = 32.0;
@@ -62,21 +63,6 @@ fn needs_rebuild(
     let dx = eye[0] - center[0];
     let dz = eye[2] - center[2];
     changed || dx * dx + dz * dz >= MOVE_REBUILD * MOVE_REBUILD
-}
-
-pub fn nearest_reader(
-    centre: [f32; 3],
-    readers: impl IntoIterator<Item = [f32; 3]>,
-) -> Option<[f32; 3]> {
-    readers
-        .into_iter()
-        .map(|at| {
-            let d = [at[0] - centre[0], at[1] - centre[1], at[2] - centre[2]];
-            (d[0] * d[0] + d[1] * d[1] + d[2] * d[2], at)
-        })
-        .filter(|(distance, _)| *distance <= READ_RANGE * READ_RANGE)
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, at)| at)
 }
 
 fn near(at: [i32; 3], eye: [f32; 3]) -> bool {

@@ -1,0 +1,43 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "options_op",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 2000,
+    "kind": "raw",
+    "id": 34,
+    "hex": "000000011c"
+   }
+  ],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Options"
+   },
+   {
+    "tick": 185,
+    "do": "shot",
+    "name": "options_op"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 230
+ }
+]

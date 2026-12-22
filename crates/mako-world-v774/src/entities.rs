@@ -1,9 +1,9 @@
 use mako_protocol::v774::entities::clientbound::{
     ACTION_ADD_PLAYER, ACTION_UPDATE_DISPLAY_NAME, ACTION_UPDATE_GAME_MODE, ACTION_UPDATE_HAT,
-    ACTION_UPDATE_LATENCY, ACTION_UPDATE_LIST_ORDER, ACTION_UPDATE_LISTED, MoveEntityPos,
-    MoveEntityPosRot, MoveEntityRot, MoveMinecart, PlayerInfoRemove, PlayerInfoUpdate,
-    RemoveEntities, RemoveMobEffect, RotateHead, SetEntityMotion, SetPassengers, SpawnEntity,
-    SyncEntityPosition, TeleportEntity, UpdateAttributes, UpdateMobEffect,
+    ACTION_UPDATE_LATENCY, ACTION_UPDATE_LIST_ORDER, ACTION_UPDATE_LISTED, AttachEntity,
+    MoveEntityPos, MoveEntityPosRot, MoveEntityRot, MoveMinecart, PlayerInfoRemove,
+    PlayerInfoUpdate, RemoveEntities, RemoveMobEffect, RotateHead, SetEntityMotion, SetPassengers,
+    SpawnEntity, SyncEntityPosition, TeleportEntity, UpdateAttributes, UpdateMobEffect,
 };
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
@@ -88,6 +88,8 @@ pub struct Entity {
     pub on_ground: bool,
     pub data: i32,
     pub passengers: Vec<i32>,
+    /// The entity that holds this one's lead.
+    pub leash_holder: Option<i32>,
     pub attributes: FxHashMap<i32, AttributeInstance>,
     pub effects: FxHashMap<i32, MobEffect>,
     pub metadata: FxHashMap<u8, EntityDataValue>,
@@ -127,6 +129,7 @@ impl EntityStore {
                 on_ground: false,
                 data: p.data,
                 passengers: Vec::new(),
+                leash_holder: None,
                 attributes: FxHashMap::default(),
                 effects: FxHashMap::default(),
                 metadata: FxHashMap::default(),
@@ -269,6 +272,15 @@ impl EntityStore {
         };
         e.position = position;
         e.yaw = yaw;
+        true
+    }
+
+    /// Set Entity Link: a holder id that is not above zero takes the lead off.
+    pub fn attach(&mut self, p: &AttachEntity) -> bool {
+        let Some(e) = self.entities.get_mut(&p.entity_id) else {
+            return false;
+        };
+        e.leash_holder = (p.holder_id > 0).then_some(p.holder_id);
         true
     }
 

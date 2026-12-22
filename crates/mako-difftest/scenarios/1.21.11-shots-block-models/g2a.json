@@ -1,0 +1,670 @@
+{
+ "name": "g2a",
+ "start": {
+  "x": -3.5,
+  "y": 7.0,
+  "z": -0.5,
+  "yaw": 0.0,
+  "pitch": 45.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -11,
+    3,
+    -9
+   ],
+   "to": [
+    11,
+    3,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    6,
+    -1
+   ],
+   "to": [
+    -4,
+    6,
+    -1
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    2
+   ],
+   "to": [
+    -7,
+    4,
+    2
+   ],
+   "state": "minecraft:anvil"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    2
+   ],
+   "to": [
+    -5,
+    4,
+    2
+   ],
+   "state": "minecraft:damaged_anvil[facing=east]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    2
+   ],
+   "to": [
+    -3,
+    4,
+    2
+   ],
+   "state": "minecraft:cauldron"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    2
+   ],
+   "to": [
+    -1,
+    4,
+    2
+   ],
+   "state": "minecraft:water_cauldron[level=2]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    2
+   ],
+   "to": [
+    1,
+    4,
+    2
+   ],
+   "state": "minecraft:lava_cauldron"
+  },
+  {
+   "from": [
+    3,
+    4,
+    2
+   ],
+   "to": [
+    3,
+    4,
+    2
+   ],
+   "state": "minecraft:hopper"
+  },
+  {
+   "from": [
+    5,
+    4,
+    2
+   ],
+   "to": [
+    5,
+    4,
+    2
+   ],
+   "state": "minecraft:hopper[facing=east]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    2
+   ],
+   "to": [
+    7,
+    4,
+    2
+   ],
+   "state": "minecraft:brewing_stand"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    4
+   ],
+   "to": [
+    -7,
+    4,
+    4
+   ],
+   "state": "minecraft:stone_button[face=floor]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    5
+   ],
+   "to": [
+    -5,
+    4,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    4
+   ],
+   "to": [
+    -5,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_button[face=wall,facing=north]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    4
+   ],
+   "to": [
+    -3,
+    4,
+    4
+   ],
+   "state": "minecraft:lever[face=floor]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    5
+   ],
+   "to": [
+    -1,
+    4,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    4
+   ],
+   "to": [
+    -1,
+    4,
+    4
+   ],
+   "state": "minecraft:lever[face=wall,facing=north,powered=true]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    4
+   ],
+   "to": [
+    1,
+    4,
+    4
+   ],
+   "state": "minecraft:red_carpet"
+  },
+  {
+   "from": [
+    3,
+    4,
+    4
+   ],
+   "to": [
+    3,
+    4,
+    4
+   ],
+   "state": "minecraft:flower_pot"
+  },
+  {
+   "from": [
+    5,
+    4,
+    4
+   ],
+   "to": [
+    5,
+    4,
+    4
+   ],
+   "state": "minecraft:potted_cactus"
+  },
+  {
+   "from": [
+    7,
+    4,
+    4
+   ],
+   "to": [
+    7,
+    4,
+    4
+   ],
+   "state": "minecraft:potted_red_tulip"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    6
+   ],
+   "to": [
+    -7,
+    4,
+    6
+   ],
+   "state": "minecraft:candle[lit=true]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    6
+   ],
+   "to": [
+    -5,
+    4,
+    6
+   ],
+   "state": "minecraft:red_candle[candles=2]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    6
+   ],
+   "to": [
+    -3,
+    4,
+    6
+   ],
+   "state": "minecraft:candle[candles=3]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    6
+   ],
+   "to": [
+    -1,
+    4,
+    6
+   ],
+   "state": "minecraft:blue_candle[candles=4,lit=true]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    6
+   ],
+   "to": [
+    1,
+    4,
+    6
+   ],
+   "state": "minecraft:bamboo[leaves=large,age=1]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    6
+   ],
+   "to": [
+    3,
+    4,
+    6
+   ],
+   "state": "minecraft:pointed_dripstone[vertical_direction=up]"
+  },
+  {
+   "from": [
+    5,
+    6,
+    6
+   ],
+   "to": [
+    5,
+    6,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    5,
+    5,
+    6
+   ],
+   "to": [
+    5,
+    5,
+    6
+   ],
+   "state": "minecraft:pointed_dripstone[vertical_direction=down]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    6
+   ],
+   "to": [
+    7,
+    4,
+    6
+   ],
+   "state": "minecraft:amethyst_cluster"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    9
+   ],
+   "to": [
+    -7,
+    4,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    8
+   ],
+   "to": [
+    -7,
+    4,
+    8
+   ],
+   "state": "minecraft:small_amethyst_bud[facing=north]"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    8
+   ],
+   "to": [
+    -5,
+    3,
+    8
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    8
+   ],
+   "to": [
+    -5,
+    4,
+    8
+   ],
+   "state": "minecraft:lily_pad"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    9
+   ],
+   "to": [
+    -3,
+    4,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    8
+   ],
+   "to": [
+    -3,
+    4,
+    8
+   ],
+   "state": "minecraft:vine[south=true]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    9
+   ],
+   "to": [
+    -1,
+    4,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    8
+   ],
+   "to": [
+    -1,
+    4,
+    8
+   ],
+   "state": "minecraft:ladder[facing=north]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    8
+   ],
+   "to": [
+    1,
+    4,
+    8
+   ],
+   "state": "minecraft:end_rod"
+  },
+  {
+   "from": [
+    3,
+    4,
+    8
+   ],
+   "to": [
+    3,
+    4,
+    8
+   ],
+   "state": "minecraft:lightning_rod"
+  },
+  {
+   "from": [
+    5,
+    4,
+    8
+   ],
+   "to": [
+    5,
+    4,
+    8
+   ],
+   "state": "minecraft:campfire"
+  },
+  {
+   "from": [
+    7,
+    4,
+    8
+   ],
+   "to": [
+    7,
+    4,
+    8
+   ],
+   "state": "minecraft:lectern"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    10
+   ],
+   "to": [
+    -7,
+    4,
+    10
+   ],
+   "state": "minecraft:grindstone[face=floor]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    10
+   ],
+   "to": [
+    -5,
+    4,
+    10
+   ],
+   "state": "minecraft:stonecutter"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    10
+   ],
+   "to": [
+    -3,
+    4,
+    10
+   ],
+   "state": "minecraft:snow[layers=3]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    10
+   ],
+   "to": [
+    -1,
+    4,
+    10
+   ],
+   "state": "minecraft:cake[bites=2]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    10
+   ],
+   "to": [
+    1,
+    4,
+    10
+   ],
+   "state": "minecraft:sea_pickle[pickles=3,waterlogged=false]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    10
+   ],
+   "to": [
+    3,
+    4,
+    10
+   ],
+   "state": "minecraft:turtle_egg[eggs=3]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    10
+   ],
+   "to": [
+    5,
+    4,
+    10
+   ],
+   "state": "minecraft:scaffolding[distance=0]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    10
+   ],
+   "to": [
+    7,
+    4,
+    10
+   ],
+   "state": "minecraft:sculk_sensor"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "gamemode": "survival"
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @p",
+  "fill -11 4 -9 11 14 15 minecraft:air",
+  "fill -11 3 -9 11 3 15 minecraft:air",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 45,
+   "screenshot": "v"
+  }
+ ]
+}

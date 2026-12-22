@@ -1,0 +1,734 @@
+{
+ "name": "glide",
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    30
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Gl",
+    "count": 3,
+    "tag": "g"
+   }
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:mannequin -6 7 8 {pose:\"fall_flying\",NoGravity:1b,Rotation:[0f,0f],Tags:[\"m\",\"g0\"],equipment:{chest:{id:\"minecraft:elytra\"}}}"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:mannequin -4 7 8 {pose:\"fall_flying\",NoGravity:1b,Rotation:[0f,45f],Tags:[\"m\",\"g45\"],equipment:{chest:{id:\"minecraft:elytra\"}}}"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:mannequin -2 7 8 {pose:\"fall_flying\",NoGravity:1b,Rotation:[0f,-45f],Tags:[\"m\",\"gm45\"],equipment:{chest:{id:\"minecraft:elytra\"}}}"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "item replace entity Gl01 armor.chest with minecraft:elytra",
+    "tp Gl01 2 7 8 0 0"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "item replace entity Gl02 armor.chest with minecraft:elytra",
+    "tp Gl02 4 7 8 0 45"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "item replace entity Gl03 armor.chest with minecraft:elytra",
+    "tp Gl03 6 7 8 0 -45"
+   ]
+  },
+  {
+   "tick": 10,
+   "server_glide": "Gl01"
+  },
+  {
+   "tick": 10,
+   "server_glide": "Gl02"
+  },
+  {
+   "tick": 10,
+   "server_glide": "Gl03"
+  },
+  {
+   "tick": 11,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 13,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 14,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 17,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 18,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 19,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 21,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 22,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 23,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 27,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 33,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 37,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 38,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 39,
+   "commands": [
+    "tp Gl01 2 7 8.0 0 0",
+    "tp Gl02 4 7 8.0 0 45",
+    "tp Gl03 6 7 8.0 0 -45"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "tp Gl01 2 7 8.3 0 0",
+    "tp Gl02 4 7 8.3 0 45",
+    "tp Gl03 6 7 8.3 0 -45"
+   ]
+  },
+  {
+   "tick": 41,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 41,
+   "commands": [
+    "tp Gl01 2 7 8.6 0 0",
+    "tp Gl02 4 7 8.6 0 45",
+    "tp Gl03 6 7 8.6 0 -45"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "tp Gl01 2 7 8.9 0 0",
+    "tp Gl02 4 7 8.9 0 45",
+    "tp Gl03 6 7 8.9 0 -45"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "tp Gl01 2 7 9.2 0 0",
+    "tp Gl02 4 7 9.2 0 45",
+    "tp Gl03 6 7 9.2 0 -45"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "tp Gl01 2 7 9.5 0 0",
+    "tp Gl02 4 7 9.5 0 45",
+    "tp Gl03 6 7 9.5 0 -45"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "tp Gl01 2 7 9.8 0 0",
+    "tp Gl02 4 7 9.8 0 45",
+    "tp Gl03 6 7 9.8 0 -45"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "tp Gl01 2 7 10.1 0 0",
+    "tp Gl02 4 7 10.1 0 45",
+    "tp Gl03 6 7 10.1 0 -45"
+   ]
+  },
+  {
+   "tick": 47,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 47,
+   "commands": [
+    "tp Gl01 2 7 10.4 0 0",
+    "tp Gl02 4 7 10.4 0 45",
+    "tp Gl03 6 7 10.4 0 -45"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "tp Gl01 2 7 10.7 0 0",
+    "tp Gl02 4 7 10.7 0 45",
+    "tp Gl03 6 7 10.7 0 -45"
+   ]
+  },
+  {
+   "tick": 49,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 49,
+   "commands": [
+    "tp Gl01 2 7 11.0 0 0",
+    "tp Gl02 4 7 11.0 0 45",
+    "tp Gl03 6 7 11.0 0 -45"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "tp Gl01 2 7 11.3 0 0",
+    "tp Gl02 4 7 11.3 0 45",
+    "tp Gl03 6 7 11.3 0 -45"
+   ]
+  },
+  {
+   "tick": 51,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 51,
+   "commands": [
+    "tp Gl01 2 7 11.6 0 0",
+    "tp Gl02 4 7 11.6 0 45",
+    "tp Gl03 6 7 11.6 0 -45"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "tp Gl01 2 7 11.9 0 0",
+    "tp Gl02 4 7 11.9 0 45",
+    "tp Gl03 6 7 11.9 0 -45"
+   ]
+  },
+  {
+   "tick": 53,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 53,
+   "commands": [
+    "tp Gl01 2 7 12.2 0 0",
+    "tp Gl02 4 7 12.2 0 45",
+    "tp Gl03 6 7 12.2 0 -45"
+   ]
+  },
+  {
+   "tick": 54,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 54,
+   "commands": [
+    "tp Gl01 2 7 12.5 0 0",
+    "tp Gl02 4 7 12.5 0 45",
+    "tp Gl03 6 7 12.5 0 -45"
+   ]
+  },
+  {
+   "tick": 55,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 55,
+   "commands": [
+    "tp Gl01 2 7 12.8 0 0",
+    "tp Gl02 4 7 12.8 0 45",
+    "tp Gl03 6 7 12.8 0 -45"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "tp Gl01 2 7 13.1 0 0",
+    "tp Gl02 4 7 13.1 0 45",
+    "tp Gl03 6 7 13.1 0 -45"
+   ]
+  },
+  {
+   "tick": 57,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 57,
+   "commands": [
+    "tp Gl01 2 7 13.4 0 0",
+    "tp Gl02 4 7 13.4 0 45",
+    "tp Gl03 6 7 13.4 0 -45"
+   ]
+  },
+  {
+   "tick": 58,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 58,
+   "commands": [
+    "tp Gl01 2 7 13.7 0 0",
+    "tp Gl02 4 7 13.7 0 45",
+    "tp Gl03 6 7 13.7 0 -45"
+   ]
+  },
+  {
+   "tick": 59,
+   "commands": [
+    "execute as @e[tag=m] at @s run tp @s ~ ~ ~0.3"
+   ]
+  },
+  {
+   "tick": 59,
+   "commands": [
+    "tp Gl01 2 7 14.0 0 0",
+    "tp Gl02 4 7 14.0 0 45",
+    "tp Gl03 6 7 14.0 0 -45"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp Gl01 2 7 14.0 0 0",
+    "tp Gl02 4 7 14.0 0 45",
+    "tp Gl03 6 7 14.0 0 -45"
+   ]
+  },
+  {
+   "tick": 61,
+   "commands": [
+    "tp Gl01 2 7 14.0 0 0",
+    "tp Gl02 4 7 14.0 0 45",
+    "tp Gl03 6 7 14.0 0 -45"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "tp Gl01 2 7 14.0 0 0",
+    "tp Gl02 4 7 14.0 0 45",
+    "tp Gl03 6 7 14.0 0 -45"
+   ]
+  },
+  {
+   "tick": 63,
+   "commands": [
+    "tp Gl01 2 7 14.0 0 0",
+    "tp Gl02 4 7 14.0 0 45",
+    "tp Gl03 6 7 14.0 0 -45"
+   ]
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "tp Gl01 2 7 14.0 0 0",
+    "tp Gl02 4 7 14.0 0 45",
+    "tp Gl03 6 7 14.0 0 -45"
+   ]
+  },
+  {
+   "tick": 65,
+   "commands": [
+    "tp Gl01 2 7 14.0 0 0",
+    "tp Gl02 4 7 14.0 0 45",
+    "tp Gl03 6 7 14.0 0 -45"
+   ]
+  },
+  {
+   "tick": 66,
+   "commands": [
+    "tp Gl01 2 7 14.0 0 0",
+    "tp Gl02 4 7 14.0 0 45",
+    "tp Gl03 6 7 14.0 0 -45"
+   ]
+  },
+  {
+   "tick": 67,
+   "commands": [
+    "tp Gl01 2 7 14.0 0 0",
+    "tp Gl02 4 7 14.0 0 45",
+    "tp Gl03 6 7 14.0 0 -45"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "tp Gl01 2 7 14.0 0 0",
+    "tp Gl02 4 7 14.0 0 45",
+    "tp Gl03 6 7 14.0 0 -45"
+   ]
+  },
+  {
+   "tick": 69,
+   "commands": [
+    "tp Gl01 2 7 14.0 0 0",
+    "tp Gl02 4 7 14.0 0 45",
+    "tp Gl03 6 7 14.0 0 -45"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "tp Gl01 2 7 14.0 0 0",
+    "tp Gl02 4 7 14.0 0 45",
+    "tp Gl03 6 7 14.0 0 -45"
+   ]
+  },
+  {
+   "tick": 71,
+   "commands": [
+    "tp Gl01 2 7 14.0 0 0",
+    "tp Gl02 4 7 14.0 0 45",
+    "tp Gl03 6 7 14.0 0 -45"
+   ]
+  },
+  {
+   "tick": 72,
+   "commands": [
+    "tp Gl01 2 7 14.0 0 0",
+    "tp Gl02 4 7 14.0 0 45",
+    "tp Gl03 6 7 14.0 0 -45"
+   ]
+  },
+  {
+   "tick": 73,
+   "commands": [
+    "tp Gl01 2 7 14.0 0 0",
+    "tp Gl02 4 7 14.0 0 45",
+    "tp Gl03 6 7 14.0 0 -45"
+   ]
+  },
+  {
+   "tick": 74,
+   "commands": [
+    "tp Gl01 2 7 14.0 0 0",
+    "tp Gl02 4 7 14.0 0 45",
+    "tp Gl03 6 7 14.0 0 -45"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 75,
+   "keys": ""
+  }
+ ]
+}

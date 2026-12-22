@@ -18,6 +18,9 @@ pub struct Palette {
     pub selected: Color,
     pub accent: Color,
     pub accent_soft: Color,
+    /// The fill of the one main button on a page.
+    pub action: Color,
+    pub action_hover: Color,
     pub divider: Color,
     pub muted: Color,
     pub accent_text: Color,
@@ -49,12 +52,27 @@ impl Palette {
             selected: rgba(0x2a2e35, 1.0),
             accent,
             accent_soft: [accent[0], accent[1], accent[2], 0.16],
+            action: accent,
+            action_hover: blend(accent, white, 0.2),
             divider: rgba(0xffffff, 0.1),
             muted: rgba(0xffffff, 0.78),
             accent_text: blend(accent, white, 0.25),
             highlight: white,
             hover_text: rgb(0xffffa0),
             brand: crate::brand::Colors::default(),
+        }
+    }
+
+    /// The Locker and the Store: plain surfaces, no coloured lines. Only the main button keeps the accent.
+    pub fn plain(self) -> Self {
+        Self {
+            accent: rgba(0xffffff, 0.55),
+            accent_soft: rgba(0xffffff, 0.2),
+            accent_text: rgb(0xffffff),
+            well: rgba(0xffffff, 0.07),
+            divider: rgba(0xffffff, 0.0),
+            muted: rgba(0xffffff, 0.66),
+            ..self
         }
     }
 

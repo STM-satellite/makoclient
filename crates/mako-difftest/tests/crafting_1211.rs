@@ -214,7 +214,7 @@ fn replay_book(name: &str) -> Result<Outcome> {
                 language: &language,
             };
             book.advance(1.0);
-            book.prepare(screen, &ctx, &mut |_| None);
+            book.prepare(screen, &ctx, &mut |_: &str| None);
             ours.extend(book.drain());
         }
         let real = real_packets(tick)?;

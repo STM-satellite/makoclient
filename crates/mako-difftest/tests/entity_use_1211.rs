@@ -5,17 +5,18 @@ use std::path::{Path, PathBuf};
 
 use mako_physics_v774::{
     BlockPhysics, CollisionWorld, EntityUse, EntityUseState, Input, InteractionPacket, Interactor,
-    MAIN_HAND, MovePacket, OFF_HAND, PickTarget, Player, Pose, SentState, entity_hit_point,
-    movement_flags, pick_entity, raycast_pick_block, view_vector,
+    MAIN_HAND, MovePacket, OFF_HAND, PickTarget, Player, Pose, SentState, Viewer, entity_hit_point,
+    held_item_key, movement_flags, pick_entity, raycast_pick_block, view_vector,
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::{
-    EntityAttribute, SetPassengers, SpawnEntity, UpdateAttributes,
+    AttachEntity, EntityAttribute, SetPassengers, SpawnEntity, UpdateAttributes,
 };
 use mako_protocol::v774::entities::serverbound::Interact;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
+use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::SetEquipment;
 use mako_world_v774::EntityStore;
@@ -217,6 +218,12 @@ impl Target {
                 value: EntityDataValue::ItemStack(Box::new(non_empty_slot())),
             });
         }
+        if owned {
+            metadata.push(EntityDataEntry {
+                index: 18,
+                value: EntityDataValue::OptionalUuid(Some(0)),
+            });
+        }
         if tamed || owned {
             metadata.push(EntityDataEntry {
                 index: 17,
@@ -306,6 +313,7 @@ struct EntityUseReplay {
     wire: bool,
     hotbar: HashMap<i16, String>,
     offhand: Option<String>,
+    spectator: bool,
     sent: Vec<String>,
 }
 
@@ -330,6 +338,7 @@ impl EntityUseReplay {
             wire: scenario["wire"].as_bool().unwrap_or(false),
             hotbar,
             offhand: scenario["offhand"]["item"].as_str().map(str::to_string),
+            spectator: scenario["spectator"].as_bool().unwrap_or(false),
             sent: Vec::new(),
         })
     }
@@ -383,7 +392,12 @@ impl EntityUseReplay {
             .ok_or("picked entity missing from the store")?;
         let target_name = target.name.clone();
         let target_position = entity.position;
-        let target_state = EntityUseState::from_entity(&target_name, entity, sneaking, false);
+        let viewer = Viewer {
+            sneaking,
+            spectator: self.spectator,
+            ..Viewer::default()
+        };
+        let target_state = EntityUseState::from_entity(&target_name, entity, None, viewer);
         let length = block_distance.unwrap_or(
             player
                 .attributes
@@ -398,14 +412,9 @@ impl EntityUseReplay {
         ];
         for hand in [MAIN_HAND, OFF_HAND] {
             let item = self.held_item(hand).cloned();
-            let kind = EntityUse::of_state(
-                &target_name,
-                EntityUseState {
-                    held_item: item.is_some(),
-                    item: item.as_deref().and_then(mako_physics_v774::entity_use_item),
-                    ..target_state
-                },
-            );
+            let stack = non_empty_slot();
+            let key = held_item_key(item.as_deref(), &stack, hand == OFF_HAND);
+            let kind = EntityUse::of_state(&target_name, &target_state, key);
             let (packets, consumed) = self
                 .interactor
                 .use_on_entity(hand, target.id, location, sneaking, kind);
@@ -430,7 +439,9 @@ impl EntityUseReplay {
             }
             // The scenarios use apple at full hunger: it sends Use Item after a Pass, but
             // cannot start eating. No scenario here needs a held use to suppress the off hand.
-            if let Some(item) = &item {
+            if let Some(item) = &item
+                && !self.spectator
+            {
                 self.sent.push("use".to_string());
                 // A golden apple can be eaten at any hunger: the use starts a meal, which ends
                 // the click, so the other hand is not tried (the matrix scenarios 501 and up
@@ -583,6 +594,12 @@ fn build_player(initial: &Value) -> Result<Player> {
         f64::from_bits(hex64(&initial["motion_z"])?),
     ];
     player.on_ground = initial["on_ground"].as_bool().ok_or("on_ground")?;
+    // A spectator hangs in the air from the first tick; the server's abilities say so.
+    let ability = |name: &str| initial["abilities"][name].as_bool().unwrap_or(false);
+    player.abilities.flying = ability("flying");
+    player.abilities.may_fly = ability("allow_flying");
+    player.abilities.invulnerable = ability("invulnerable");
+    player.abilities.instabuild = ability("creative_mode");
     let last = &initial["last_sent"];
     if last.is_null() {
         return Err("trace has no last_sent state; record it again".into());
@@ -732,6 +749,160 @@ fn entity_use_matches_vanilla_1_21_11_tick_for_tick() -> Result {
         failures.is_empty(),
         "first mismatch per scenario:\n{}",
         failures.join("\n")
+    );
+    Ok(())
+}
+
+const PROBE_PLAYER: i32 = 1;
+const PROBE_UUID: u128 = 19;
+
+/// The entity the probe asked about, rebuilt from the synced data, equipment, riders and lead
+/// the real client reported for it, through the same store the client fills from the server.
+fn probed_entity(state: &Value, entities: &mut EntityStore) -> Result {
+    entities.spawn(&decoded(&SpawnEntity {
+        entity_id: 1000,
+        uuid: 0,
+        kind: 0,
+        position: [0.0; 3],
+        velocity: LpVec3([0.0; 3]),
+        pitch: 0,
+        yaw: 0,
+        head_yaw: 0,
+        data: 0,
+    })?);
+    let mut entries = Vec::new();
+    for line in state["data"].as_array().ok_or("data")? {
+        let line = line.as_str().ok_or("data entry")?;
+        let (index, rest) = line.split_once('=').ok_or("data index")?;
+        let (kind, value) = rest.split_once(':').ok_or("data type")?;
+        let value = match kind {
+            "Byte" => EntityDataValue::Byte(value.parse()?),
+            "Boolean" => EntityDataValue::Boolean(value.parse()?),
+            "Integer" => EntityDataValue::Int(value.parse()?),
+            "Float" => EntityDataValue::Float(value.parse()?),
+            "Optional" if value.contains("BlockPos") => {
+                EntityDataValue::OptionalBlockPos(Some(BlockPos { x: 0, y: 4, z: 2 }))
+            }
+            "Optional" if value.contains("EntityReference") => {
+                EntityDataValue::OptionalUuid(Some(PROBE_UUID))
+            }
+            _ => continue,
+        };
+        entries.push(EntityDataEntry {
+            index: index.parse()?,
+            value,
+        });
+    }
+    // Health equal to the data's default (1) is left out of the changed values.
+    if let Some(health) = state["health"].as_f64()
+        && entries.iter().all(|entry| entry.index != 9)
+    {
+        entries.push(EntityDataEntry {
+            index: 9,
+            value: EntityDataValue::Float(health as f32),
+        });
+    }
+    entities.apply_metadata(&decoded(&SetEntityData {
+        entity_id: 1000,
+        entries,
+    })?);
+    let mut slots = Vec::new();
+    for worn in state["equipment"].as_array().into_iter().flatten() {
+        let slot = match worn.as_str().ok_or("equipment")?.split_once('=') {
+            Some(("mainhand", _)) => 0,
+            Some(("body", _)) => 6,
+            Some(("saddle", _)) => 7,
+            _ => continue,
+        };
+        slots.push((slot, non_empty_slot()));
+    }
+    if !slots.is_empty() {
+        entities.apply_equipment(&decoded(&SetEquipment {
+            entity_id: 1000,
+            slots,
+        })?);
+    }
+    let riders = int(&state["passengers"])?;
+    entities.set_passengers(&decoded(&SetPassengers {
+        entity_id: 1000,
+        passengers: (0..riders).map(|n| 2000 + n).collect(),
+    })?);
+    if let Some(holder) = state["leash"].as_str() {
+        entities.attach(&decoded(&AttachEntity {
+            entity_id: 1000,
+            holder_id: if holder == "player" { PROBE_PLAYER } else { 9 },
+        })?);
+    }
+    Ok(())
+}
+
+/// Every entity type, state and sneak key of the real client's probe (`1.21.11-entity-use-probe`,
+/// `tools/gen-entity-use-table.py`) against every item.
+#[test]
+fn entity_clicks_match_the_real_clients_probe_1_21_11() -> Result {
+    let record = fs::read_to_string(
+        dir("traces")
+            .with_file_name(format!("{SET}-probe"))
+            .join("probe.txt"),
+    )?;
+    let mut items = Vec::new();
+    let mut state: Option<EntityUseState> = None;
+    let (mut states, mut failures) = (0, Vec::new());
+    for line in record.lines() {
+        if let Some(list) = line.strip_prefix("items ") {
+            items = list.split(' ').collect();
+        } else if let Some(described) = line.strip_prefix("state ") {
+            let (key, json) = described.split_once(' ').ok_or("state line")?;
+            let (name, mask) = key.split_once('|').ok_or("state key")?;
+            let mask = u32::from_str_radix(mask, 16)?;
+            let json: Value = serde_json::from_str(json)?;
+            let mut entities = EntityStore::new();
+            probed_entity(&json, &mut entities)?;
+            let viewer = Viewer {
+                entity_id: PROBE_PLAYER,
+                uuid: PROBE_UUID,
+                creative: mask & (1 << 15) != 0,
+                sneaking: mask & (1 << 16) != 0,
+                spectator: false,
+            };
+            let entity = entities.get(1000).ok_or("entity")?;
+            let max_health = json["max_health"].as_f64().map(|h| h as f32);
+            state = Some(EntityUseState::from_entity(
+                name, entity, max_health, viewer,
+            ));
+        } else if !line.starts_with("flags ") {
+            let mut fields = line.split('|');
+            let name = fields.next().ok_or("name")?;
+            let mask = fields.next().ok_or("mask")?;
+            let rest = fields.next().ok_or("rest")?;
+            let mut listed = HashMap::new();
+            for group in fields {
+                let mut words = group.split(' ');
+                let code = words.next().ok_or("code")?;
+                listed.extend(words.map(|item| (item, code)));
+            }
+            let state = state.take().ok_or("answers without a state")?;
+            states += 1;
+            for &item in &items {
+                let ours = match EntityUse::of_state(name, &state, item) {
+                    EntityUse::Pass => "P",
+                    EntityUse::ConsumeAt => "A",
+                    EntityUse::ConsumeSwing => "C",
+                    EntityUse::ConsumeNoSwing => "N",
+                };
+                let theirs = listed.get(item).copied().unwrap_or(rest);
+                if ours != theirs {
+                    failures.push(format!("{name}|{mask} {item}: ours {ours} vs {theirs}"));
+                }
+            }
+        }
+    }
+    assert!(states > 4000, "only {states} states in the record");
+    assert!(
+        failures.is_empty(),
+        "{} mismatches:\n{}",
+        failures.len(),
+        failures[..failures.len().min(60)].join("\n")
     );
     Ok(())
 }

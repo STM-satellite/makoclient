@@ -7,6 +7,7 @@ import {
   catalogNote,
   isPackageName,
   matches,
+  packageRefusal,
   permissionNames,
 } from "../mods-ui.js";
 
@@ -48,4 +49,10 @@ test("permissions and notes read as plain words", () => {
   assert.equal(catalogNote({ reach: "offline", catalog: [mod] }, 1), null);
   assert.ok(isPackageName("My.MPK"));
   assert.ok(!isPackageName("mod.wasm"));
+});
+
+test("a Java mod is refused with the reason", () => {
+  assert.equal(packageRefusal("my.mpk"), null);
+  assert.match(packageRefusal("OptiFine_1.8.9.JAR"), /Java mod.*\.mpk/);
+  assert.match(packageRefusal("mod.zip"), /Mako mod.*\.mpk/);
 });

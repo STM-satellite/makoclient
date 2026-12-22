@@ -275,6 +275,7 @@ mod tests {
             on_ground: false,
             data: 0,
             passengers: Vec::new(),
+            leash_holder: None,
             attributes: FxHashMap::default(),
             effects: FxHashMap::default(),
             metadata: entries.into_iter().collect(),

@@ -1,0 +1,462 @@
+{
+ "name": "boss_fade_out",
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "f000"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f001"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f002"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f003"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f004"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f005"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f006"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f007"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f008"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f009"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f010"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f011"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f012"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f013"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f014"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f015"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f016"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f017"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f018"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f019"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f020"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f021"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f022"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f023"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f024"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f025"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f026"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f027"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f028"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f029"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f030"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f031"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f032"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f033"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f034"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "f035"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f036"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f037"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f038"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f039"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f040"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f041"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f042"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f043"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f044"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f045"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f046"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f047"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f048"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f049"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f050"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f051"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f052"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f053"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f054"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f055"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f056"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f057"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f058"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f059"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f060"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f061"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f062"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f063"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f064"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f065"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f066"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f067"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f068"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f069"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f070"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f071"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f072"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f073"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f074"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f075"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f076"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f077"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f078"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f079"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "f080"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "f081"
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "time set 6000",
+    "gamerule minecraft:advance_time false",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "summon minecraft:wither 0.5 4 -8 {NoAI:1b,Invulnerable:1b}"
+   ]
+  },
+  {
+   "tick": 438,
+   "commands": [
+    "tp @e[type=minecraft:wither] 5000 100 5000"
+   ]
+  }
+ ],
+ "received_wire": true,
+ "wire": true
+}

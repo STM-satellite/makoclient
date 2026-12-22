@@ -1,0 +1,1 @@
+{"name": "113_single_chest_edge", "camera_pos": true, "loose": true, "start": {"x": 1.02, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0}, "blocks": [{"from": [-8, 3, -8], "to": [8, 3, 16], "state": "minecraft:stone"}, {"from": [0, 5, -2], "to": [0, 5, -2], "state": "minecraft:chest[facing=south,type=single]"}], "steps": [{"ticks": 30, "keys": "", "f5": 1}]}

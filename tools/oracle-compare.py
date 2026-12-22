@@ -758,6 +758,8 @@ for _f in ("before", "hurt2", "hurt5", "after"):
     FOCUS[f"f5_hurt-{_f}"] = ["player model", "whole frame"]
 FOCUS["players_swim-full"] = ["world view"]
 FOCUS["players_swim-ramp"] = ["world view"]
+for _s in ("01_stroke_back", "02_stroke_front", "03_pitch_up_back", "04_pitch_down_back", "05_attack_gear_back", "06_crawl_land_back"):
+    FOCUS[_s] = ["player model"]
 for _n in ("n1", "n5", "n10", "n18"):
     for _s in ("closed", "open"):
         FOCUS[f"chat_lines-{_n}-{_s}"] = ["chat full"]

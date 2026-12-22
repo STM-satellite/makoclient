@@ -1,0 +1,303 @@
+{
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_hold_player": true,
+ "swim": true,
+ "fall": true,
+ "camera_pos": true,
+ "start": {
+  "x": 0.5,
+  "y": 8.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    44
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    -4,
+    14,
+    44
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    14,
+    44
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    12,
+    43
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    14,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    44
+   ],
+   "to": [
+    4,
+    14,
+    44
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": "WR",
+   "f5": 1
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w00"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w01"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w02"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w03"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w04"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w05"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w06"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w07"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w08"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w09"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w10"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w11"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w12"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w13"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w14"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w15"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w16"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w17"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w18"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w19"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w20"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w21"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w22"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w23"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w24"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w25"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w26"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w27"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w28"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w29"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w30"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w31"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w32"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w33"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w34"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w35"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w36"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w37"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w38"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "screenshot": "w39"
+  }
+ ],
+ "name": "01_stroke_back"
+}

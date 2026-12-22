@@ -1,0 +1,112 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "name": "40_dialog_many_actions",
+ "events": [
+  {
+   "tick": 2,
+   "harness_dialog": {
+    "type": "minecraft:multi_action",
+    "title": "Many",
+    "body": [
+     {
+      "type": "minecraft:plain_message",
+      "contents": "Pick one."
+     }
+    ],
+    "actions": [
+     {
+      "label": "Action 1"
+     },
+     {
+      "label": "Action 2"
+     },
+     {
+      "label": "Action 3"
+     },
+     {
+      "label": "Action 4"
+     },
+     {
+      "label": "Action 5"
+     },
+     {
+      "label": "Action 6"
+     },
+     {
+      "label": "Action 7"
+     },
+     {
+      "label": "Action 8"
+     },
+     {
+      "label": "Action 9"
+     },
+     {
+      "label": "Action 10"
+     },
+     {
+      "label": "Action 11"
+     },
+     {
+      "label": "Action 12"
+     },
+     {
+      "label": "Action 13"
+     },
+     {
+      "label": "Action 14"
+     }
+    ],
+    "columns": 1,
+    "exit_action": {
+     "label": "Close"
+    }
+   },
+   "commands": [
+    "dialog show @a {type:\"minecraft:multi_action\",title:\"Many\",body:[{type:\"minecraft:plain_message\",contents:\"Pick one.\"}],actions:[{label:\"Action 1\"},{label:\"Action 2\"},{label:\"Action 3\"},{label:\"Action 4\"},{label:\"Action 5\"},{label:\"Action 6\"},{label:\"Action 7\"},{label:\"Action 8\"},{label:\"Action 9\"},{label:\"Action 10\"},{label:\"Action 11\"},{label:\"Action 12\"},{label:\"Action 13\"},{label:\"Action 14\"}],columns:1,exit_action:{label:\"Close\"}}"
+   ]
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -300.0
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 36,
+   "keys": "",
+   "screenshot": "top"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "end"
+  }
+ ]
+}

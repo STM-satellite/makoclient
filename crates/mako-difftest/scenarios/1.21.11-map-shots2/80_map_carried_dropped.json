@@ -1,0 +1,68 @@
+{
+ "name": "map_carried_dropped",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    5
+   ],
+   "to": [
+    12,
+    10,
+    5
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "maps": [
+  {
+   "id": 100,
+   "pattern": "palette",
+   "scale": 0,
+   "x": 0,
+   "z": 0
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:armor_stand -1 4 3 {Rotation:[180f,0f],ShowArms:1b,NoGravity:1b,equipment:{mainhand:{id:\"minecraft:filled_map\",count:1,components:{\"minecraft:map_id\":100}}}}",
+    "summon minecraft:zombie 1 4 3 {Rotation:[180f,0f],NoAI:1b,Silent:1b,PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:filled_map\",count:1,components:{\"minecraft:map_id\":100}}}}",
+    "summon minecraft:item 0 4 2.5 {PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:filled_map\",count:1,components:{\"minecraft:map_id\":100}}}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "frames"
+  }
+ ]
+}

@@ -393,7 +393,7 @@ impl Specials {
     }
 
     /// A filled map in the middle of eight paper. The real result is a new map one scale
-    /// larger; the integrated server does not hold map data, so it keeps the map id.
+    /// larger; the new id is made when it is taken (`Menu::taken`).
     fn map_extend(&self, grid: &[&Slot], width: usize) -> Option<Slot> {
         if !self.extending_maps {
             return None;

@@ -1,0 +1,131 @@
+{
+ "name": "11_lava_fighting",
+ "received_wire": true,
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    6,
+    12
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    1,
+    4,
+    0
+   ],
+   "to": [
+    1,
+    5,
+    0
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    0
+   ],
+   "to": [
+    -1,
+    5,
+    0
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    0,
+    4,
+    1
+   ],
+   "to": [
+    0,
+    5,
+    1
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -1
+   ],
+   "to": [
+    0,
+    5,
+    -1
+   ],
+   "state": "minecraft:glass"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect clear @p minecraft:fire_resistance",
+    "summon minecraft:zombie 3.5 4 3.5 {NoAI:1b,Silent:1b,Tags:[\"k\"]}"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "damage @p 10 minecraft:mob_attack by @e[tag=k,limit=1]"
+   ]
+  },
+  {
+   "tick": 25,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     0
+    ],
+    "state": "minecraft:lava"
+   }
+  },
+  {
+   "tick": 100,
+   "respawn": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 130,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=zombie]"
+ ]
+}

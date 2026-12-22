@@ -1,0 +1,131 @@
+{
+ "name": "sampler_lava",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    2,
+    2
+   ],
+   "to": [
+    10,
+    2,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    3,
+    3
+   ],
+   "to": [
+    -1,
+    3,
+    11
+   ],
+   "state": "minecraft:lava"
+  },
+  {
+   "from": [
+    2,
+    3,
+    3
+   ],
+   "to": [
+    8,
+    4,
+    8
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    1,
+    3,
+    2
+   ],
+   "to": [
+    9,
+    4,
+    2
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    1,
+    3,
+    9
+   ],
+   "to": [
+    9,
+    4,
+    9
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    1,
+    3,
+    3
+   ],
+   "to": [
+    1,
+    4,
+    8
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    9,
+    3,
+    3
+   ],
+   "to": [
+    9,
+    4,
+    8
+   ],
+   "state": "minecraft:glass"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 800,
+   "keys": ""
+  }
+ ],
+ "events": [],
+ "cleanup": [
+  "fill -24 4 -10 24 12 40 minecraft:air",
+  "kill @e[type=!player]"
+ ]
+}

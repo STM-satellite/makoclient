@@ -31,6 +31,12 @@ pub enum Kind {
         step: f32,
         default: f32,
     },
+    /// A slider over whole powers: the value is `10^(position / 100)`.
+    Log {
+        min: i32,
+        max: i32,
+        default: f32,
+    },
     /// Stored as one of the tokens; the value is the token index.
     Choice {
         tokens: &'static [&'static str],
@@ -43,7 +49,7 @@ impl Kind {
         match self {
             Self::Toggle(on) => f32::from(u8::from(on)),
             Self::Int { default, .. } => default as f32,
-            Self::Float { default, .. } => default,
+            Self::Float { default, .. } | Self::Log { default, .. } => default,
             Self::Choice { default, .. } => f32::from(default),
         }
     }
@@ -64,6 +70,7 @@ impl Kind {
                 };
                 snapped.clamp(min, max)
             }
+            Self::Log { min, max, .. } => value.clamp(power(min as f32), power(max as f32)),
             Self::Choice { tokens, .. } => value.round().clamp(0.0, (tokens.len() - 1) as f32),
         }
     }
@@ -71,8 +78,12 @@ impl Kind {
     /// Slider position (0..1) of a value; toggles and choices are not sliders.
     pub fn normalize(self, value: f32) -> f32 {
         let (min, max) = match self {
-            Self::Int { min, max, .. } => (min as f32, max as f32),
+            Self::Int { min, max, .. } => return int_position(value, min, max),
             Self::Float { min, max, .. } => (min, max),
+            Self::Log { min, max, .. } => {
+                let position = (self.clamp(value).log10() * 100.0).round();
+                return (position - min as f32) / (max - min) as f32;
+            }
             _ => return 0.0,
         };
         ((value - min) / (max - min)).clamp(0.0, 1.0)
@@ -80,16 +91,46 @@ impl Kind {
 
     pub fn denormalize(self, t: f32) -> f32 {
         let (min, max) = match self {
-            Self::Int { min, max, .. } => (min as f32, max as f32),
+            Self::Int { min, max, .. } => return int_at(t, min, max) as f32,
             Self::Float { min, max, .. } => (min, max),
+            Self::Log { min, max, .. } => {
+                return power((min as f32 + (max - min) as f32 * t.clamp(0.0, 1.0)).round());
+            }
             _ => return self.default_value(),
         };
         self.clamp(min + (max - min) * t.clamp(0.0, 1.0))
     }
 
     pub fn is_slider(self) -> bool {
-        matches!(self, Self::Int { .. } | Self::Float { .. })
+        matches!(
+            self,
+            Self::Int { .. } | Self::Float { .. } | Self::Log { .. }
+        )
     }
+}
+
+/// Where the real client's slider handle stands for a whole value: each value owns an equal
+/// slice and the handle sits in its middle, except at the two ends (measured: Sprint Window 7
+/// of 0 to 10 stands at 7.5/11).
+pub fn int_position(value: f32, min: i32, max: i32) -> f32 {
+    let (min, max) = (min as f32, max as f32);
+    if value <= min {
+        0.0
+    } else if value >= max {
+        1.0
+    } else {
+        (value + 0.5 - min) / (max + 1.0 - min)
+    }
+}
+
+/// The whole value under a slider position.
+pub fn int_at(t: f32, min: i32, max: i32) -> i32 {
+    let span = (max + 1 - min) as f32;
+    (min + (t.clamp(0.0, 1.0) * span).floor() as i32).min(max)
+}
+
+fn power(position: f32) -> f32 {
+    10_f32.powf(position / 100.0)
 }
 
 const fn toggle(on: bool) -> Kind {
@@ -158,7 +199,7 @@ settings! {
     SprintWindow => "sprintWindow", int(0, 10, 7);
     OperatorItemsTab => "operatorItemsTab", toggle(false);
     // Mouse Settings
-    ScrollSensitivity => "mouseWheelSensitivity", float(1.0, 10.0, 0.01, 1.0);
+    ScrollSensitivity => "mouseWheelSensitivity", Kind::Log { min: -200, max: 100, default: 1.0 };
     DiscreteScroll => "discrete_mouse_scroll", toggle(false);
     InvertMouseX => "invertXMouse", toggle(false);
     AllowCursorChanges => "allowCursorChanges", toggle(true);
@@ -455,7 +496,7 @@ impl ModernOptions {
                 let next = self.int(setting) + 1;
                 self.set(setting, if next > max { min } else { next } as f32);
             }
-            Kind::Float { .. } => {}
+            Kind::Float { .. } | Kind::Log { .. } => {}
         }
     }
 
@@ -504,7 +545,7 @@ impl ModernOptions {
                 .iter()
                 .position(|t| t.eq_ignore_ascii_case(value))
                 .map(|i| i as f32),
-            Kind::Int { .. } | Kind::Float { .. } => {
+            Kind::Int { .. } | Kind::Float { .. } | Kind::Log { .. } => {
                 value.parse::<f32>().ok().filter(|v| v.is_finite())
             }
         };
@@ -520,7 +561,7 @@ impl ModernOptions {
             let text = match setting.kind() {
                 Kind::Toggle(_) => (value >= 0.5).to_string(),
                 Kind::Int { .. } => (value as i32).to_string(),
-                Kind::Float { .. } => format!("{value}"),
+                Kind::Float { .. } | Kind::Log { .. } => format!("{value}"),
                 Kind::Choice { tokens, .. } => tokens[value as usize].to_string(),
             };
             line(setting.key(), text);

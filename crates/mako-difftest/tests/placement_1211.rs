@@ -23,10 +23,11 @@ use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::SpawnEntity;
 use mako_protocol::v774::entities::serverbound::UseItemOn;
-use mako_protocol::v774::hud::clientbound::PlayerRotation;
+use mako_protocol::v774::hud::clientbound::{Animate, PlayerRotation};
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart};
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::serverbound as play_sb;
+use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_world_v774::registry::{REGISTRY_ENTITY_TYPE, REGISTRY_ITEM};
@@ -108,18 +109,17 @@ impl StateSpec {
         if !name.starts_with("minecraft:") {
             return Err(format!("state needs minecraft: prefix: {state}").into());
         }
-        let props = props
-            .split(',')
-            .filter(|part| !part.is_empty())
-            .map(|part| {
-                part.split_once('=')
-                    .map(|(key, value)| (key.to_string(), value.to_string()))
-                    .ok_or_else(|| format!("bad block property in {state}").into())
-            })
-            .collect::<Result<_>>()?;
+        // As in the real client, a property the scenario leaves out has its default.
+        let mut all = default_properties(short_name(name));
+        for part in props.split(',').filter(|part| !part.is_empty()) {
+            let (key, value) = part
+                .split_once('=')
+                .ok_or_else(|| format!("bad block property in {state}"))?;
+            all.insert(key.to_string(), value.to_string());
+        }
         Ok(Self {
             block: name.to_string(),
-            props,
+            props: all,
         })
     }
 
@@ -167,6 +167,14 @@ fn default_properties(short: &str) -> BTreeMap<String, String> {
             ("open", "false"),
             ("powered", "false"),
         ],
+        "cobblestone_wall" => &[
+            ("east", "none"),
+            ("north", "none"),
+            ("south", "none"),
+            ("up", "true"),
+            ("waterlogged", "false"),
+            ("west", "none"),
+        ],
         "red_bed" => &[("facing", "north"), ("occupied", "false"), ("part", "foot")],
         "stone_button" => &[("face", "wall"), ("facing", "north"), ("powered", "false")],
         "lever" => &[("face", "wall"), ("facing", "north"), ("powered", "false")],
@@ -195,6 +203,14 @@ fn default_properties(short: &str) -> BTreeMap<String, String> {
             ("west", "false"),
         ],
         "snow" => &[("layers", "1")],
+        "lantern" => &[("hanging", "false"), ("waterlogged", "false")],
+        "ladder" => &[("facing", "north"), ("waterlogged", "false")],
+        "repeater" => &[
+            ("delay", "1"),
+            ("facing", "north"),
+            ("locked", "false"),
+            ("powered", "false"),
+        ],
         "oak_sign" => &[("rotation", "0"), ("waterlogged", "false")],
         "chest" => &[
             ("facing", "north"),
@@ -243,6 +259,12 @@ fn placed_block_for_item(short: &str) -> Option<&str> {
         "snow" => Some("snow"),
         "torch" => Some("torch"),
         "poppy" => Some("poppy"),
+        "lantern" => Some("lantern"),
+        "repeater" => Some("repeater"),
+        "oak_sapling" => Some("oak_sapling"),
+        "oak_pressure_plate" => Some("oak_pressure_plate"),
+        "white_carpet" => Some("white_carpet"),
+        "ladder" => Some("ladder"),
         "oak_sign" => Some("oak_sign"),
         _ => None,
     }
@@ -929,7 +951,20 @@ fn server_block_packets(
             list.push((tick, ServerBlockPacket::Ack(read_var_int(&bytes, &mut at)?)));
         } else if name.ends_with(":block_update") || name.ends_with(":section_blocks_update") {
             for (at, id) in decode_block_updates(name, &bytes)? {
-                if !probes.iter().any(|probe| [probe.x, probe.y, probe.z] == at) {
+                // A cell the scenario does not watch can still matter: what the server set
+                // there is named in the scenario.
+                let named = scenario["server_states"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|cell| {
+                        cell["pos"].as_array().is_some_and(|p| {
+                            (0..3).all(|i| p[i].as_i64() == Some(i64::from(at[i])))
+                        })
+                    })
+                    .and_then(|cell| cell["state"].as_str());
+                if named.is_none() && !probes.iter().any(|probe| [probe.x, probe.y, probe.z] == at)
+                {
                     continue;
                 }
                 let silent = scenario["events"]
@@ -950,7 +985,7 @@ fn server_block_packets(
                     .and_then(Value::as_str);
                 let state_name = if id == 0 {
                     "minecraft:air".to_string()
-                } else if let Some(name) = silent.or(last_probe) {
+                } else if let Some(name) = silent.or(named).or(last_probe) {
                     name.to_string()
                 } else {
                     continue;
@@ -1044,7 +1079,9 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
     let (initial, recorded) = ticks.split_first().ok_or("empty trace")?;
     let mut fixture = Fixture::from_scenario(&scenario, &trace)?;
     let mut local = build_local_player(&fixture, &scenario, initial)?;
-    if scenario["received_wire"].as_bool().unwrap_or(false) {
+    if scenario["received_wire"].as_bool().unwrap_or(false)
+        || scenario["sequence_from_trace"].as_bool().unwrap_or(false)
+    {
         // The real client sends some Use Item On packets while the run is being set up, after
         // the initial snapshot (a use key still held from the scenario before): the sequence the
         // run's own first click carries is the one to start from.
@@ -1109,6 +1146,23 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
                     relative_pitch: false,
                 });
             }
+            // The server swinging the player's own arm (a bed, a sign): the recorded Animate
+            // packet, or `server_swings` for recordings made before those were listed.
+            let listed = scenario["server_swings"]
+                .as_array()
+                .is_some_and(|ticks| ticks.iter().any(|t| t.as_u64() == Some(tick as u64 + 1)));
+            let received = want["packets"]
+                .as_array()
+                .is_some_and(|list| list.iter().any(|p| p["type"] == "recv_animate"));
+            if listed || received {
+                local.apply_event(
+                    &PlayEvent::Animate(Animate {
+                        entity_id: local.entity_id(),
+                        animation: 0,
+                    }),
+                    &mut out,
+                );
+            }
             let first = n == 0;
             apply_server_block_packets(
                 &mut local,
@@ -1120,7 +1174,11 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
             if first && let Some(slot) = step.slot {
                 local.select_slot(slot, &mut out);
             }
-            if first && step.use_click {
+            // A click on a chest opens its screen, which then takes every later click.
+            let screen = scenario["screen_from_tick"]
+                .as_u64()
+                .is_some_and(|from| tick as u64 >= from);
+            if first && step.use_click && !screen {
                 if use_down && !step.use_down {
                     local.release_use();
                     use_down = false;

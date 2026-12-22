@@ -1,0 +1,87 @@
+{
+ "name": "powder_boots_wall",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": -90.0,
+  "pitch": 0.0
+ },
+ "freeze": true,
+ "fall": true,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    30,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -4
+   ],
+   "to": [
+    12,
+    6,
+    4
+   ],
+   "state": "minecraft:powder_snow"
+  },
+  {
+   "from": [
+    8,
+    7,
+    -4
+   ],
+   "to": [
+    8,
+    8,
+    4
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "W"
+  },
+  {
+   "ticks": 40,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 30,
+   "keys": "W"
+  },
+  {
+   "ticks": 20,
+   "keys": "WN"
+  },
+  {
+   "ticks": 40,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 40,
+   "keys": ""
+  }
+ ],
+ "armor": [
+  {
+   "slot": 0,
+   "item": "minecraft:leather_boots"
+  }
+ ],
+ "attrs": true,
+ "received_wire": true
+}

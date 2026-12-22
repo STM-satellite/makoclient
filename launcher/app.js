@@ -18,7 +18,8 @@ import {
   categoriesOf,
   countText,
   filterMods,
-  isPackageName,
+  packageRefusal,
+  PACKAGE_PICKER,
   sortMods,
   stateText,
   tagsOf,
@@ -1941,8 +1942,9 @@ async function modTask(work, done) {
 
 async function addOwnMod(file) {
   if (!file) return;
-  if (!isPackageName(file.name)) {
-    notify("Choose a Mako mod package, a .mpk file.");
+  const refusal = packageRefusal(file.name);
+  if (refusal) {
+    notify(refusal, 8000);
     return;
   }
   if (preview) {
@@ -1985,7 +1987,22 @@ modList.addEventListener("click", (event) => {
 for (const control of [modSearch, modState, modCategory, modSort]) {
   control.addEventListener("input", renderMods);
 }
-$("#mod-add").addEventListener("click", () => modFile.click());
+$("#mod-add").addEventListener("click", async () => {
+  // A file input cannot name its filter, so Windows calls it "MPK File".
+  if (!window.showOpenFilePicker) {
+    modFile.click();
+    return;
+  }
+  let file;
+  try {
+    const [handle] = await window.showOpenFilePicker(PACKAGE_PICKER);
+    file = await handle.getFile();
+  } catch (error) {
+    if (error.name !== "AbortError") modFile.click();
+    return;
+  }
+  await addOwnMod(file);
+});
 modFile.addEventListener("change", () => {
   addOwnMod(modFile.files?.[0]);
   modFile.value = "";

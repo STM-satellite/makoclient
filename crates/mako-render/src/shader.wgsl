@@ -90,6 +90,10 @@ fn rotate_uv(uv: vec2<f32>, rotation: u32) -> vec2<f32> {
 }
 
 fn face_shade(face: u32) -> f32 {
+    // The 1.21.11 Nether lights the top and the bottom of blocks alike.
+    if frame.extra.x < -0.5 && face != 2u && face != 3u && face != 4u && face != 5u {
+        return 0.9;
+    }
     switch face {
         case 1u: {
             return 0.5;
@@ -122,9 +126,9 @@ fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     let s_rg = select(s * (sun * 0.65 + 0.35), level_brightness(sky * frame.extra.w) * time * (sun * 0.65 + 0.35), modern);
     var warm = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
     if modern {
-        // The 1.21.11 torch tint measured on the real client: green 0.65 and blue 0.41 minus 0.14 per
-        // unit of the red, to a floor of 0.3, instead of the 1.8.9 curve that whitens faster.
-        warm = vec3<f32>(b, b * 0.65, b * max(0.41 - 0.14 * b, 0.3));
+        // The 1.21.11 torch tint measured on the real client: orange at low levels (green 0.65,
+        // blue 0.41 minus 0.14 per unit of the red), turning whiter from about level 10.
+        warm = vec3<f32>(b, b * max(0.52 + 0.43 * b, 0.65), b * max(0.41 - 0.14 * b, 0.2 + 0.51 * b));
     }
     var c = clamp((vec3<f32>(s_rg, s_rg, s) + warm) * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
     if frame.extra.x > 0.5 {
@@ -149,7 +153,12 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     let sky = f32(w2 & 0xFFu) * (1.0 / 16.0);
     let block = f32((w2 >> 8u) & 0xFFu) * (1.0 / 16.0);
     // Terrain faces count 0.2 per occluding corner cell, model vertices carry tenths (bilinear mix).
-    let occlusion = 1.0 - select(0.2, 0.1, face == 7u) * f32((w2 >> 16u) & 7u);
+    var steps = (w2 >> 16u) & 7u;
+    // 1.21.11 model vertices: four occluders are 0.8, which the three bits carry as 7.
+    if face == 7u && steps == 7u && frame.extra.w > 0.0 {
+        steps = 8u;
+    }
+    let occlusion = 1.0 - select(0.2, 0.1, face == 7u) * f32(steps);
     let tint_top = (w2 >> 31u) << 6u;
 
     var local: vec3<f32>;

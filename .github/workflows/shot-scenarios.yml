@@ -44,6 +44,17 @@ jobs:
       - run: cargo build --release -p mako-client --features mako-client/dev
       - name: Minecraft 1.21.11 files from Mojang (read at runtime; never committed)
         run: MAKO_GAME_VERSION=1.21.11 bash tools/fetch-minecraft-files.sh "$HOME/.minecraft"
+      - name: The built-in resource packs and the title panorama from Mojang's asset index
+        run: |
+          set -euo pipefail
+          assets="$HOME/.minecraft/assets"
+          id="$(jq -r .assetIndex.id "$HOME/.minecraft/versions/1.21.11/1.21.11.json")"
+          for name in resourcepacks/high_contrast.zip resourcepacks/programmer_art.zip textures/gui/title/background/panorama_{0..5}.png; do
+            hash="$(jq -r --arg n "minecraft/$name" '.objects[$n].hash' "$assets/indexes/$id.json")"
+            mkdir -p "$assets/objects/${hash:0:2}"
+            curl -fsSL "https://resources.download.minecraft.net/${hash:0:2}/$hash" -o "$assets/objects/${hash:0:2}/$hash"
+            echo "$hash  $assets/objects/${hash:0:2}/$hash" | sha1sum -c -
+          done
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -68,7 +79,13 @@ jobs:
           set -euo pipefail
           case "$STATE_RUN" in ''|*[!0-9]*) echo "state_run must be a number"; exit 1 ;; esac
           mkdir -p real
-          gh run download "$STATE_RUN" -D real --repo "$GITHUB_REPOSITORY"
+          # A rerun keeps the failed attempt's artifact under the same name: take the newest of each.
+          ids="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STATE_RUN/artifacts?per_page=100" \
+            --jq '[.artifacts[] | select(.expired | not)] | group_by(.name) | map(max_by(.created_at).id) | .[]')"
+          for id in $ids; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "real/$id.zip"
+            unzip -q "real/$id.zip" -d "real/$id"
+          done
           state="$(find real -name '*.state.json' -print -quit)"
           [ -n "$state" ] || { echo "no state.json in run $STATE_RUN"; exit 1; }
           echo "STATE_DIR=$(dirname "$state")" >> "$GITHUB_ENV"
@@ -90,14 +107,19 @@ jobs:
           name="$(python3 -c "import json,glob,sys;print(json.load(open(glob.glob(sys.argv[1]+'/*.state.json')[0]))['name'])" "$STATE_DIR")"
           mkdir -p out
           port=26000
+          failed=0
           for sc in $NAMES; do
-            case "$sc" in *[!A-Za-z0-9._-]*) echo "bad name $sc"; continue ;; esac
+            case "$sc" in *[!A-Za-z0-9._-]*) echo "bad name $sc"; failed=1; continue ;; esac
             port=$((port+1))
             echo "== $sc"
             MAKO_SHOT_SCENARIO="$PWD/crates/mako-difftest/scenarios/$DIR/$sc.json" MAKO_SHOT_DIR="$PWD/out/$sc" MAKO_SHOT_STATE="$STATE_DIR" \
-              timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" target/release/mako-client --game-version 1.21.11 --host --host-port "$port" --name "$name" > "out/$sc.log" 2>&1 || echo "exit $?"
+              timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" target/release/mako-client --game-version 1.21.11 --host --host-port "$port" --name "$name" > "out/$sc.log" 2>&1 || { echo "exit $?"; failed=1; }
+            if [ -z "$(find "out/$sc" -name '*.png' -print -quit 2>/dev/null)" ]; then
+              echo "::error::$sc gave no frame"; tail -n 5 "out/$sc.log"; failed=1
+            fi
           done
           find out -maxdepth 2 | sort | sed -n 1,50p
+          exit "$failed"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

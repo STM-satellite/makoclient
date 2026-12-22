@@ -1,7 +1,7 @@
 //! Clientbound play packets a normal server rarely or never sends: the debug subscription
 //! packets, game test highlight, tag query reply, test instance status, projectile power and
-//! custom report details. Layouts are from the Minecraft Wiki protocol and data type pages;
-//! every array length is checked against the bytes left, so server data cannot make us
+//! custom report details. Layouts are checked against the game's own encoding
+//! (`traces/1.21.11-debug-packets` in mako-difftest); every array length is checked against the bytes left, so server data cannot make us
 //! allocate or panic.
 
 use std::io::Read;
@@ -179,6 +179,13 @@ pub struct VillagerBrain {
     pub potential_pois: Vec<BlockPos>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DebugGoal {
+    pub priority: i32,
+    pub running: bool,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct EntityPath {
     pub reached: bool,
@@ -201,11 +208,7 @@ pub enum DebugData {
         attack_target: Option<i32>,
         jump_target: Option<BlockPos>,
     },
-    GoalSelector {
-        priority: i32,
-        running: bool,
-        name: String,
-    },
+    GoalSelectors(Vec<DebugGoal>),
     EntityPath(Box<EntityPath>),
     EntityBlockIntersection(i32),
     BeeHive {
@@ -240,7 +243,7 @@ impl DebugData {
             Self::Bee(_) => 1,
             Self::VillagerBrain(_) => 2,
             Self::Breeze { .. } => 3,
-            Self::GoalSelector { .. } => 4,
+            Self::GoalSelectors(_) => 4,
             Self::EntityPath(_) => 5,
             Self::EntityBlockIntersection(_) => 6,
             Self::BeeHive { .. } => 7,
@@ -284,11 +287,13 @@ impl DebugData {
                 attack_target: read_opt(r, |s| read_var_int(s))?,
                 jump_target: read_opt(r, read_pos)?,
             },
-            4 => Self::GoalSelector {
-                priority: read_var_int(r)?,
-                running: read_bool(r)?,
-                name: read_string(r, MAX_DEBUG_NAME_CHARS)?,
-            },
+            4 => Self::GoalSelectors(read_list(r, 3, |s| {
+                Ok(DebugGoal {
+                    priority: read_var_int(s)?,
+                    running: read_bool(s)?,
+                    name: read_string(s, MAX_DEBUG_NAME_CHARS)?,
+                })
+            })?),
             5 => Self::EntityPath(Box::new(EntityPath {
                 reached: read_bool(r)?,
                 next_block_index: read_i32(r)?,
@@ -376,15 +381,11 @@ impl DebugData {
                 write_opt(out, attack_target, |o, v| put_var(o, *v))?;
                 write_opt(out, jump_target, |o, p| put_pos(o, *p))?;
             }
-            Self::GoalSelector {
-                priority,
-                running,
-                name,
-            } => {
-                write_var_int(out, *priority);
-                write_bool(out, *running);
-                write_string(out, name, MAX_DEBUG_NAME_CHARS)?;
-            }
+            Self::GoalSelectors(goals) => write_list(out, goals, |o, g| {
+                write_var_int(o, g.priority);
+                write_bool(o, g.running);
+                write_string(o, &g.name, MAX_DEBUG_NAME_CHARS)
+            })?,
             Self::EntityPath(p) => {
                 write_bool(out, p.reached);
                 write_i32(out, p.next_block_index);
@@ -825,11 +826,11 @@ mod tests {
                 attack_target: Some(77),
                 jump_target: Some(pos(9, 9, 9)),
             },
-            DebugData::GoalSelector {
+            DebugData::GoalSelectors(vec![DebugGoal {
                 priority: 2,
                 running: true,
                 name: "LookAtPlayerGoal".into(),
-            },
+            }]),
             DebugData::EntityPath(Box::new(EntityPath {
                 reached: false,
                 next_block_index: 4,
@@ -916,20 +917,20 @@ mod tests {
 
     #[test]
     fn debug_bytes_are_byte_exact() {
-        // Chunk value: Z (int) then X (int), then subscription 4, present, priority 2,
-        // running, name "ab".
+        // Chunk value: Z (int) then X (int), then subscription 4, present, one goal:
+        // priority 2, running, name "ab".
         let mut b = vec![
-            0x1b, 0, 0, 0, 9, 0xff, 0xff, 0xff, 0xfc, 4, 1, 2, 1, 2, b'a', b'b',
+            0x1b, 0, 0, 0, 9, 0xff, 0xff, 0xff, 0xfc, 4, 1, 1, 2, 1, 2, b'a', b'b',
         ];
         let p = DebugChunkValue::decode(&b).unwrap();
         assert_eq!((p.chunk_x, p.chunk_z), (-4, 9));
         assert_eq!(
             p.update.data,
-            Some(DebugData::GoalSelector {
+            Some(DebugData::GoalSelectors(vec![DebugGoal {
                 priority: 2,
                 running: true,
                 name: "ab".into()
-            })
+            }]))
         );
         assert_eq!(p.encode().unwrap(), b);
         b.push(0);

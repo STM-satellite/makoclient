@@ -68,6 +68,23 @@ pub enum Behaviour {
     Enchant121 {
         origin: [f64; 3],
     },
+    /// The vault's glyphs (1.21.11): the enchanting path, unseen for the first quarter of the
+    /// life and then fading in to 0.6.
+    Vault {
+        origin: [f64; 3],
+    },
+    /// The ominous spawner's motes: straight from `origin + vel` to `origin`, their colour turning
+    /// from `from` to white.
+    Straight {
+        origin: [f64; 3],
+        from: [f32; 3],
+    },
+    /// Trail and vibration (1.21.11): each tick one part in the ticks left of the way to `target`.
+    Glide {
+        target: [f64; 3],
+    },
+    /// Falling dust (1.21.11): the move, then 0.003 more speed down, at most 0.14 a tick.
+    FallingDust,
     /// The 1.21.11 town aura (composter, mycelium, dolphin, egg crack): the move, then 0.99 on
     /// every axis, no gravity (measured).
     Town,
@@ -335,6 +352,45 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
                 origin[1] + p.vel[1] * f64::from(f) - f64::from(h * 1.2),
                 origin[2] + p.vel[2] * f64::from(f),
             ];
+            !dead
+        }
+        Behaviour::Vault { origin } => {
+            let dead = aged_out(p);
+            let t = p.age as f32 / p.max_age.max(1) as f32;
+            let f = 1.0 - t;
+            let h = t * t * t * t;
+            p.pos = [
+                origin[0] + p.vel[0] * f64::from(f),
+                origin[1] + p.vel[1] * f64::from(f) - f64::from(h * 1.2),
+                origin[2] + p.vel[2] * f64::from(f),
+            ];
+            p.alpha = ((t - 0.25) / 0.75).clamp(0.0, 1.0) * 0.6;
+            !dead
+        }
+        Behaviour::Straight { origin, from } => {
+            let dead = aged_out(p);
+            let t = p.age as f32 / p.max_age.max(1) as f32;
+            p.pos = std::array::from_fn(|i| origin[i] + p.vel[i] * f64::from(1.0 - t));
+            p.colour = from.map(|c| c + (1.0 - c) * t);
+            !dead
+        }
+        Behaviour::Glide { target } => {
+            let dead = aged_out(p);
+            let left = f64::from((p.max_age - p.age).max(1));
+            p.pos = std::array::from_fn(|i| p.pos[i] + (target[i] - p.pos[i]) / left);
+            !dead
+        }
+        Behaviour::FallingDust => {
+            let dead = aged_out(p);
+            animate(
+                p,
+                Anim::Reverse {
+                    first: 0,
+                    frames: 8,
+                },
+            );
+            move_by(p, world, boxes);
+            p.vel[1] = (p.vel[1] - 0.003).max(-0.14);
             !dead
         }
         Behaviour::Town => {

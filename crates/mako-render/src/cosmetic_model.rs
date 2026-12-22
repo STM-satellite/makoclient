@@ -710,6 +710,28 @@ mod tests {
             assert!(low.x.abs() < 8.0 && high.x.abs() < 8.0, "{name}");
             assert!(low.z.abs() < 8.0 && high.z.abs() < 8.0, "{name}");
             assert!(model.quads().len() >= 24, "{name}");
+            // Head space: the crown of the head is at -8, the eyes at -4, the skin's hat layer 4.5 out. Only the halo
+            // floats; the head stands inside every other hat, which stops above the eyes at the front.
+            if name == "hat_halo" {
+                assert!(high.y < -8.5, "{name} {high}");
+                continue;
+            }
+            assert!(
+                high.y >= -5.5,
+                "{name} sits on the head, not over it: {high}"
+            );
+            assert!(low.x < -4.5 && high.x > 4.5, "{name} cuts into the head");
+            assert!(low.z < -4.5 && high.z > 4.5, "{name} cuts into the head");
+            let front = model
+                .quads()
+                .iter()
+                .filter(|quad| quad.corners.iter().all(|at| at.z < -4.0))
+                .flat_map(|quad| quad.corners.map(|at| at.y))
+                .fold(f32::MIN, f32::max);
+            assert!(
+                (-8.0..=-4.0).contains(&front),
+                "{name} at the front: {front}"
+            );
         }
     }
 }

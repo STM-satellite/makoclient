@@ -1,0 +1,50 @@
+{
+ "name": "shadows",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 6.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 30.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:block_display 3.0 4.6 5.5 {block_state:{Name:\"minecraft:stone\"},shadow_radius:0.5f,shadow_strength:1.0f,transformation:{translation:[-0.15f,0.6f,-0.15f],scale:[0.3f,0.3f,0.3f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f]}}",
+    "summon minecraft:block_display 1.0 4.6 5.5 {block_state:{Name:\"minecraft:stone\"},shadow_radius:1.0f,shadow_strength:1.0f,transformation:{translation:[-0.15f,0.6f,-0.15f],scale:[0.3f,0.3f,0.3f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f]}}",
+    "summon minecraft:block_display -1.5 4.6 5.5 {block_state:{Name:\"minecraft:stone\"},shadow_radius:1.0f,shadow_strength:0.4f,transformation:{translation:[-0.15f,0.6f,-0.15f],scale:[0.3f,0.3f,0.3f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f]}}",
+    "summon minecraft:block_display -4.0 4.6 5.5 {block_state:{Name:\"minecraft:stone\"},shadow_radius:2.0f,shadow_strength:5.0f,transformation:{translation:[-0.15f,0.6f,-0.15f],scale:[0.3f,0.3f,0.3f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f]}}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

@@ -114,6 +114,13 @@ impl Controls {
         }
     }
 
+    /// The action of a bind that works whatever screen is open: screenshot and fullscreen.
+    pub fn works_everywhere(&self, bind: Bind) -> Option<Action> {
+        [Action::Screenshot, Action::Fullscreen]
+            .into_iter()
+            .find(|&action| bind != Bind::None && self.binds.get(action) == bind)
+    }
+
     /// Records a key or mouse button change and returns the actions bound to it.
     /// Held movement keys update the state here; the caller handles the rest.
     pub fn bind_changed(
@@ -241,6 +248,23 @@ impl Controls {
     }
 }
 
+/// How far one wheel event of `lines` turns. Discrete Scrolling counts any event as one
+/// step; Scroll Sensitivity multiplies it, but does not speed up the hotbar (Minecraft
+/// Wiki, Options).
+pub fn scroll_amount(lines: f32, sensitivity: f32, discrete: bool, hotbar: bool) -> f32 {
+    let lines = if discrete && lines != 0.0 {
+        lines.signum()
+    } else {
+        lines
+    };
+    let sensitivity = if hotbar {
+        sensitivity.min(1.0)
+    } else {
+        sensitivity
+    };
+    lines * sensitivity
+}
+
 #[cfg(test)]
 mod tests {
     use winit::keyboard::KeyCode;
@@ -249,6 +273,26 @@ mod tests {
 
     fn controls() -> Controls {
         Controls::new(&GameOptions::default())
+    }
+
+    #[test]
+    fn scrolling_follows_the_sensitivity_and_discrete_options() {
+        assert_eq!(scroll_amount(2.0, 1.0, false, false), 2.0);
+        assert_eq!(scroll_amount(-0.3, 1.0, true, false), -1.0);
+        assert_eq!(scroll_amount(0.0, 1.0, true, false), 0.0);
+        assert_eq!(scroll_amount(1.0, 3.0, false, false), 3.0);
+        assert_eq!(scroll_amount(1.0, 3.0, false, true), 1.0);
+        assert_eq!(scroll_amount(1.0, 0.25, false, true), 0.25);
+    }
+
+    #[test]
+    fn only_screenshot_and_fullscreen_work_under_a_screen() {
+        let c = controls();
+        let under = |code| c.works_everywhere(Bind::Key(code));
+        assert_eq!(under(KeyCode::F2), Some(Action::Screenshot));
+        assert_eq!(under(KeyCode::F11), Some(Action::Fullscreen));
+        assert_eq!(under(KeyCode::F5), None);
+        assert_eq!(c.works_everywhere(Bind::None), None);
     }
 
     #[test]

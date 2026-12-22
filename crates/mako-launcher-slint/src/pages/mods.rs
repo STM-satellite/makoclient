@@ -184,8 +184,8 @@ impl Controller {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        if !logic::is_package_name(&name) {
-            self.toast("Choose a Mako mod package, a .mpk file.", TOAST_TIME);
+        if let Some(refusal) = logic::package_refusal(&name) {
+            self.toast(refusal, TOAST_TIME);
             return;
         }
         self.task(

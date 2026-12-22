@@ -16,7 +16,9 @@ const BLOCK_START: usize = PUMPKIN_START + QUAD_VERTICES;
 const VIGNETTE_START: usize = BLOCK_START + QUAD_VERTICES;
 const PORTAL_START: usize = VIGNETTE_START + QUAD_VERTICES;
 const SLEEP_START: usize = PORTAL_START + QUAD_VERTICES;
-const MAX_VERTICES: usize = SLEEP_START + QUAD_VERTICES;
+const FREEZE_START: usize = SLEEP_START + QUAD_VERTICES;
+const MAX_VERTICES: usize = FREEZE_START + QUAD_VERTICES;
+pub const FREEZE_FULL_TICKS: i32 = 140;
 const BLOCK_TINT: f32 = 0.1;
 const BLOCK_ALPHA: f32 = 0.5;
 const BLOCK_DEPTH: f32 = -0.5;
@@ -46,6 +48,7 @@ pub struct OverlayView {
     pub vignette: Option<f32>,
     pub portal: Option<PortalView>,
     pub sleep: Option<f32>,
+    pub freeze: Option<f32>,
 }
 
 pub fn sleep_alpha(ticks: f32) -> f32 {
@@ -55,6 +58,10 @@ pub fn sleep_alpha(ticks: f32) -> f32 {
         1.0 - (ticks - 100.0) / 10.0
     };
     fraction.clamp(0.0, 1.0) * SLEEP_MAX_ALPHA
+}
+
+pub fn freeze_alpha(ticks: i32) -> f32 {
+    ticks.clamp(0, FREEZE_FULL_TICKS) as f32 / FREEZE_FULL_TICKS as f32
 }
 
 pub fn portal_alpha(progress: f32) -> f32 {
@@ -83,13 +90,15 @@ enum Layer {
     Pumpkin,
     Portal,
     Sleep,
+    Freeze,
 }
 
-const LAYERS: [Layer; 6] = [
+const LAYERS: [Layer; 7] = [
     Layer::Block,
     Layer::Fire,
     Layer::Vignette,
     Layer::Pumpkin,
+    Layer::Freeze,
     Layer::Portal,
     Layer::Sleep,
 ];
@@ -176,6 +185,7 @@ pub struct ScreenOverlay {
     portal: Option<(wgpu::BindGroup, u64)>,
     vignette: Option<wgpu::BindGroup>,
     sleep: Option<wgpu::BindGroup>,
+    freeze: Option<wgpu::BindGroup>,
     atlas: Option<wgpu::BindGroup>,
     view: OverlayView,
 }
@@ -301,6 +311,7 @@ impl ScreenOverlay {
             portal: None,
             vignette: None,
             sleep: None,
+            freeze: None,
             atlas: None,
             view: OverlayView::default(),
         }
@@ -375,6 +386,12 @@ impl ScreenOverlay {
         }
     }
 
+    pub fn set_freeze_texture(&mut self, device: &wgpu::Device, queue: &GatedQueue, image: &Image) {
+        if valid_image(image, 1, 1) {
+            self.freeze = Some(self.group(device, queue, image, &self.linear));
+        }
+    }
+
     pub fn set_atlas(&mut self, device: &wgpu::Device, atlas: &wgpu::TextureView) {
         self.atlas = Some(self.bind(device, atlas, &self.nearest));
     }
@@ -391,6 +408,7 @@ impl ScreenOverlay {
             Layer::Pumpkin => self.pumpkin.is_some() && self.view.pumpkin,
             Layer::Portal => self.portal.is_some() && self.view.portal.is_some(),
             Layer::Sleep => self.sleep.is_some() && self.view.sleep.is_some(),
+            Layer::Freeze => self.freeze.is_some() && self.view.freeze.is_some(),
         }
     }
 
@@ -425,7 +443,14 @@ impl ScreenOverlay {
                 .copy_from_slice(&full_screen(view.alpha, 1.0, rows));
         }
         if let Some(alpha) = self.view.sleep {
-            vertices[SLEEP_START..].copy_from_slice(&full_screen(alpha, 1.0, (0.0, 1.0)));
+            vertices[SLEEP_START..FREEZE_START].copy_from_slice(&full_screen(
+                alpha,
+                1.0,
+                (0.0, 1.0),
+            ));
+        }
+        if let Some(alpha) = self.view.freeze {
+            vertices[FREEZE_START..].copy_from_slice(&full_screen(alpha, 1.0, (0.0, 1.0)));
         }
         queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&vertices));
     }
@@ -460,11 +485,14 @@ impl ScreenOverlay {
         if let Some(group) = self.pumpkin.as_ref().filter(|_| self.shows(Layer::Pumpkin)) {
             self.layer(pass, &self.blend, group, PUMPKIN_START..BLOCK_START);
         }
+        if let Some(group) = self.freeze.as_ref().filter(|_| self.shows(Layer::Freeze)) {
+            self.layer(pass, &self.blend, group, FREEZE_START..MAX_VERTICES);
+        }
         if let Some((group, _)) = self.portal.as_ref().filter(|_| self.shows(Layer::Portal)) {
             self.layer(pass, &self.blend, group, PORTAL_START..SLEEP_START);
         }
         if let Some(group) = self.sleep.as_ref().filter(|_| self.shows(Layer::Sleep)) {
-            self.layer(pass, &self.blend, group, SLEEP_START..MAX_VERTICES);
+            self.layer(pass, &self.blend, group, SLEEP_START..FREEZE_START);
         }
     }
 }
@@ -550,6 +578,15 @@ mod tests {
         assert!((sleep_alpha(105.0) - 110.0 / 255.0).abs() < 1e-6);
         assert_eq!(sleep_alpha(110.0), 0.0);
         assert_eq!(sleep_alpha(200.0), 0.0);
+    }
+
+    #[test]
+    fn the_freeze_overlay_follows_the_frozen_ticks_up_to_the_maximum() {
+        assert_eq!(freeze_alpha(0), 0.0);
+        assert_eq!(freeze_alpha(-5), 0.0);
+        assert_eq!(freeze_alpha(70), 0.5);
+        assert_eq!(freeze_alpha(140), 1.0);
+        assert_eq!(freeze_alpha(300), 1.0);
     }
 
     #[test]

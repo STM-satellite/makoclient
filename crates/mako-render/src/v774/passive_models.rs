@@ -12,10 +12,13 @@ use glam::{Mat4, Vec3};
 
 use super::mob_models::{Baby, MobPose, MobQuad, baby_matrices, push_cube};
 use crate::mob_parts::{Cube, MAX_PARTS, NO_PARENT, c};
-use crate::player_model::{Joint, MODEL_LIFT};
+use crate::player_model::Joint;
 
 const HALF_PI: f32 = FRAC_PI_2;
 const LIMB_FREQUENCY: f32 = 0.6662;
+/// How far above the feet a model's origin sits, before the entity's scale
+/// (`1.21.11-model-pose`; 1.8.9 lifts by a little more).
+const MODEL_LIFT: f32 = 1.501;
 
 /// The geometry layer of the base model; equipment layers use the higher bits.
 pub const BASE: u8 = 1;
