@@ -5040,11 +5040,12 @@ impl Game {
                 panorama_seconds.is_some(),
                 panorama_seconds.unwrap_or_default(),
             );
+            // The panorama blurs itself; the scene blur would draw the world over it.
             gfx.renderer.set_background_blur(
-                panorama_seconds.is_some()
-                    || self.pause.wants_blur()
-                    || self.server_screens.wants_blur()
-                    || self.advancements.wants_blur(),
+                panorama_seconds.is_none()
+                    && (self.pause.wants_blur()
+                        || self.server_screens.wants_blur()
+                        || self.advancements.wants_blur()),
             );
             gfx.renderer
                 .set_background_look(mako_render::BlurLook::MENU);

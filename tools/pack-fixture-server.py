@@ -277,11 +277,16 @@ def position_frame(y):
     return frame(0x46, varint(1) + struct.pack(">dddddd", 0.5, y, 0.5, 0, 0, 0) + struct.pack(">ff", 0.0, 0.0) + struct.pack(">i", 0))
 
 
-def respawn_frames(event, dimension_index):
-    """Respawn into the overworld with a data-kept mask, then the teleport and the wait event."""
-    body = varint(dimension_index) + string("minecraft:overworld") + struct.pack(">q", 0)
+def respawn_frames(event, dimensions):
+    """Respawn into "dimension" (the overworld) with a data-kept mask, then the teleport and the
+    wait event ("no_wait_event" leaves it out, so the loading screen stays)."""
+    dimension = event.get("dimension", "minecraft:overworld")
+    body = varint(dimensions[dimension]) + string(dimension) + struct.pack(">q", 0)
     body += struct.pack(">bBBB", 0, 255, 0, 0) + b"\x00" + varint(0) + varint(63) + bytes([event.get("keep", 0)])
-    return frame(0x50, body) + position_frame(event.get("y", 4.0)) + frame(0x26, bytes([13]) + struct.pack(">f", 0.0))
+    packets = frame(0x50, body) + position_frame(event.get("y", 4.0))
+    if event.get("no_wait_event"):
+        return packets
+    return packets + frame(0x26, bytes([13]) + struct.pack(">f", 0.0))
 
 
 def join_play(sock, scenario, join_path, url, sha1, log, t0):
@@ -323,6 +328,10 @@ def join_play(sock, scenario, join_path, url, sha1, log, t0):
         sock.sendall(frame(0x07, wire))
         if read_string(wire, 0)[0] == "minecraft:dimension_type":
             dimension_index = registry_index(wire, "minecraft:overworld")
+            log["dimensions"] = {
+                name: registry_index(wire, name)
+                for name in ("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end")
+            }
     tags = os.path.join(os.path.dirname(join_path), "..", "..", "fixtures", "update-tags-1211.hex")
     if os.path.exists(tags):
         sock.sendall(frame(0x0D, bytes.fromhex(open(tags).read().strip())))
@@ -378,7 +387,7 @@ def run_play_scenario(sock, scenario, url, sha1, join_path):
                 if event["kind"] == "chunk":
                     packet = chunk_batch(event)
                 elif event["kind"] == "respawn":
-                    packet = respawn_frames(event, log["dimension_index"])
+                    packet = respawn_frames(event, log["dimensions"])
                 else:
                     packet = event_frame(event, True, url, sha1)
                 sock.sendall(packet)

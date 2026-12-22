@@ -1,0 +1,228 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "presses": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "plain",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 3000,
+    "kind": "respawn",
+    "dimension": "minecraft:overworld",
+    "no_wait_event": true
+   }
+  ],
+  "presses": [],
+  "steps": [
+   {
+    "tick": 100,
+    "do": "shot",
+    "name": "plain_100"
+   },
+   {
+    "tick": 120,
+    "do": "shot",
+    "name": "plain_120"
+   },
+   {
+    "tick": 160,
+    "do": "shot",
+    "name": "plain_160"
+   }
+  ],
+  "end": 10000,
+  "end_ticks": 200,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "nether",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 3000,
+    "kind": "respawn",
+    "dimension": "minecraft:the_nether",
+    "no_wait_event": true
+   }
+  ],
+  "presses": [],
+  "steps": [
+   {
+    "tick": 100,
+    "do": "shot",
+    "name": "nether_100"
+   },
+   {
+    "tick": 120,
+    "do": "shot",
+    "name": "nether_120"
+   },
+   {
+    "tick": 160,
+    "do": "shot",
+    "name": "nether_160"
+   }
+  ],
+  "end": 10000,
+  "end_ticks": 200,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "end",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 3000,
+    "kind": "respawn",
+    "dimension": "minecraft:the_end",
+    "no_wait_event": true
+   }
+  ],
+  "presses": [],
+  "steps": [
+   {
+    "tick": 100,
+    "do": "shot",
+    "name": "end_100"
+   },
+   {
+    "tick": 120,
+    "do": "shot",
+    "name": "end_120"
+   },
+   {
+    "tick": 160,
+    "do": "shot",
+    "name": "end_160"
+   }
+  ],
+  "end": 10000,
+  "end_ticks": 200,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]
