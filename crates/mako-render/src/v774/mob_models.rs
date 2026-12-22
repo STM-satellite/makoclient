@@ -2812,7 +2812,7 @@ mod tests {
         }
     }
 
-    /// The real client's `elytraRotZ` is negative on the left wing, so a level glider's wings
+    /// The recorded turn of the left wing is negative, so a level glider's wings
     /// reach out past the shoulders instead of crossing behind the back.
     #[test]
     fn a_gliders_wings_reach_outward() {
