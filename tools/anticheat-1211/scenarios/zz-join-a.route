@@ -1,0 +1,13 @@
+# Leave the bot mid-channel in a steady current, so the next join starts inside flowing water.
+chat /effect clear Bot
+3
+chat /forceload add 240 160 255 175
+5
+chat /fill 242 66 166 252 68 168 stone
+3
+chat /fill 243 67 167 251 68 167 air
+3
+chat /setblock 243 67 167 water
+100
+chat /tp Bot 246.5 67 167.5 -90 0
+2

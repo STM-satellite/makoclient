@@ -1,0 +1,8 @@
+# Join where zz-join-a left the bot: stand in the current, then take it down.
+80
+chat /tp Bot 200.5 67 0.5 -90 0
+20
+chat /fill 242 66 166 252 68 168 air
+3
+chat /forceload remove 240 160 255 175
+3
