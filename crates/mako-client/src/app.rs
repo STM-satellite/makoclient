@@ -10610,6 +10610,7 @@ fn shader_player(world: &World, eye: DVec3, hide_gui: bool) -> mako_render::Shad
         held_item: item.map_or(-1, i32::from),
         held_light,
         eye_light: [block, sky],
+        biome: world.biome_at(x, z),
         hide_gui,
     }
 }

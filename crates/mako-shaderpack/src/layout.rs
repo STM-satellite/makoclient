@@ -132,8 +132,81 @@ pub struct MakoPackGlobals {
     pub shadow_proj_inv: [[f32; 4]; 4],
     /// `shadowMapResolution`, `shadowDistance`, `shadowMapFov`, `sunPathRotation`: [`ShadowConfig::params`].
     pub shadow_params: [f32; 4],
-    /// `shadowIntervalSize`, `renderStage` (a [`RenderStage`]), `fogMode` (a [`FogMode`]), 0.
+    /// `shadowIntervalSize`, `renderStage` (a [`RenderStage`]), `fogMode` (a [`FogMode`]), `frameTime`
+    /// (seconds; [`ShadowConfig::extra`] leaves it 0 for the renderer to fill in).
     pub shadow_extra: [f32; 4],
+    /// The pack's own uniforms, by [`CustomUniformSlot::slot`].
+    pub custom_uniforms: [[f32; 4]; CUSTOM_UNIFORM_SLOTS],
+}
+
+/// How many `uniform.<type>.<name>` lines of `shaders.properties` have room in the block.
+pub const CUSTOM_UNIFORM_SLOTS: usize = 64;
+
+/// The types a pack can give the uniforms and variables in `shaders.properties`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CustomUniformType {
+    Float,
+    Int,
+    Bool,
+    Vec2,
+    Vec3,
+    Vec4,
+}
+
+impl CustomUniformType {
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "float" => Self::Float,
+            "int" => Self::Int,
+            "bool" => Self::Bool,
+            "vec2" => Self::Vec2,
+            "vec3" => Self::Vec3,
+            "vec4" => Self::Vec4,
+            _ => return None,
+        })
+    }
+
+    /// The name in GLSL.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Float => "float",
+            Self::Int => "int",
+            Self::Bool => "bool",
+            Self::Vec2 => "vec2",
+            Self::Vec3 => "vec3",
+            Self::Vec4 => "vec4",
+        }
+    }
+
+    /// How many numbers a value has.
+    pub const fn components(self) -> usize {
+        match self {
+            Self::Float | Self::Int | Self::Bool => 1,
+            Self::Vec2 => 2,
+            Self::Vec3 => 3,
+            Self::Vec4 => 4,
+        }
+    }
+}
+
+/// Where a uniform of the pack is in [`MakoPackGlobals::custom_uniforms`]. Whole numbers and truth values are
+/// floats there, in x.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomUniformSlot {
+    pub name: String,
+    pub ty: CustomUniformType,
+    pub slot: usize,
+}
+
+/// A `uniform.<type>.<name>` or `variable.<type>.<name>` line of `shaders.properties`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomEntry {
+    pub name: String,
+    pub ty: CustomUniformType,
+    /// `None` for variables, which only other expressions see, and for uniforms there is no room for.
+    pub slot: Option<usize>,
+    /// What comes after the `=`, as written.
+    pub expression: String,
 }
 
 pub const GLOBALS_SIZE: u64 = size_of::<MakoPackGlobals>() as u64;
@@ -172,6 +245,7 @@ layout(set = 0, binding = 0, std140) uniform MakoPackGlobals {
     mat4 shadow_proj_inv;
     vec4 shadow_params;
     vec4 shadow_extra;
+    vec4 mako_custom[64];
 } mako;
 ";
 
@@ -520,10 +594,12 @@ mod tests {
                 vec![$((stringify!($field), offset_of!(MakoPackGlobals, $field) as u32)),*]
             };
         }
-        let rust = offsets!(view view_inv proj proj_inv camera_pos render_origin screen_size time
+        let mut rust = offsets!(view view_inv proj proj_inv camera_pos render_origin screen_size time
             fog_color env prev_camera_pos sun_pos moon_pos shadow_light_pos up_pos sky_color fog_params
             eye_params vision_params misc_params model_view projection model_view_proj normal_mat texture_mat
             shadow_model_view shadow_model_view_inv shadow_proj shadow_proj_inv shadow_params shadow_extra);
+        let custom = offset_of!(MakoPackGlobals, custom_uniforms);
+        rust.push(("mako_custom", custom as u32));
         let source = format!(
             "#version 450 core\n{GLOBALS_GLSL}void main() {{ gl_Position = mako.camera_pos; }}"
         );
@@ -548,7 +624,7 @@ mod tests {
             .collect();
         assert_eq!(glsl, rust);
         assert_eq!(u64::from(block.1), GLOBALS_SIZE);
-        assert_eq!(GLOBALS_SIZE, 1120);
+        assert_eq!(GLOBALS_SIZE, 2144);
         // The part WGSL packs already use.
         assert_eq!(offset_of!(MakoPackGlobals, camera_pos), 256);
         assert_eq!(offset_of!(MakoPackGlobals, env), 336);
@@ -557,6 +633,7 @@ mod tests {
         assert_eq!(offset_of!(MakoPackGlobals, model_view), 512);
         assert_eq!(offset_of!(MakoPackGlobals, shadow_model_view), 832);
         assert_eq!(offset_of!(MakoPackGlobals, shadow_extra), 1104);
+        assert_eq!(custom, 1120);
         Ok(())
     }
 

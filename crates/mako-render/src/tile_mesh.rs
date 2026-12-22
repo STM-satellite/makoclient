@@ -45,6 +45,8 @@ pub struct TileVertex {
     pub uv: [f32; 2],
     pub color: [f32; 4],
     pub light: [f32; 2],
+    /// The outward unit normal, and the shade that is multiplied into `color`.
+    pub normal: [f32; 4],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -403,7 +405,7 @@ impl Painter<'_> {
         ]
     }
 
-    fn face(&mut self, corners: [Vec3; 4], uvs: [[f32; 2]; 4], shade: f32) {
+    fn face(&mut self, corners: [Vec3; 4], uvs: [[f32; 2]; 4], (normal, shade): (Vec3, f32)) {
         let color = [
             self.tint[0] * shade,
             self.tint[1] * shade,
@@ -416,6 +418,7 @@ impl Painter<'_> {
                 uv: uvs[index],
                 color,
                 light: self.light,
+                normal: normal.extend(shade).to_array(),
             });
         }
     }
@@ -435,8 +438,8 @@ impl Painter<'_> {
             self.uv(u, v + h),
         ];
         let world = corners.map(|corner| matrix.transform_point3(corner / 16.0));
-        let shade = face_shade(&world, matrix.transform_point3(centre / 16.0));
-        self.face(world, uvs, shade);
+        let look = face_look(&world, matrix.transform_point3(centre / 16.0));
+        self.face(world, uvs, look);
     }
 
     fn cuboid(
@@ -500,22 +503,23 @@ impl Painter<'_> {
     }
 }
 
-/// Face light factor from the direction the face looks away from the box centre `centre` (world space),
-/// so the shade does not depend on the winding or on a mirrored matrix.
-fn face_shade(corners: &[Vec3; 4], centre: Vec3) -> f32 {
+/// The normal and the light factor of a face, from the direction it looks away from the box centre `centre`
+/// (world space), so they do not depend on the winding or on a mirrored matrix.
+fn face_look(corners: &[Vec3; 4], centre: Vec3) -> (Vec3, f32) {
     let mut normal = (corners[1] - corners[0]).cross(corners[3] - corners[0]);
     let middle = (corners[0] + corners[2]) * 0.5;
     if normal.dot(middle - centre) < 0.0 {
         normal = -normal;
     }
     let abs = normal.abs();
-    if abs.y >= abs.x && abs.y >= abs.z {
+    let shade = if abs.y >= abs.x && abs.y >= abs.z {
         if normal.y >= 0.0 { 1.0 } else { 0.5 }
     } else if abs.z >= abs.x {
         0.8
     } else {
         0.6
-    }
+    };
+    (normal.normalize_or(Vec3::Y), shade)
 }
 
 fn rotation_y(degrees: f32) -> Mat4 {
@@ -910,6 +914,9 @@ impl TileBuilder {
         let cell = ascii.width as f32 / 16.0;
         let widths = &self.sheet.font_widths;
         let unicode = font.unicode;
+        // Out of the front of the board. Text has no shade.
+        let normal = matrix.transform_vector3(Vec3::Z).normalize_or(Vec3::Y);
+        let normal = normal.extend(1.0).to_array();
         for (row, line) in lines.iter().enumerate() {
             let (width, end) = sign_line_fit(line, widths, unicode);
             let mut pen = -(width - 1.0).max(0.0) / 2.0;
@@ -979,6 +986,7 @@ impl TileBuilder {
                                 uv: uvs[index],
                                 color: [r, g, b, 1.0],
                                 light,
+                                normal,
                             });
                         }
                     }
@@ -1042,6 +1050,7 @@ impl TileBuilder {
     fn table(&self, at: [i32; 3], light: [f32; 2], out: &mut Vec<TileVertex>) {
         let (x, y, z) = (at[0] as f32, at[1] as f32, at[2] as f32);
         let top = 0.75;
+        let centre = Vec3::new(x + 0.5, y + top / 2.0, z + 0.5);
         let faces: [(&str, [Vec3; 4], f32); 6] = [
             (
                 "block/enchanting_table_top",
@@ -1127,7 +1136,8 @@ impl TileBuilder {
                     [uvs[0][0], uvs[3][1]],
                 ]
             };
-            painter.face(corners, uvs, shade);
+            let (normal, _) = face_look(&corners, centre);
+            painter.face(corners, uvs, (normal, shade));
         }
     }
 
@@ -1155,7 +1165,7 @@ impl TileBuilder {
                 Vec3::new(x, y, z + 1.0),
             ],
             uvs,
-            1.0,
+            (Vec3::Y, 1.0),
         );
     }
 
@@ -1191,11 +1201,13 @@ impl TileBuilder {
                 for i in 0..4 {
                     let a = corners[i];
                     let b = corners[(i + 1) % 4];
+                    let normal = ((a + b) * 0.5 - center).normalize_or(Vec3::Y);
                     let vertex = |p: Vec3, y: f32, u: f32, v: f32| TileVertex {
                         position: [p.x, y, p.z],
                         uv: [u, v],
                         color: [segment.color[0], segment.color[1], segment.color[2], alpha],
                         light: [v_origin, v_size],
+                        normal: normal.extend(1.0).to_array(),
                     };
                     let quad = [
                         vertex(a, y0, u0, height),
@@ -1804,12 +1816,99 @@ mod tests {
     }
 
     #[test]
-    fn face_shade_matches_block_faces() {
+    fn face_look_matches_block_faces() {
         let up = [Vec3::ZERO, Vec3::Z, Vec3::new(1.0, 0.0, 1.0), Vec3::X];
         let below = Vec3::new(0.5, -0.5, 0.5);
-        assert_eq!(face_shade(&up, below), 1.0);
+        assert_eq!(face_look(&up, below), (Vec3::Y, 1.0));
         let down = [up[0], up[3], up[2], up[1]];
-        assert_eq!(face_shade(&down, below), 1.0);
-        assert_eq!(face_shade(&down, Vec3::new(0.5, 0.5, 0.5)), 0.5);
+        assert_eq!(face_look(&down, below), (Vec3::Y, 1.0));
+        let above = Vec3::new(0.5, 0.5, 0.5);
+        assert_eq!(face_look(&down, above), (Vec3::NEG_Y, 0.5));
+        // A face without an area still has a normal.
+        assert_eq!(face_look(&[Vec3::ONE; 4], above), (Vec3::Y, 1.0));
+    }
+
+    /// `vertices` are whole boxes, whose faces look away from their centres.
+    fn check_boxes(vertices: &[TileVertex]) {
+        let at = |v: &TileVertex| Vec3::from(v.position);
+        for solid in vertices.chunks(36) {
+            let centre = solid.iter().map(at).sum::<Vec3>() / 36.0;
+            for quad in solid.chunks(6) {
+                let [x, y, z, shade] = quad[0].normal;
+                let normal = Vec3::new(x, y, z);
+                assert!((normal.length() - 1.0).abs() < 1e-5, "{normal}");
+                let middle = quad.iter().map(at).sum::<Vec3>() / 6.0;
+                let out = (middle - centre).normalize();
+                assert!(out.dot(normal) > 0.999, "{out} {normal}");
+                let expected = if y.abs() >= x.abs().max(z.abs()) {
+                    if y > 0.0 { 1.0 } else { 0.5 }
+                } else if z.abs() >= x.abs() {
+                    0.8
+                } else {
+                    0.6
+                };
+                assert_eq!(shade, expected, "{normal}");
+                for v in quad {
+                    assert_eq!(v.normal, quad[0].normal);
+                    assert_eq!(v.color, [shade, shade, shade, 1.0]);
+                    assert!((at(v) - middle).dot(normal).abs() < 1e-4);
+                }
+            }
+        }
+    }
+
+    fn built(world: &World, names: &[&str]) -> Vec<TileVertex> {
+        let mut mesh = StaticMesh::default();
+        TileBuilder::new(sheet_with(names)).build_static(
+            world,
+            &mut mesh,
+            ([4.0, 5.0, 4.0], IVec3::ZERO),
+            no_font(),
+            no_slots,
+        );
+        mesh.opaque
+    }
+
+    #[test]
+    fn normals_of_boxes_look_outward_and_agree_with_the_shade() {
+        for meta in 2..=5 {
+            let mut world = world_with_column();
+            world.set_block(4, 5, 4, BlockState::new(54, meta));
+            let chest = built(&world, &["chest/normal"]);
+            assert_eq!(chest.len(), 36 * 3);
+            check_boxes(&chest);
+        }
+        let mut world = world_with_column();
+        world.set_block(4, 5, 4, BlockState::new(116, 0));
+        let sides = ["top", "bottom", "side"].map(|side| format!("block/enchanting_table_{side}"));
+        let table = built(&world, &sides.each_ref().map(String::as_str));
+        assert_eq!(table.len(), 36);
+        check_boxes(&table);
+    }
+
+    #[test]
+    fn the_text_of_a_turned_sign_looks_out_of_its_front() {
+        for meta in [1, 3, 9] {
+            let mut world = world_with_column();
+            world.set_block(4, 5, 4, BlockState::new(STANDING_SIGN, meta));
+            world.tiles.set_data(
+                [4, 5, 4],
+                TileData::Sign {
+                    lines: ["a".into(), String::new(), String::new(), String::new()],
+                },
+            );
+            let sign = built(&world, &["sign", "font"]);
+            assert_eq!(sign.len(), 36 * 2 + 6);
+            let (boxes, text) = sign.split_at(36 * 2);
+            check_boxes(boxes);
+            let front = rotation_y(-f32::from(meta) * 22.5).transform_vector3(Vec3::Z);
+            let centre = Vec3::new(4.5, 0.0, 4.5);
+            for v in text {
+                let [x, y, z, shade] = v.normal;
+                assert!(Vec3::new(x, y, z).abs_diff_eq(front, 1e-4));
+                assert_eq!(shade, 1.0);
+                assert!((Vec3::from(v.position) - centre).dot(front) > 0.0);
+            }
+        }
     }
 }

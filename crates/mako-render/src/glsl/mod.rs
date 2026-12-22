@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use glam::Mat4;
 use mako_mods::shader_pack::{GlslPack, ProgramSet};
+use mako_shaderpack::expr::CustomUniforms;
 use mako_shaderpack::layout::{
     DEPTHTEX_COUNT, DEPTHTEX0_BINDING, FRAGMENT_ENTRY, GLOBALS_BINDING, GLOBALS_GROUP,
     GLOBALS_SIZE, LIGHTMAP_BINDING, LINEAR_SAMPLER_BINDING, MakoPackGlobals,
@@ -60,7 +61,7 @@ const REPEAT_SAMPLER_BINDING: u32 = 17;
 /// Where the pipelines have the bind group of the renderer whose vertices they draw.
 const STOCK_GROUP: u32 = 2;
 /// Uniform buffers have to start at multiples of 256.
-const GLOBALS_STRIDE: u64 = 1280;
+const GLOBALS_STRIDE: u64 = 2304;
 const _: () = assert!(GLOBALS_SIZE <= GLOBALS_STRIDE && GLOBALS_STRIDE.is_multiple_of(256));
 const NOISE_SIZE: u32 = 256;
 const BLOCK_STATES: usize = 1 << 16;
@@ -675,7 +676,9 @@ enum Step {
     Overlay(bool),
     Sky(SkyPart),
     Entities,
-    /// What stands in the world and has no program: boxes, shadows, name tags, chests, cracks, the outline.
+    /// Chests, signs, skulls, banners and the like.
+    BlockEntities,
+    /// What stands in the world and has no program: boxes, shadows, name tags, cracks, the outline.
     Things,
     Weather,
     Clouds,
@@ -774,6 +777,7 @@ pub(crate) struct GlslPipeline {
     /// Their pipelines are the depth and the color one without culling, then with it.
     clouds: Option<(Look, [[wgpu::RenderPipeline; 2]; 2])>,
     entities: Option<(Look, [wgpu::RenderPipeline; 2])>,
+    block_entities: Option<Look>,
     hand: Option<(Look, [wgpu::RenderPipeline; 2])>,
     /// What the uniforms say about it, also if there is no shadow map.
     shadow_config: ShadowConfig,
@@ -810,6 +814,7 @@ impl GlslPipeline {
         let sky_textured = pack.gbuffers("gbuffers_skytextured");
         let clouds_program = pack.gbuffers("gbuffers_clouds");
         let entities = pack.gbuffers("gbuffers_entities");
+        let block_entities = pack.gbuffers("gbuffers_block");
         let hand_program = pack.gbuffers("gbuffers_hand");
         let limits = device.limits();
         let setup = ShadowSetup::new(pack, limits.max_texture_dimension_2d);
@@ -823,6 +828,7 @@ impl GlslPipeline {
             sky_textured,
             clouds_program,
             entities,
+            block_entities,
             hand_program,
         ]
         .into_iter()
@@ -986,6 +992,16 @@ impl GlslPipeline {
         let hand = entity(hand_program, Stage::Late)?;
 
         let tile_vertices = [Some(TILE_VERTICES)];
+        let block_entities = block_entities
+            .map(|program| {
+                // As in Mako's own pipeline: the faces do not all wind the same way.
+                let tile = Shape {
+                    cull: false,
+                    ..shape(Adapter::Tile, stock.tiles, &tile_vertices)
+                };
+                builder.gbuffers(program, Stage::Early, &[Source::Tiles], &[tile])
+            })
+            .transpose()?;
         let shadow_look = |program: &CompiledProgram| {
             let streams = if wgsl::reads_entity(program) { 3 } else { 2 };
             // The backs of faces cast shadows as well, so that light does not come in at the edge of the world.
@@ -1099,6 +1115,7 @@ impl GlslPipeline {
             sky_textured,
             clouds,
             entities,
+            block_entities,
             hand,
             shadow_config,
             shadow,
@@ -1108,7 +1125,7 @@ impl GlslPipeline {
             last,
             early_depth,
             sources: None,
-            history: History::default(),
+            history: History::new(CustomUniforms::new(&pack.properties.custom)),
             fresh: true,
         })
     }
@@ -1375,13 +1392,14 @@ impl GlslPipeline {
             self.sky_textured.as_ref(),
             self.clouds.as_ref().map(|(look, _)| look),
             self.entities.as_ref().map(|(look, _)| look),
+            self.block_entities.as_ref(),
             self.hand.as_ref().map(|(look, _)| look),
             self.shadow.as_ref().map(|shadow| &shadow.look),
         ]
         .into_iter()
     }
 
-    fn looks_mut(&mut self) -> [Option<&mut Look>; 9] {
+    fn looks_mut(&mut self) -> [Option<&mut Look>; 10] {
         let [opaque, cutout, translucent] = &mut self.terrain;
         [
             opaque.as_mut(),
@@ -1391,6 +1409,7 @@ impl GlslPipeline {
             self.sky_textured.as_mut(),
             self.clouds.as_mut().map(|(look, _)| look),
             self.entities.as_mut().map(|(look, _)| look),
+            self.block_entities.as_mut(),
             self.hand.as_mut().map(|(look, _)| look),
             self.shadow.as_mut().map(|shadow| &mut shadow.look),
         ]
@@ -1404,6 +1423,7 @@ impl GlslPipeline {
             Step::Sky(SkyPart::Base | SkyPart::Stars) => self.sky_basic.as_ref(),
             Step::Sky(SkyPart::Sun | SkyPart::Moon) => self.sky_textured.as_ref(),
             Step::Entities => self.entities.as_ref().map(|(look, _)| look),
+            Step::BlockEntities => self.block_entities.as_ref(),
             Step::Clouds => self.clouds.as_ref().map(|(look, _)| look),
             Step::Hand => self.hand.as_ref().map(|(look, _)| look),
             Step::Sky(SkyPart::Layers)
@@ -1426,7 +1446,11 @@ impl GlslPipeline {
                 buffers: SCENE,
                 stage: match step {
                     Step::Terrain(kind, _) if kind != TRANSLUCENT => Stage::Early,
-                    Step::Overlay(_) | Step::Sky(_) | Step::Entities | Step::Things => Stage::Early,
+                    Step::Overlay(_)
+                    | Step::Sky(_)
+                    | Step::Entities
+                    | Step::BlockEntities
+                    | Step::Things => Stage::Early,
                     _ => Stage::Late,
                 },
                 work: self.targets.work.is_some(),
@@ -1469,7 +1493,8 @@ impl GlslPipeline {
         }
         let sky = SkyPart::ALL.into_iter();
         steps.extend(sky.filter(|part| parts.sky.shows(*part)).map(Step::Sky));
-        steps.extend([Step::Entities, Step::Things]);
+        // Cracks, the outline and name tags go on top of block entities.
+        steps.extend([Step::Entities, Step::BlockEntities, Step::Things]);
         self.run(encoder, parts, depth, &steps, false);
         self.keep_depths(encoder, depth, Moment::Solid);
         if !self.deferred.is_empty() {
@@ -1792,6 +1817,17 @@ impl GlslPipeline {
                 }
                 Section::Entities
             }
+            Step::BlockEntities => {
+                match look {
+                    Some(look) => {
+                        self.bind(pass, Slot::BlockEntities, first);
+                        let pipeline = &look.pipelines[0];
+                        parts.tiles.draw_opaque_with(pass, pipeline, STOCK_GROUP);
+                    }
+                    None => parts.tiles.draw_opaque(pass),
+                }
+                Section::BlockEntities
+            }
             Step::Things => {
                 parts.boxes.draw(pass);
                 if let Some(shadows) = parts.shadows {
@@ -1804,7 +1840,6 @@ impl GlslPipeline {
                     parts.entities.draw(pass);
                 }
                 parts.timer.mark(pass, Section::Entities);
-                parts.tiles.draw_opaque(pass);
                 if let Some(cracks) = parts.cracks {
                     cracks.draw(pass);
                 }
@@ -2073,6 +2108,15 @@ pub(crate) mod fixtures {
         Ok(())
     }
 
+    /// For a pack whose `gbuffers_block` draws to the buffers 0 and 5.
+    pub fn check_block_entities(glsl: &GlslPipeline) {
+        let target = glsl.target(Step::BlockEntities);
+        assert_eq!(target.buffers, [0, 5]);
+        assert!(target.stage == Stage::Early && !target.work);
+        assert!(glsl.targets.colors[5].is_some());
+        assert_eq!(glsl.looks().count(), 10);
+    }
+
     /// Writes the files of a pack to a folder of its own and loads it as the game does.
     pub fn load(name: &str, files: &[(&str, &str)]) -> Result<Arc<ProgramSet>, String> {
         let dir = std::env::temp_dir().join(format!("mako-glsl-{}-{name}", std::process::id()));
@@ -2131,6 +2175,25 @@ mod tests {
         }
         // `deferred` reads all of them before the translucent world is there.
         assert_eq!(kept_depths(Moment::Solid, true), [0, 1, 2]);
+    }
+
+    #[test]
+    fn block_entities_have_a_program_or_the_closest_one() {
+        let chain = [
+            "gbuffers_block",
+            "gbuffers_terrain",
+            "gbuffers_textured_lit",
+            "gbuffers_textured",
+            "gbuffers_basic",
+        ];
+        for first in 0..=chain.len() {
+            let names = chain.iter().copied().skip(first);
+            let programs = names.map(|name| fixtures::program(Program::Gbuffers(name), &[0], &[]));
+            let pack = fixtures::pack(programs.collect());
+            let found = pack.gbuffers("gbuffers_block");
+            let found = found.map(|program| program.program.name());
+            assert_eq!(found, chain.get(first).copied());
+        }
     }
 
     #[test]

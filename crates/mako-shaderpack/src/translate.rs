@@ -14,7 +14,7 @@ use std::rc::Rc;
 use naga::ShaderStage;
 
 use crate::error::{Fault, SourceErrorKind};
-use crate::layout::{self, BufferFormat, ShadowConfig};
+use crate::layout::{self, BufferFormat, CustomUniformSlot, CustomUniformType, ShadowConfig};
 use crate::lex::{Kind, Token, lex, render};
 use crate::preprocess::{Preprocessed, integer};
 use crate::properties::color_target;
@@ -36,7 +36,7 @@ void main() {
 ";
 
 /// OptiFine's uniforms: name, type, and where the value is.
-const UNIFORMS: [(&str, &str, &str); 50] = [
+const UNIFORMS: [(&str, &str, &str); 51] = [
     ("gbufferModelView", "mat4", "mako.view"),
     ("gbufferModelViewInverse", "mat4", "mako.view_inv"),
     (
@@ -54,6 +54,7 @@ const UNIFORMS: [(&str, &str, &str); 50] = [
     ("viewWidth", "float", "mako.screen_size.x"),
     ("viewHeight", "float", "mako.screen_size.y"),
     ("frameTimeCounter", "float", "mako.time.x"),
+    ("frameTime", "float", "mako.shadow_extra.w"),
     ("worldTime", "int", "int(mako.time.y)"),
     ("frameCounter", "int", "int(mako.time.z)"),
     ("sunAngle", "float", "mako.time.w"),
@@ -117,6 +118,19 @@ const UNIFORMS: [(&str, &str, &str); 50] = [
     ),
     ("gl_TextureMatrix", "mat4[]", "mako_texture_matrix"),
 ];
+
+/// Where the value of one of the pack's own uniforms is.
+fn custom_value(custom: &CustomUniformSlot) -> String {
+    let value = format!("mako.mako_custom[{}]", custom.slot);
+    match custom.ty {
+        CustomUniformType::Float => format!("{value}.x"),
+        CustomUniformType::Int => format!("int({value}.x)"),
+        CustomUniformType::Bool => format!("({value}.x != 0.0)"),
+        CustomUniformType::Vec2 => format!("{value}.xy"),
+        CustomUniformType::Vec3 => format!("{value}.xyz"),
+        CustomUniformType::Vec4 => value,
+    }
+}
 
 /// Vertex inputs: name, type, name in the translated code, location.
 const ATTRIBUTES: [(&str, &str, &str, u32); 8] = [
@@ -968,6 +982,8 @@ struct Rewriter<'a> {
     attachments: &'a [Option<u8>],
     /// [`TranslateOptions::fullscreen`]
     fullscreen: bool,
+    /// [`TranslateOptions::custom`]
+    custom: &'a [CustomUniformSlot],
     /// The pack has a function called `dot` itself.
     own_dot: bool,
     globals: HashMap<Rc<str>, Global>,
@@ -1160,6 +1176,18 @@ impl Rewriter<'_> {
             }
         } else if ty.contains("sampler") || ty.contains("image") {
             Global::Unsupported(format!("{ty} uniforms are not supported"))
+        } else if let Some(custom) = self.custom.iter().find(|custom| custom.name == **name) {
+            // These come before the uniforms we know, since the pack says itself what it wants there.
+            let from = custom.ty.name();
+            match convert(&custom_value(custom), from, &ty) {
+                Some(value) if declarator.array.is_empty() => Global::Value(value),
+                _ => {
+                    let message = format!("the uniform \"{name}\" is {from}, not {ty}");
+                    return Err(self
+                        .reader
+                        .fault(SourceErrorKind::Validate, found.ty, message));
+                }
+            }
         } else if let Some((_, from, _)) = UNIFORMS.iter().find(|(known, ..)| **known == **name) {
             match convert(&format!("mako_u_{name}"), from, &ty) {
                 Some(value) if declarator.array.is_empty() => Global::Value(value),
@@ -1929,7 +1957,7 @@ fn rewrite_stage(
     links: &HashMap<String, Link>,
     shadows: &Shadows,
     attachments: &[Option<u8>],
-    fullscreen: bool,
+    options: &TranslateOptions,
 ) -> Outcome<Stage> {
     let vertex = reader.stage == ShaderStage::Vertex;
     let own_dot = items
@@ -1940,7 +1968,8 @@ fn rewrite_stage(
         links,
         shadows,
         attachments,
-        fullscreen,
+        fullscreen: options.fullscreen,
+        custom: options.custom,
         own_dot,
         globals: HashMap::new(),
         scopes: vec![HashMap::new()],
@@ -2418,6 +2447,8 @@ pub(crate) struct TranslateOptions<'a> {
     pub shadow: &'a ShadowConfig,
     /// Whether the program draws over the whole screen, so that `texture` is `colortex0`.
     pub fullscreen: bool,
+    /// The uniforms the pack defines itself in `shaders.properties`.
+    pub custom: &'a [CustomUniformSlot],
 }
 
 /// `dump` gets each stage's name and code as soon as it exists, so also when the next step fails.
@@ -2456,14 +2487,7 @@ pub(crate) fn translate(
         ],
         options.shadow,
     );
-    let vertex_stage = rewrite_stage(
-        vertex_reader,
-        &vertex_items,
-        &links,
-        &shadows,
-        &[],
-        options.fullscreen,
-    )?;
+    let vertex_stage = rewrite_stage(vertex_reader, &vertex_items, &links, &shadows, &[], options)?;
     dump("vsh.glsl", &vertex_stage.glsl);
     let fragment_stage = rewrite_stage(
         fragment_reader,
@@ -2471,7 +2495,7 @@ pub(crate) fn translate(
         &links,
         &shadows,
         options.attachments,
-        options.fullscreen,
+        options,
     )?;
     dump("fsh.glsl", &fragment_stage.glsl);
     let vertex_wgsl = to_wgsl(&vertex_stage, ShaderStage::Vertex, &vertex.files)?;
@@ -2512,11 +2536,20 @@ mod tests {
         build_files(&files, &BTreeMap::new(), layout::COLORTEX_TOTAL)
     }
 
-    /// `a.vsh` and `a.fsh`, which can draw to that many buffers.
     fn build_files(
         files: &PackFiles,
         chosen: &BTreeMap<String, String>,
         buffers: u32,
+    ) -> Result<Built, String> {
+        build_custom(files, chosen, buffers, &[])
+    }
+
+    /// `a.vsh` and `a.fsh`, which can draw to that many buffers.
+    fn build_custom(
+        files: &PackFiles,
+        chosen: &BTreeMap<String, String>,
+        buffers: u32,
+        custom: &[CustomUniformSlot],
     ) -> Result<Built, String> {
         let mut glsl = String::new();
         let mut run = || -> Result<Built, Fault> {
@@ -2531,6 +2564,7 @@ mod tests {
                 attachments: &found.attachments,
                 shadow: &shadow,
                 fullscreen: false,
+                custom,
             };
             let mut dump = |name: &str, text: &str| {
                 if name.ends_with("glsl") {
@@ -2654,6 +2688,77 @@ void main() {
         assert_eq!(built.translated.textures, textures);
         assert!(built.translated.comparisons.is_empty());
         assert!(built.translated.warnings.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn custom_uniforms_come_from_their_slots() -> Result<(), String> {
+        use CustomUniformType::{Bool, Float, Int, Vec2, Vec3, Vec4};
+        let types = [
+            ("pixelSizeX", Float),
+            ("phase", Int),
+            ("swamp", Bool),
+            ("taaOffset", Vec2),
+            ("tint", Vec3),
+            ("all", Vec4),
+            // Also one we would have ourselves.
+            ("wetness", Vec2),
+        ];
+        let custom: Vec<_> = (57..)
+            .zip(types)
+            .map(|(slot, (name, ty))| CustomUniformSlot {
+                name: name.to_owned(),
+                ty,
+                slot,
+            })
+            .collect();
+        let vertex = "uniform vec2 taaOffset; varying vec2 texcoord;
+void main() { gl_Position = ftransform(); gl_Position.xy += taaOffset; texcoord = taaOffset; }";
+        let run = |fragment: &str| {
+            let files = PackFiles::from_texts(&[("a.vsh", vertex), ("a.fsh", fragment)]);
+            build_custom(&files, &BTreeMap::new(), layout::COLORTEX_TOTAL, &custom)
+        };
+        let built = run(
+            "uniform float pixelSizeX; uniform int phase; uniform bool swamp;
+uniform vec3 tint; uniform vec4 all; uniform vec2 wetness; varying vec2 texcoord;
+float twice = pixelSizeX * 2.0;
+float half_of(float phase) { return phase * 0.5; }
+void main() {
+    int next = phase % 4;
+    vec4 color = swamp ? all : vec4(tint, twice);
+    gl_FragColor = color + vec4(texcoord + wetness, half_of(all.w), float(next));
+}",
+        )?;
+        assert!(
+            built.translated.warnings.is_empty(),
+            "{:?}",
+            built.translated.warnings
+        );
+        for text in [
+            "mako.mako_custom[57].x",
+            "int(mako.mako_custom[58].x)",
+            "(mako.mako_custom[59].x != 0.0)",
+            "mako.mako_custom[60].xy",
+            "mako.mako_custom[61].xyz",
+            "mako.mako_custom[62]",
+            "mako.mako_custom[63].xy",
+            "return phase * 0.5",
+        ] {
+            assert!(built.glsl.contains(text), "{text}: {}", built.glsl);
+        }
+        assert!(!built.glsl.contains("uniform float pixelSizeX"));
+        for wgsl in [
+            &built.translated.vertex_wgsl,
+            &built.translated.fragment_wgsl,
+        ] {
+            assert!(wgsl.contains("array<vec4<f32>, 64>"), "{wgsl}");
+        }
+        // A pack can declare them as another type of the same size, but not as something larger.
+        assert!(run("uniform float phase; void main() { gl_FragColor = vec4(phase); }").is_ok());
+        let error = failure(run(
+            "\nuniform vec3 pixelSizeX; void main() { gl_FragColor = pixelSizeX.xyzz; }",
+        ));
+        assert!(error.starts_with("a.fsh:2: "), "{error}");
         Ok(())
     }
 
@@ -3028,6 +3133,19 @@ void main() {
             "{own} void main() {{ gl_FragColor = vec4(dot(1.0, 2.0)); }}"
         ))?;
         assert!(!own.glsl.contains("mako_dot"));
+        Ok(())
+    }
+
+    #[test]
+    fn frame_time_is_a_known_uniform() -> Result<(), String> {
+        let built = fragment(
+            "uniform float frameTime;
+void main() { gl_FragColor = vec4(exp(-frameTime * 1.25)); }",
+        )?;
+        let warnings = &built.translated.warnings;
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(built.glsl.contains("#define mako_u_frameTime mako.shadow_extra.w"));
+        assert!(!built.glsl.contains("uniform float frameTime"));
         Ok(())
     }
 

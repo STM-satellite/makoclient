@@ -1,8 +1,12 @@
 //! The uniforms of OptiFine packs.
 
 use glam::{DVec3, IVec3, Mat3, Mat4, Vec3, Vec4};
-use mako_shaderpack::layout::{FogMode, MakoPackGlobals, RenderStage, ShadowConfig};
+use mako_shaderpack::expr::{CustomUniforms, ExprInputs, ExprState};
+use mako_shaderpack::layout::{
+    CUSTOM_UNIFORM_SLOTS, FogMode, MakoPackGlobals, RenderStage, ShadowConfig,
+};
 use mako_world::Medium;
+use mako_world::biome::{PLAINS, biome_climate};
 
 use crate::daylight::{Environment, FogShape, UNLIMITED_FOG_CHUNKS};
 use crate::shader_pipeline::{COUNTER_WRAP, DAY_TICKS, FRAME_WRAP, POSITION_WRAP, ease_wetness};
@@ -13,6 +17,8 @@ const DIRECTION_LENGTH: f32 = 100.0;
 const EYE_BRIGHTNESS_HALF_LIFE: f32 = 0.5;
 const BLINDNESS_FADE_TICKS: f32 = 20.0;
 const NEAR: f32 = 0.05;
+/// `frameTime` when no time has passed, as on the first frame.
+const DEFAULT_FRAME_TIME: f32 = 1.0 / 60.0;
 /// Where the sky is in the depth buffer, as in `sky.wgsl`.
 const SKY_DEPTH: f32 = 0.999_999_5;
 /// OpenGL's clip space depth from ours.
@@ -32,6 +38,8 @@ pub struct ShaderPlayer {
     pub held_light: u8,
     /// Block and sky light level at the eyes, 0 to 15.
     pub eye_light: [u8; 2],
+    /// The 1.8.9 id of the biome at the eyes.
+    pub biome: u8,
     pub hide_gui: bool,
 }
 
@@ -41,6 +49,7 @@ impl Default for ShaderPlayer {
             held_item: -1,
             held_light: 0,
             eye_light: [0, 15],
+            biome: PLAINS,
             hide_gui: false,
         }
     }
@@ -113,6 +122,7 @@ slots! {
     Cutout: World TerrainCutout false;
     Translucent: World TerrainTranslucent false;
     Entities: World Entities false;
+    BlockEntities: World BlockEntities false;
     Sky: Sky Sky false;
     Sunset: Sky Sunset false;
     Stars: SkyPath Stars false;
@@ -134,6 +144,18 @@ slots! {
 pub(super) struct History {
     frame: u32,
     last: Option<Last>,
+    /// The uniforms of the pack's own, and what they remember.
+    custom: CustomUniforms,
+    state: ExprState,
+}
+
+impl History {
+    pub fn new(custom: CustomUniforms) -> Self {
+        Self {
+            custom,
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -144,6 +166,13 @@ struct Last {
     eye_brightness: [f32; 2],
 }
 
+fn fog_mode_of(shape: FogShape) -> FogMode {
+    match shape {
+        FogShape::Distance | FogShape::Linear { .. } => FogMode::Linear,
+        FogShape::Exponential(_) => FogMode::Exp,
+    }
+}
+
 fn wrap(position: DVec3) -> Vec3 {
     DVec3::new(
         position.x % POSITION_WRAP,
@@ -151,6 +180,15 @@ fn wrap(position: DVec3) -> Vec3 {
         position.z % POSITION_WRAP,
     )
     .as_vec3()
+}
+
+/// The uniform `frameTime`: always finite and above 0, since packs divide by it.
+fn frame_time(delta: f32) -> f32 {
+    if !delta.is_finite() || delta <= 0.0 {
+        DEFAULT_FRAME_TIME
+    } else {
+        delta.clamp(1.0 / 1000.0, 0.25)
+    }
 }
 
 fn normal_matrix(model_view: Mat4) -> Mat4 {
@@ -219,6 +257,12 @@ impl GlslFrame<'_> {
             eye_brightness,
         });
         let passed = (self.seconds - last.seconds).max(0.0) as f32;
+        let delta = frame_time((self.seconds - last.seconds) as f32);
+        let extra = |stage| {
+            let mut extra = config.extra(stage, fog_mode_of(env.shape));
+            extra[3] = delta;
+            extra
+        };
         let wetness = ease_wetness(last.wetness, env.weather.rain, passed);
         let keep = 0.5_f32.powf(passed / EYE_BRIGHTNESS_HALF_LIFE);
         let [block, sky] = eye_brightness;
@@ -227,15 +271,13 @@ impl GlslFrame<'_> {
             sky + (last.eye_brightness[1] - sky) * keep,
         ];
         let frame = history.frame;
-        *history = History {
-            frame: (frame + 1) % FRAME_WRAP,
-            last: Some(Last {
-                seconds: self.seconds,
-                feet: self.feet,
-                wetness,
-                eye_brightness: smooth,
-            }),
-        };
+        history.frame = (frame + 1) % FRAME_WRAP;
+        history.last = Some(Last {
+            seconds: self.seconds,
+            feet: self.feet,
+            wetness,
+            eye_brightness: smooth,
+        });
 
         // `view` is relative to the origin, but a pack's gbufferModelView is relative to cameraPosition.
         let view =
@@ -258,10 +300,6 @@ impl GlslFrame<'_> {
             FogShape::Linear { start, end } => (start, end, 0.0),
             FogShape::Exponential(density) => (env.far * env.fog_start, env.far, density),
         };
-        let fog_mode = match env.shape {
-            FogShape::Distance | FogShape::Linear { .. } => FogMode::Linear,
-            FogShape::Exponential(_) => FogMode::Exp,
-        };
         let medium = match self.medium {
             Medium::Air => 0.0,
             Medium::Water => 1.0,
@@ -272,7 +310,7 @@ impl GlslFrame<'_> {
             let (width, height) = (width as f32, height as f32);
             [width, height, 1.0 / width, 1.0 / height]
         };
-        let base = MakoPackGlobals {
+        let mut base = MakoPackGlobals {
             view: view.to_cols_array_2d(),
             view_inv: view.inverse().to_cols_array_2d(),
             proj: self.proj.to_cols_array_2d(),
@@ -323,8 +361,20 @@ impl GlslFrame<'_> {
             shadow_proj: shadow.projection.to_cols_array_2d(),
             shadow_proj_inv: shadow.projection_inv.to_cols_array_2d(),
             shadow_params: config.params(),
-            shadow_extra: config.extra(RenderStage::None, fog_mode),
+            shadow_extra: extra(RenderStage::None),
+            custom_uniforms: [[0.0; 4]; CUSTOM_UNIFORM_SLOTS],
         };
+        if !history.custom.is_empty() {
+            let climate = biome_climate(self.player.biome);
+            let inputs = ExprInputs {
+                globals: &base,
+                frame_time: passed,
+                biome: i32::from(self.player.biome),
+                temperature: climate.temperature,
+                rainfall: climate.rainfall,
+            };
+            base.custom_uniforms = history.custom.evaluate(&mut history.state, &inputs);
+        }
         let slots = SLOTS.iter().map(|slot| {
             let (space, stage, on_shadow_map) = slot.parts();
             let (proj, model_view) = self.matrices(space, tilt, &shadow);
@@ -337,7 +387,7 @@ impl GlslFrame<'_> {
             };
             MakoPackGlobals {
                 screen_size: screen_size(drawn),
-                shadow_extra: config.extra(stage, fog_mode),
+                shadow_extra: extra(stage),
                 model_view: model_view.to_cols_array_2d(),
                 projection: projection.to_cols_array_2d(),
                 model_view_proj: (projection * model_view).to_cols_array_2d(),
@@ -390,6 +440,7 @@ mod tests {
                 held_item: 276,
                 held_light: 14,
                 eye_light: [3, 15],
+                biome: 6,
                 hide_gui: true,
             },
         }
@@ -497,6 +548,71 @@ mod tests {
         let night = frame(&night).globals((640, 480), &ShadowConfig::default(), &mut history)[0];
         assert_eq!(night.shadow_light_pos, night.moon_pos);
         assert!(night.time[3] > 0.5);
+    }
+
+    #[test]
+    fn custom_uniforms_are_worked_out_once_per_frame() {
+        use mako_shaderpack::layout::{CustomEntry, CustomUniformType};
+        let entry = |slot, name: &str, expression: &str| CustomEntry {
+            name: name.to_owned(),
+            ty: CustomUniformType::Float,
+            slot: Some(slot),
+            expression: expression.to_owned(),
+        };
+        let custom = CustomUniforms::new(&[
+            entry(0, "pixelSizeX", "1.0 / viewWidth"),
+            entry(
+                1,
+                "wet",
+                "smooth(1, if(biome == BIOME_SWAMP, 1, 0), 10, 10)",
+            ),
+            entry(2, "step", "frameTime"),
+            entry(3, "dice", "random()"),
+        ]);
+        let mut history = History::new(custom);
+        let env = environment(6000.0);
+        let mut input = frame(&env);
+        let size = (640, 480);
+        let first = input.globals(size, &ShadowConfig::default(), &mut history);
+        // The shadow map has another size, but the uniforms stay those of the screen.
+        for globals in &first {
+            assert_eq!(globals.custom_uniforms, first[0].custom_uniforms);
+        }
+        let values = first[0].custom_uniforms;
+        assert_eq!((values[0][0], values[1][0]), (1.0 / 640.0, 1.0));
+        input.player.biome = 1;
+        input.seconds += 0.5;
+        let second = input.globals(size, &ShadowConfig::default(), &mut history)[0];
+        let values = second.custom_uniforms;
+        assert_eq!(values[2][0], 0.5);
+        assert!((values[1][0] - (-0.05_f32).exp()).abs() < 1e-5);
+    }
+
+    #[test]
+    fn frame_time_is_always_above_zero() {
+        let env = environment(6000.0);
+        let mut input = frame(&env);
+        let mut history = History::default();
+        // The first frame, no time passed, time going back, not a number, a step and a long stall.
+        for (seconds, expected) in [
+            (10.0, DEFAULT_FRAME_TIME),
+            (10.0, DEFAULT_FRAME_TIME),
+            (9.0, DEFAULT_FRAME_TIME),
+            (f64::NAN, DEFAULT_FRAME_TIME),
+            (20.0, DEFAULT_FRAME_TIME),
+            (20.125, 0.125),
+            (99.0, 0.25),
+        ] {
+            input.seconds = seconds;
+            let made = input.globals((640, 480), &ShadowConfig::default(), &mut history);
+            assert!(
+                made.iter().all(|globals| globals.shadow_extra[3] == expected),
+                "{seconds}: {}",
+                made[0].shadow_extra[3]
+            );
+        }
+        assert_eq!(frame_time(f32::INFINITY), DEFAULT_FRAME_TIME);
+        assert_eq!(frame_time(1e-9), 1.0 / 1000.0);
     }
 
     #[test]

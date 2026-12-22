@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use crate::error::{Fault, ShaderPackError};
 use crate::files::{PackFiles, valid_pack_name};
 use crate::layout::{
-    COLORTEX_TOTAL, OptionValues, SHADOWCOLOR_COUNT, SHADOWCOLOR0_BINDING, SHADOWTEX0_BINDING,
-    ShadowConfig,
+    COLORTEX_TOTAL, CustomUniformSlot, OptionValues, SHADOWCOLOR_COUNT, SHADOWCOLOR0_BINDING,
+    SHADOWTEX0_BINDING, ShadowConfig,
 };
 use crate::lex::lex;
 use crate::options::{Language, OptionDef, scan_options};
@@ -322,10 +322,11 @@ impl ShaderPack {
             }
             sources.push(source);
         }
+        let custom = properties.custom_slots();
         let mut programs = Vec::with_capacity(sources.len());
         for source in sources {
             let compiled = self
-                .program(source, &shadow, options)
+                .program(source, (&shadow, custom.as_slice()), options)
                 .map_err(|fault| fault.in_pack(&self.name))?;
             programs.push(compiled);
         }
@@ -378,7 +379,7 @@ impl ShaderPack {
     fn program(
         &self,
         source: Source,
-        shadow: &ShadowConfig,
+        (shadow, custom): (&ShadowConfig, &[CustomUniformSlot]),
         options: &CompileOptions,
     ) -> Result<CompiledProgram, Fault> {
         let name = source.program.name();
@@ -386,6 +387,7 @@ impl ShaderPack {
             attachments: &source.found.attachments,
             shadow,
             fullscreen: source.program.is_fullscreen(),
+            custom,
         };
         let mut dump = |file: &str, text: &str| self.dump(options, name, file, text);
         let translated = translate(source.vertex, source.fragment, &settings, &mut dump)?;
@@ -504,6 +506,26 @@ void main() { gl_FragColor = texture2D(texture, texcoord); }";
             let name = program.program.name();
             assert_eq!(flipped, program.program.is_fullscreen(), "{name}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_pack_defines_its_own_uniforms() -> Result<(), ShaderPackError> {
+        let source = "uniform vec2 pixel; uniform float mixed;
+void main() { gl_FragColor = vec4(pixel, mixed, 1.0); }";
+        let files = [
+            ("final.fsh", source),
+            (
+                "shaders.properties",
+                "variable.float.day=worldTime / 24000.0\nuniform.float.mixed=day * 2.0\n\
+                 uniform.vec2.pixel=vec2( \\\n    1.0 / viewWidth, \\\n    1.0 / viewHeight)\n",
+            ),
+        ];
+        let pack = compile(&files, &CompileOptions::default())?;
+        assert!(pack.programs[0].warnings.is_empty());
+        let slots = pack.properties.custom_slots();
+        let slots: Vec<_> = slots.iter().map(|s| (s.name.as_str(), s.slot)).collect();
+        assert_eq!(slots, [("mixed", 0), ("pixel", 1)]);
         Ok(())
     }
 

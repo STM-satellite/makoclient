@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use crate::layout::{
-    BlendFactor, BlendOverride, COLORTEX_TOTAL, OptionValues, PackProperties, Screen, ScreenEntry,
+    BlendFactor, BlendOverride, COLORTEX_TOTAL, CUSTOM_UNIFORM_SLOTS, CustomEntry,
+    CustomUniformSlot, CustomUniformType, OptionValues, PackProperties, Screen, ScreenEntry,
 };
 use crate::options::{OptionDef, OptionKind};
 
@@ -50,6 +51,8 @@ pub struct Properties {
     pub flips: BTreeMap<(String, u8), bool>,
     /// What else the file says about the settings screen and the renderer.
     pub pack: PackProperties,
+    /// The `uniform.<type>.<name>` and `variable.<type>.<name>` lines, in the order of the file.
+    pub custom: Vec<CustomEntry>,
 }
 
 fn pairs(lines: &[String]) -> impl Iterator<Item = (&str, &str)> {
@@ -208,6 +211,59 @@ fn pack_properties(entries: &BTreeMap<String, String>) -> PackProperties {
     pack
 }
 
+fn is_identifier(name: &str) -> bool {
+    !name.starts_with(|c: char| c.is_ascii_digit())
+        && !name.is_empty()
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// A name that comes again stays in its place, but the last line counts.
+fn custom_entries(lines: &[String]) -> Vec<CustomEntry> {
+    // With whether it is a uniform.
+    let mut found: Vec<(bool, CustomEntry)> = Vec::new();
+    let mut places = BTreeMap::new();
+    for (key, value) in pairs(lines) {
+        let (uniform, rest) = match key.split_once('.') {
+            Some(("uniform", rest)) => (true, rest),
+            Some(("variable", rest)) => (false, rest),
+            _ => continue,
+        };
+        let declared = rest
+            .split_once('.')
+            .filter(|(_, name)| is_identifier(name))
+            .and_then(|(ty, name)| Some((CustomUniformType::parse(ty)?, name)));
+        let Some((ty, name)) = declared else {
+            log::warn!("shaders.properties: cannot understand {key}");
+            continue;
+        };
+        let entry = CustomEntry {
+            name: name.to_owned(),
+            ty,
+            slot: None,
+            expression: value.to_owned(),
+        };
+        let place = *places.entry(name).or_insert(found.len());
+        match found.get_mut(place) {
+            Some(known) => *known = (uniform, entry),
+            None => found.push((uniform, entry)),
+        }
+    }
+    let mut slots = 0..CUSTOM_UNIFORM_SLOTS;
+    let entries = found.into_iter().map(|(uniform, mut entry)| {
+        if uniform {
+            entry.slot = slots.next();
+            if entry.slot.is_none() {
+                log::warn!(
+                    "shaders.properties: no room for the uniform {}, there can be {CUSTOM_UNIFORM_SLOTS}",
+                    entry.name
+                );
+            }
+        }
+        entry
+    });
+    entries.collect()
+}
+
 fn current<'a>(def: &'a OptionDef, values: &'a OptionValues) -> &'a str {
     values.get(&def.name).unwrap_or(&def.default)
 }
@@ -309,7 +365,22 @@ impl Properties {
             }
         }
         this.pack = pack_properties(&this.entries);
+        this.custom = custom_entries(lines);
         this
+    }
+
+    /// The pack's own uniforms that have a place in the uniform block.
+    pub fn custom_slots(&self) -> Vec<CustomUniformSlot> {
+        let entries = self.custom.iter();
+        entries
+            .filter_map(|entry| {
+                Some(CustomUniformSlot {
+                    name: entry.name.clone(),
+                    ty: entry.ty,
+                    slot: entry.slot?,
+                })
+            })
+            .collect()
     }
 
     /// What `program.<program>.enabled` comes to; `None` if the pack does not have it. A condition nobody
@@ -454,6 +525,73 @@ mod tests {
         assert_eq!(properties.flips, flips);
         assert_eq!(properties.entries["clouds"], "off");
         Ok(())
+    }
+
+    #[test]
+    fn custom_uniforms() -> Result<(), String> {
+        let properties = Properties::parse(&lines(
+            "uniform.vec2.pixel=vec2( \\\n    1.0 / viewWidth, \\\n    1.0 / viewHeight)\n\
+             variable.float.day = a == b\nuniform.int.count=1\nuniform.bool.gone=true\n\
+             uniform.mat4.no=1\nuniform.float.2x=1\nuniform.float.a.b=1\nuniform.float=1\nuniform.float.=1\n\
+             uniform.float.last=2\nvariable.int.gone=3\nuniform.float.count=4\n",
+        )?);
+        let entry = |name: &str, ty, slot, expression: &str| CustomEntry {
+            name: name.to_owned(),
+            ty,
+            slot,
+            expression: expression.to_owned(),
+        };
+        use CustomUniformType::{Float, Int, Vec2};
+        let pixel = "vec2( 1.0 / viewWidth, 1.0 / viewHeight)";
+        let expected = [
+            entry("pixel", Vec2, Some(0), pixel),
+            entry("day", Float, None, "a == b"),
+            entry("count", Float, Some(1), "4"),
+            entry("gone", Int, None, "3"),
+            entry("last", Float, Some(2), "2"),
+        ];
+        assert_eq!(properties.custom, expected);
+        let slots = properties.custom_slots();
+        let slots: Vec<_> = slots
+            .iter()
+            .map(|slot| (slot.name.as_str(), slot.ty, slot.slot))
+            .collect();
+        let expected = [("pixel", Vec2, 0), ("count", Float, 1), ("last", Float, 2)];
+        assert_eq!(slots, expected);
+
+        let mut globals: crate::layout::MakoPackGlobals = bytemuck::Zeroable::zeroed();
+        globals.screen_size = [4.0, 2.0, 0.0, 0.0];
+        let inputs = crate::expr::ExprInputs {
+            globals: &globals,
+            frame_time: 0.0,
+            biome: 0,
+            temperature: 0.0,
+            rainfall: 0.0,
+        };
+        let uniforms = crate::expr::CustomUniforms::new(&properties.custom);
+        let values = uniforms.evaluate(&mut crate::expr::ExprState::default(), &inputs);
+        assert_eq!(values[0], [0.25, 0.5, 0.0, 0.0]);
+        Ok(())
+    }
+
+    #[test]
+    fn custom_uniforms_can_run_out_of_slots() {
+        let lines: Vec<String> = (0..70)
+            .flat_map(|n| {
+                [
+                    format!("variable.int.v{n}=1"),
+                    format!("uniform.int.u{n}=1"),
+                ]
+            })
+            .collect();
+        let properties = Properties::parse(&lines);
+        assert_eq!(properties.custom.len(), 140);
+        let slots: Vec<usize> = properties
+            .custom_slots()
+            .iter()
+            .map(|slot| slot.slot)
+            .collect();
+        assert_eq!(slots, (0..CUSTOM_UNIFORM_SLOTS).collect::<Vec<_>>());
     }
 
     #[test]

@@ -3854,6 +3854,97 @@ varying vec2 uv; uniform sampler2D colortex5; void main() { gl_FragColor = textu
         crate::glsl::fixtures::check_opaque_data(glsl)
     }
 
+    /// Shows a chest whose front looks at the camera with a pack that draws nothing but the normals of block
+    /// entities, times their color. Returns what is on the screen in the middle of that front.
+    fn chest_front(
+        renderer: &mut Renderer,
+        name: &str,
+        properties: &str,
+    ) -> Result<[u8; 3], String> {
+        use crate::tile_mesh::{StaticMesh, TileBuilder};
+        use mako_world::{BlockState, Column, ColumnPos, World};
+        renderer.resize(320, 240);
+        floor_below(renderer, 2, 60);
+        let mut world = World::new();
+        world.insert_column(ColumnPos { x: 0, z: 0 }, Column::empty());
+        world.set_block(8, 64, 8, BlockState::new(54, 3));
+        let rect = mako_assets::SheetRect {
+            x: 0,
+            y: 0,
+            width: 64,
+            height: 64,
+        };
+        let builder = TileBuilder::new(mako_assets::TileSheet {
+            image: Image {
+                width: 1,
+                height: 1,
+                rgba: vec![0; 4],
+            },
+            rects: [("chest/normal".to_owned(), rect)].into_iter().collect(),
+            font_widths: [5; 256],
+        });
+        let camera = Camera::new(Vec3::new(8.5, 64.6, 12.5), 0.0, 0.0);
+        let mut mesh = StaticMesh::default();
+        builder.build_static(
+            &world,
+            &mut mesh,
+            (camera.position.to_array(), glam::IVec3::ZERO),
+            (None, |_: mako_assets::SheetRect, _: &Image| false),
+            |_, _| None,
+        );
+        assert_eq!(mesh.opaque.len(), 36 * 3);
+        renderer.set_tiles_static(&mesh.opaque, &mesh.beams, mesh.origin);
+
+        let vertex = "#version 120
+varying vec4 tint; varying vec3 normal;
+void main() { gl_Position = ftransform(); tint = gl_Color; normal = gl_Normal; }";
+        let fragment = "#version 120
+varying vec4 tint; varying vec3 normal;
+/* DRAWBUFFERS:05 */
+void main() {
+    gl_FragData[0] = vec4(1.0);
+    gl_FragData[1] = vec4((normal * 0.5 + 0.5) * tint.rgb, 1.0);
+}";
+        let last = FINAL.replace("colortex0", "colortex5");
+        let files = [
+            ("gbuffers_block.vsh", vertex),
+            ("gbuffers_block.fsh", fragment),
+            ("final.vsh", SCREEN_VERTEX),
+            ("final.fsh", &last),
+            ("shaders.properties", properties),
+        ];
+        let pack = crate::glsl::fixtures::load(name, &files)?;
+        renderer.set_shaders(shader_frame(pack));
+        assert_eq!(renderer.shader_error(), None);
+        let image = settled(renderer, &camera)?;
+        let glsl = renderer.glsl.as_ref().ok_or("no pipeline")?;
+        crate::glsl::fixtures::check_block_entities(glsl);
+        pixel(&image, &camera, Vec3::new(8.3, 64.3, 8.9375))
+    }
+
+    #[test]
+    fn a_chest_goes_through_the_block_program() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?;
+        chest_front(&mut renderer, "chest", "")?;
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn a_chest_has_its_normal_and_shade_in_the_second_buffer() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        // South, with the shade of that side or without.
+        for (properties, expected) in [
+            ("oldLighting=true", [102, 102, 204]),
+            ("oldLighting=false", [128, 128, 255]),
+        ] {
+            let shown = chest_front(&mut renderer, "chest-shown", properties)?;
+            let near = shown.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 2);
+            assert!(near, "{properties}: {shown:?}");
+        }
+        Ok(())
+    }
+
     #[test]
     #[ignore = "needs a graphics adapter"]
     fn composites_tell_terrain_from_water_and_texture_is_upright() -> Result<(), String> {

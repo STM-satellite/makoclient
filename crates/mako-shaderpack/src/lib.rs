@@ -4,6 +4,7 @@
 //! follow the bindings in [`layout`]. Nothing here touches a GPU.
 
 mod error;
+pub mod expr;
 mod files;
 pub mod layout;
 mod lex;
