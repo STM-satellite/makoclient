@@ -5,7 +5,7 @@ use glam::{IVec3, Vec3};
 use mako_assets::{BlockAtlas, MinecraftDir, UnicodeFont, banner_slot_origin, tile_banner_rect};
 use mako_render::tile_mesh::spawner_transform;
 use mako_render::{
-    EntityMesh, MobInstance, MobLook, Renderer, StaticMesh, TileBuilder, TileVertex, mob_kind,
+    EntityMesh, Lamp, MobInstance, MobLook, Renderer, StaticMesh, TileBuilder, TileVertex, mob_kind,
 };
 use mako_world::{SkullOwner, TileData, World};
 
@@ -201,7 +201,7 @@ impl TileView {
         eye: [f32; 3],
         mobs: bool,
         skin: impl Fn(&SkullOwner) -> Option<u16>,
-        lamp: impl Fn(Vec3) -> [f32; 3],
+        lamp: impl Fn(Vec3) -> Lamp,
     ) {
         if self.builder.is_none() {
             return;

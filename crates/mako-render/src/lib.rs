@@ -67,7 +67,7 @@ pub use boxes::Boxes;
 pub use camera::{Camera, MoveInput, world_far};
 pub use clouds::{CloudSettings, Weather};
 pub use cosmetic_model::{Attach, CosmeticModel, ModelError};
-pub use daylight::{DayClock, Dimension, Lighting, SkyState, TorchFlicker, WeatherView};
+pub use daylight::{DayClock, Dimension, Lamp, Lighting, SkyState, TorchFlicker, WeatherView};
 pub use entities::{
     Armour, COSMETIC_TEXTURE_SIZE, COSMETIC_TEXTURES, Cape, EntityMesh, FrameContent,
     HD_CAPE_FRONT, HD_CAPE_HEIGHT, HD_CAPE_SCALE, HD_CAPE_WIDTH, HD_CAPES, HandArm, HeadItem,

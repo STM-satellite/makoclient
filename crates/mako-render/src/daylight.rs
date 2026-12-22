@@ -1256,6 +1256,29 @@ pub fn night_vision_strength(ticks: i32, partial: f32) -> f32 {
     }
 }
 
+/// The light on an entity: its color as Mako draws it, and the levels a shader pack gets instead, from 0 to 15.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lamp {
+    pub rgb: [f32; 3],
+    pub block: u8,
+    pub sky: u8,
+}
+
+impl Lamp {
+    pub const FULL: Self = Self {
+        rgb: [1.0; 3],
+        block: 15,
+        sky: 15,
+    };
+}
+
+/// A color with no known levels counts as full light for shader packs.
+impl From<[f32; 3]> for Lamp {
+    fn from(rgb: [f32; 3]) -> Self {
+        Self { rgb, ..Self::FULL }
+    }
+}
+
 impl Lighting {
     pub const FULL: Self = Self {
         sun: 1.0,
@@ -1273,13 +1296,17 @@ impl Lighting {
         (b / (4.0 - 3.0 * b)) * (1.0 - self.ambient) + self.ambient
     }
 
-    pub fn at(&self, world: &mako_world::World, point: glam::Vec3) -> [f32; 3] {
+    pub fn at(&self, world: &mako_world::World, point: glam::Vec3) -> Lamp {
         let (sky, block) = world.entity_light(
             point.x.floor() as i32,
             point.y.floor() as i32,
             point.z.floor() as i32,
         );
-        self.light(sky, block)
+        Lamp {
+            rgb: self.light(sky, block),
+            block,
+            sky,
+        }
     }
 
     pub fn light(&self, sky: u8, block: u8) -> [f32; 3] {
@@ -1405,14 +1432,20 @@ mod lighting_tests {
         let point = glam::Vec3::new(-5.5, 70.2, 900.9);
         assert_eq!(
             Lighting::FULL.at(&world, point),
-            Lighting::FULL.light(15, 0)
+            Lamp {
+                rgb: Lighting::FULL.light(15, 0),
+                block: 0,
+                sky: 15,
+            }
         );
         let night = Lighting {
             sun: 0.2,
             ..Lighting::FULL
         };
-        assert_eq!(night.at(&world, point), night.light(15, 0));
-        assert!(night.at(&world, point)[2] < Lighting::FULL.at(&world, point)[2]);
+        let lamp = night.at(&world, point);
+        assert_eq!(lamp.rgb, night.light(15, 0));
+        assert_eq!((lamp.block, lamp.sky), (0, 15));
+        assert!(lamp.rgb[2] < Lighting::FULL.at(&world, point).rgb[2]);
     }
 
     #[test]

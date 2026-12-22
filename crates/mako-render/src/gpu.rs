@@ -1350,6 +1350,12 @@ impl Renderer {
         self.motion_weight = weight;
     }
 
+    /// Which way and how far entities cast shadows with the shader pack that runs. `None` if they do not. Those out
+    /// of view may then still have a shadow in it.
+    pub fn entity_shadow_sweep(&self) -> Option<Vec3> {
+        self.glsl.as_ref().and_then(GlslPipeline::entity_sweep)
+    }
+
     /// The shader pack to run over the world; `None` draws without one and frees its targets.
     pub fn set_shaders(&mut self, frame: Option<ShaderFrame>) {
         let same = match (&self.shader_frame, &frame) {
@@ -3298,8 +3304,14 @@ mod tests {
     }
 
     fn test_renderer(backends: wgpu::Backends) -> Option<Renderer> {
+        let mut flags = wgpu::InstanceFlags::from_build_config();
+        if backends == wgpu::Backends::NOOP {
+            // Its storage buffer alignment of 1 makes wgpu-core panic when it validates indirect draws.
+            flags.remove(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL);
+        }
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends,
+            flags,
             backend_options: wgpu::BackendOptions {
                 noop: wgpu::NoopBackendOptions {
                     enable: true,
@@ -4088,6 +4100,101 @@ void main() { gl_FragColor = vec4(vec3(renderStage == MC_RENDER_STAGE_TERRAIN_TR
             let lit = pixel(&image, &camera, beside)?;
             assert!(lit[0] > 253 && lit[1] > 253, "{id} {extra}: {lit:?}");
         }
+        Ok(())
+    }
+
+    /// Shows what `shadowtex0` has at the place of each pixel in red, and `shown` in green and blue.
+    fn casting_glsl(lit: &str) -> Result<Arc<ProgramSet>, String> {
+        let last = "#version 120
+const int shadowMapResolution = 2048; const float shadowDistance = 32.0; const float sunPathRotation = 0.0;
+varying vec2 uv; uniform sampler2D colortex0; uniform sampler2D depthtex0; uniform sampler2D shadowtex0;
+uniform mat4 gbufferProjectionInverse; uniform mat4 gbufferModelViewInverse;
+uniform mat4 shadowModelView; uniform mat4 shadowProjection;
+void main() {
+    vec4 at = gbufferProjectionInverse * vec4(vec3(uv, texture2D(depthtex0, uv).r) * 2.0 - 1.0, 1.0);
+    at = shadowProjection * shadowModelView * gbufferModelViewInverse * vec4(at.xyz / at.w, 1.0);
+    vec3 place = at.xyz / at.w * 0.5 + 0.5;
+    float open = step(place.z - 0.001, texture2D(shadowtex0, place.xy).r);
+    gl_FragColor = vec4(open, texture2D(colortex0, uv).gb, 1.0);
+}";
+        let shadow = "#version 120
+varying vec2 uv; varying vec4 tint; uniform sampler2D texture;
+void main() { gl_FragColor = texture2D(texture, uv) * tint; }";
+        let more = [
+            ("shadow.vsh", VERTEX),
+            ("shadow.fsh", shadow),
+            ("final.vsh", SCREEN_VERTEX),
+            ("final.fsh", last),
+        ];
+        plain_glsl("casting", "", lit, &more)
+    }
+
+    /// A slab of an entity in the dark, four blocks above the floor at (8.5, 61, 8.5).
+    fn hovering(renderer: &mut Renderer, camera: &Camera) {
+        let lamp = crate::Lamp {
+            rgb: [0.06; 3],
+            block: 5,
+            sky: 10,
+        };
+        let entities = renderer.entities_mut();
+        entities.clear();
+        entities.set_origin(camera.render_origin());
+        let at = Vec3::new(8.5, 65.0, 8.5) - camera.render_origin().as_vec3();
+        // Its front is up.
+        entities.bobber(at, Vec3::X * 10.0, Vec3::NEG_Z * 10.0, lamp);
+    }
+
+    #[test]
+    fn entities_are_ready_before_the_shadow_map_is_drawn() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?;
+        floor_below(&mut renderer, 2, 60);
+        let camera = Camera::new(Vec3::new(8.5, 63.0, 12.5), 0.0, -0.4);
+        hovering(&mut renderer, &camera);
+        assert_eq!(renderer.entity_shadow_sweep(), None);
+        renderer.set_shaders(shader_frame(casting_glsl("gl_FragColor = color;")?));
+        assert_eq!(renderer.shader_error(), None);
+        renderer
+            .capture(&camera)
+            .map_err(|error| error.to_string())?;
+        let glsl = renderer.glsl.as_ref().ok_or("no pipeline")?;
+        assert!(glsl.draws_entities());
+        // Two quads.
+        assert_eq!(renderer.entity_renderer.pack_indices(), 12);
+        crate::glsl::fixtures::check_entity_caster(renderer.entity_renderer.layout());
+        let sweep = renderer.entity_shadow_sweep().ok_or("no shadows")?;
+        assert!(sweep.y < 0.0 && (sweep.length() - 32.0).abs() < 1e-3);
+        renderer.set_shaders(None);
+        assert_eq!(renderer.entity_shadow_sweep(), None);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn entities_have_their_own_light_and_a_shadow() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        renderer.resize(320, 240);
+        floor_below(&mut renderer, 2, 60);
+        let camera = Camera::new(Vec3::new(8.5, 68.0, 12.5), 0.0, -0.9);
+        hovering(&mut renderer, &camera);
+        renderer.set_shaders(shader_frame(casting_glsl(
+            "gl_FragColor = vec4(tint.r, lm, 1.0);",
+        )?));
+        assert_eq!(renderer.shader_error(), None);
+        let image = settled(&mut renderer, &camera)?;
+        let entity = pixel(&image, &camera, Vec3::new(8.5, 65.0, 8.2))?;
+        println!("entity {entity:?}");
+        // As for terrain: the middle of the texel of the lightmap.
+        for (shown, level) in entity[1..].iter().zip([5.0, 10.0]) {
+            let expected = (level * 16.0 + 8.0) / 256.0 * 255.0;
+            assert!((f32::from(*shown) - expected).abs() < 3.0, "{entity:?}");
+        }
+        let mut camera = camera.clone();
+        camera.position.y = 64.0;
+        let image = settled(&mut renderer, &camera)?;
+        let below = pixel(&image, &camera, Vec3::new(8.5, 61.0, 8.5))?;
+        let beside = pixel(&image, &camera, Vec3::new(11.0, 61.0, 8.5))?;
+        println!("below {below:?}, beside {beside:?}");
+        assert!(below[0] < 2 && beside[0] > 253, "{below:?} {beside:?}");
         Ok(())
     }
 

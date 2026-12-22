@@ -14,7 +14,7 @@ use std::borrow::Cow;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 use mako_mods::shader_pack::{GlslPack, ProgramSet};
 use mako_shaderpack::expr::CustomUniforms;
 use mako_shaderpack::layout::{
@@ -30,7 +30,7 @@ use crate::boxes::BoxRenderer;
 use crate::clouds::{CLOUD_VERTICES, CloudRenderer, PackClouds};
 use crate::crack::CrackRenderer;
 use crate::daylight::Lighting;
-use crate::entities::{ENTITY_NORMALS, ENTITY_VERTICES, EntityRenderer, PackEntities};
+use crate::entities::{ENTITY_PACK_VERTICES, ENTITY_VERTICES, EntityRenderer, PackEntities};
 use crate::gpu_timing::{GpuTimer, Readback, Section};
 use crate::lightmap::Lightmap;
 use crate::outline::OutlineRenderer;
@@ -311,6 +311,54 @@ struct Shape<'a> {
     color: bool,
 }
 
+impl<'a> Shape<'a> {
+    fn new(
+        adapter: Adapter,
+        stock: &'a wgpu::BindGroupLayout,
+        vertices: &'a [Option<wgpu::VertexBufferLayout<'a>>],
+        light: Light,
+    ) -> Self {
+        Self {
+            extras: Extras {
+                adapter,
+                alpha_test: true,
+                one_sided: false,
+                light,
+            },
+            stock,
+            vertices,
+            cull: true,
+            blend: None,
+            depth_write: true,
+            bias: Default::default(),
+            color: true,
+        }
+    }
+
+    /// The same for the shadow map. The backs of faces cast shadows as well, so that light does not come in at the
+    /// edge of the world.
+    fn caster(self) -> Self {
+        Self {
+            cull: false,
+            ..self
+        }
+    }
+
+    fn depth(&self, program: Program) -> wgpu::DepthStencilState {
+        wgpu::DepthStencilState {
+            format: if program == Program::Shadow {
+                SHADOW_DEPTH_FORMAT
+            } else {
+                DEPTH_FORMAT
+            },
+            depth_write_enabled: Some(self.depth_write),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            stencil: Default::default(),
+            bias: self.bias,
+        }
+    }
+}
+
 struct Builder<'a> {
     device: &'a wgpu::Device,
     globals: &'a wgpu::BindGroupLayout,
@@ -482,17 +530,7 @@ impl Builder<'_> {
                         buffers: shape.map_or(&[], |shape| shape.vertices),
                     },
                     primitive,
-                    depth_stencil: shape.map(|shape| wgpu::DepthStencilState {
-                        format: if program.program == Program::Shadow {
-                            SHADOW_DEPTH_FORMAT
-                        } else {
-                            DEPTH_FORMAT
-                        },
-                        depth_write_enabled: Some(shape.depth_write),
-                        depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                        stencil: Default::default(),
-                        bias: shape.bias,
-                    }),
+                    depth_stencil: shape.map(|shape| shape.depth(program.program)),
                     multisample: Default::default(),
                     fragment: Some(wgpu::FragmentState {
                         module: &fragment,
@@ -787,6 +825,8 @@ pub(crate) struct GlslPipeline {
     /// What the uniforms say about it, also if there is no shadow map.
     shadow_config: ShadowConfig,
     shadow: Option<Shadow>,
+    /// See `ShadowSetup::entity_sweep`; of the last frame.
+    entity_sweep: Option<Vec3>,
     prepares: Vec<Fullscreen>,
     deferred: Vec<Fullscreen>,
     composites: Vec<Fullscreen>,
@@ -856,21 +896,8 @@ impl GlslPipeline {
         };
 
         let blend = Some(wgpu::BlendState::ALPHA_BLENDING);
-        let shape = |adapter, stock, vertices| Shape {
-            extras: Extras {
-                adapter,
-                alpha_test: true,
-                one_sided: false,
-                light: Light::new(properties),
-            },
-            stock,
-            vertices,
-            cull: true,
-            blend: None,
-            depth_write: true,
-            bias: Default::default(),
-            color: true,
-        };
+        let light = Light::new(properties);
+        let shape = |adapter, stock, vertices| Shape::new(adapter, stock, vertices, light);
         let packed = Some(wgpu::VertexBufferLayout {
             array_stride: size_of::<PackedVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -976,7 +1003,7 @@ impl GlslPipeline {
             })
             .transpose()?;
 
-        let entity_vertices = [Some(ENTITY_VERTICES), Some(ENTITY_NORMALS)];
+        let entity_vertices = [Some(ENTITY_VERTICES), Some(ENTITY_PACK_VERTICES)];
         let entity = |program: Option<&CompiledProgram>, stage| {
             let Some(program) = program else {
                 return Ok(None);
@@ -1009,11 +1036,7 @@ impl GlslPipeline {
             .transpose()?;
         let shadow_look = |program: &CompiledProgram| {
             let streams = if wgsl::reads_entity(program) { 3 } else { 2 };
-            // The backs of faces cast shadows as well, so that light does not come in at the edge of the world.
-            let caster = |adapter, stock, vertices| Shape {
-                cull: false,
-                ..shape(adapter, stock, vertices)
-            };
+            let caster = |adapter, stock, vertices| shape(adapter, stock, vertices).caster();
             let terrain = caster(Adapter::Terrain, stock.world, &sections[..streams]);
             let mut solid = terrain;
             solid.extras.alpha_test = false;
@@ -1130,6 +1153,7 @@ impl GlslPipeline {
             hand,
             shadow_config,
             shadow,
+            entity_sweep: None,
             prepares,
             deferred,
             composites,
@@ -1174,6 +1198,11 @@ impl GlslPipeline {
             || shadow.is_some_and(|shadow| shadow.setup.parts.entities)
     }
 
+    /// Which way and how far entities cast shadows. `None` if they do not.
+    pub fn entity_sweep(&self) -> Option<Vec3> {
+        self.entity_sweep
+    }
+
     pub fn draws_sky(&self) -> bool {
         self.sky_basic.is_some()
     }
@@ -1199,6 +1228,7 @@ impl GlslPipeline {
             self.sources = Some(sources);
         }
         let setup = &self.shadow.as_ref()?.setup;
+        self.entity_sweep = setup.entity_sweep(frame.environment.angle);
         (setup.parts.terrain || setup.parts.translucent)
             .then(|| (frame.shadow_view_proj(&setup.config), setup.reach()))
     }
@@ -2168,6 +2198,18 @@ pub(crate) mod fixtures {
         assert!(target.stage == Stage::Early && !target.work);
         assert!(glsl.targets.colors[5].is_some());
         assert_eq!(glsl.looks().count(), 10);
+    }
+
+    /// How entities are drawn to the shadow map.
+    pub fn check_entity_caster(stock: &wgpu::BindGroupLayout) {
+        let vertices = [Some(ENTITY_VERTICES), Some(ENTITY_PACK_VERTICES)];
+        let light = Light::new(&PackProperties::default());
+        let shape = Shape::new(Adapter::Entity, stock, &vertices, light).caster();
+        assert!(!shape.cull);
+        let depth = shape.depth(Program::Shadow);
+        assert_eq!(depth.format, SHADOW_DEPTH_FORMAT);
+        assert_eq!(depth.depth_write_enabled, Some(true));
+        assert_eq!(depth.depth_compare, Some(wgpu::CompareFunction::LessEqual));
     }
 
     /// Writes the files of a pack to a folder of its own and loads it as the game does.

@@ -68,6 +68,13 @@ impl ShadowSetup {
         let mul = self.config.distance_render_mul;
         (mul >= 0.0).then_some(self.config.distance * mul)
     }
+
+    /// Along the light, as far as the shadow of an entity may be seen. `None` if entities cast none.
+    pub fn entity_sweep(&self, angle: f32) -> Option<Vec3> {
+        let light = light_direction(angle, self.config.sun_path_rotation);
+        let length = self.config.distance.clamp(0.0, FAR);
+        self.parts.entities.then_some(-light * length)
+    }
 }
 
 /// Turns the path of the sun, moon and stars. `sun_path_rotation` is in degrees.
@@ -487,6 +494,22 @@ mod tests {
         assert_eq!(reach(-1.0), None);
         assert_eq!(reach(0.5), Some(60.0));
         assert_eq!(reach(0.0), Some(0.0));
+    }
+
+    #[test]
+    fn entities_cast_their_shadows_away_from_the_light() {
+        let mut setup = ShadowSetup {
+            config: ShadowConfig {
+                sun_path_rotation: 0.0,
+                distance: 80.0,
+                ..ShadowConfig::default()
+            },
+            parts: ShadowParts::new(&PackProperties::default()),
+        };
+        let noon = setup.entity_sweep(0.0).unwrap_or_default();
+        assert!(noon.abs_diff_eq(Vec3::NEG_Y * 80.0, 1e-3), "{noon}");
+        setup.parts.entities = false;
+        assert_eq!(setup.entity_sweep(0.0), None);
     }
 
     #[test]

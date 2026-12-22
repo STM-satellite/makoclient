@@ -1,5 +1,5 @@
-// The same vertices as in entities.wgsl one folder up, with normals. The colors have the light in them already,
-// so the light coordinate is always full light.
+// The same vertices as in entities.wgsl one folder up, and a second stream with what only packs need: normals, the
+// light, and the color without that light in it. The color of the first stream, at location 2, is a lit one.
 struct MakoAdapterFrame {
     view_proj: mat4x4<f32>,
     origin: vec4<f32>,
@@ -20,9 +20,11 @@ struct MakoAdapterInput {
     @builtin(instance_index) instance: u32,
     @location(0) pos: vec3<f32>,
     @location(1) uv: vec2<f32>,
-    @location(2) color: vec4<f32>,
     @location(3) extra: vec2<f32>,
     @location(4) normal: vec4<f32>,
+    // Block light in x and sky light in y, from 0 to 1.
+    @location(5) light: vec4<f32>,
+    @location(6) color: vec4<f32>,
 };
 
 fn mako_adapter_entity(in: MakoAdapterInput) -> MakoAdapterVertex {
@@ -32,6 +34,7 @@ fn mako_adapter_entity(in: MakoAdapterInput) -> MakoAdapterVertex {
     let uv = select(vec2<f32>(MAKO_ADAPTER_WHITE), in.uv, in.extra.x > 0.5);
     v.tex_coord = vec4<f32>(uv, 0.0, 1.0);
     v.mid_tex_coord = v.tex_coord;
+    v.light_coord = vec4<f32>(in.light.xy * 240.0, 0.0, 1.0);
     // Packs only multiply, so the hit flash is a tint here.
     let hurt = in.extra.y > 0.0;
     let flash = clamp(abs(in.extra.y) * select(1.0, mako_adapter_fog.hit.w, hurt), 0.0, 1.0);

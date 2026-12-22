@@ -3152,7 +3152,7 @@ fn objects_scene(renderer: &mut Renderer, icons: &ItemIcons, name: &str, texture
                 Vec3::new(x + 5.0, y - 1.9, z + 5.0),
             );
             pig.body_yaw = 150.0;
-            pig.light = day;
+            pig.light = day.into();
             mesh.mob(&pig);
             mesh.leash(
                 knot + Vec3::Y * 0.4,
@@ -3258,7 +3258,7 @@ fn objects_scene(renderer: &mut Renderer, icons: &ItemIcons, name: &str, texture
                 let at = Vec3::new(x - 2.5 + i as f32 * 2.5, lift, z + 5.0);
                 let mut mob = MobInstance::new(kind, MobLook::default(), at);
                 mob.body_yaw = 170.0;
-                mob.light = light;
+                mob.light = light.into();
                 mesh.mob(&mob);
                 let (w, h) = if kind == MobKind::Pig {
                     (0.9, 0.9)
@@ -3303,7 +3303,7 @@ fn mobs_scene(renderer: &mut Renderer, icons: &ItemIcons, name: &str) {
         let dx = (i as f32 - (count - 1.0) / 2.0) * spacing;
         let mut instance = MobInstance::new(kind, look, Vec3::new(x + dx, y, z + distance));
         instance.body_yaw = 160.0 + (i % 3) as f32 * 20.0;
-        instance.light = light;
+        instance.light = light.into();
         instance.age = 10.0;
         if kind == MobKind::Wolf {
             instance.shake = 0.3;
@@ -4241,7 +4241,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             reader,
             textured,
             |owner| skins.skull(owner),
-            |_| [1.0; 3],
+            |_| [1.0; 3].into(),
         );
         if head_scene {
             head_scene_entities(&mut renderer, &icons, textured);

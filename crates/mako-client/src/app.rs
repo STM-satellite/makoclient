@@ -1165,6 +1165,8 @@ struct EntityView<'a> {
     /// Culls with the camera-relative view around `origin`; give it exact
     /// (f64) world positions.
     frustum: &'a OriginFrustum,
+    /// Which way and how far entities cast shadows, if a shader pack draws them.
+    shadows: Option<Vec3>,
     forward: Vec3,
     right: Vec3,
     up: Vec3,
@@ -1176,6 +1178,12 @@ struct EntityView<'a> {
 impl EntityView<'_> {
     fn rel(&self, at: DVec3) -> Vec3 {
         rel(at, self.origin)
+    }
+
+    /// Whether the box around `at` or its shadow may be in view.
+    fn shows(&self, at: DVec3, min: Vec3, max: Vec3) -> bool {
+        self.frustum
+            .intersects_swept(at, min, max, self.shadows.unwrap_or(Vec3::ZERO))
     }
 }
 
@@ -1197,6 +1205,7 @@ fn animate_batch(
 }
 
 /// Whether a player whose feet are at `feet` (world, f64) may be in view.
+#[cfg(test)]
 fn player_in_view(frustum: &OriginFrustum, feet: DVec3) -> bool {
     frustum.intersects_around(feet, -PLAYER_CULL_BELOW, PLAYER_CULL_ABOVE)
 }
@@ -6729,7 +6738,7 @@ impl App {
                 }
             );
             if !always_drawn
-                && !view.frustum.intersects_around(
+                && !view.shows(
                     sample.exact,
                     -margin - Vec3::Y * MOB_CULL_BELOW,
                     margin + above,
@@ -6966,7 +6975,6 @@ impl App {
         let t = self.animator.partial();
         let (forward, right, up) = (view.forward, view.right, view.up);
         let cap = self.entity_distance_squared();
-        let frustum = view.frustum;
         let tnt_countdown = self.mods.active(mako_mods::TNT_COUNTDOWN) && !self.hud.hidden;
         let item_physics = self.mods.active(mako_mods::ITEM_PHYSICS);
         let items_2d = self.mods.active(mako_mods::ITEMS_2D);
@@ -7017,7 +7025,7 @@ impl App {
                 _ => Some(OBJECT_CULL),
             };
             if let Some(reach) = reach
-                && !frustum.intersects_around(exact, Vec3::splat(-reach), Vec3::splat(reach))
+                && !view.shows(exact, Vec3::splat(-reach), Vec3::splat(reach))
             {
                 continue;
             }
@@ -7446,7 +7454,6 @@ impl App {
             camera.position
         };
         let (right, up) = (view.right, view.up);
-        let frustum = view.frustum;
         let board = &self.world.scoreboard;
         let local = self.hud.server_ui.local_name();
         let tags = &self.hud.server_ui.tags;
@@ -7481,7 +7488,7 @@ impl App {
             }) {
                 continue;
             }
-            if !player_in_view(frustum, sample.exact) {
+            if !view.shows(sample.exact, -PLAYER_CULL_BELOW, PLAYER_CULL_ABOVE) {
                 continue;
             }
             let sneaking = entity.is_sneaking();
@@ -8090,7 +8097,7 @@ impl App {
         if upload && let Some(gfx) = &self.gfx {
             gfx.renderer.set_map_texture(slot, self.map_slots.rgba(map));
         }
-        let lamp = mesh.lamp_rgb();
+        let lamp = mesh.lamp();
         let icons = self.map_slots.take_icons(map);
         mesh.map_card(
             matrix,
@@ -9086,9 +9093,14 @@ impl App {
         let forward = render_camera.forward();
         let right = forward.cross(Vec3::Y).normalize_or_zero();
         let up = right.cross(forward).normalize_or_zero();
+        let entity_shadow_sweep = self
+            .gfx
+            .as_ref()
+            .and_then(|gfx| gfx.renderer.entity_shadow_sweep());
         let view = EntityView {
             camera: &render_camera,
             frustum: &frustum,
+            shadows: entity_shadow_sweep,
             forward,
             right,
             up,
@@ -12299,6 +12311,7 @@ mod tests {
             let view = EntityView {
                 camera: &camera,
                 frustum: &frustum,
+                shadows: None,
                 forward,
                 right,
                 up,
@@ -12418,6 +12431,10 @@ mod tests {
     }
 
     fn players_drawn(app: &mut App, camera: &Camera) -> bool {
+        players_drawn_with(app, camera, None)
+    }
+
+    fn players_drawn_with(app: &mut App, camera: &Camera, shadows: Option<Vec3>) -> bool {
         let frustum = app.view_frustum(camera);
         let forward = camera.forward();
         let right = forward.cross(Vec3::Y).normalize_or_zero();
@@ -12425,6 +12442,7 @@ mod tests {
         let view = EntityView {
             camera,
             frustum: &frustum,
+            shadows,
             forward,
             right,
             up,
@@ -12500,6 +12518,37 @@ mod tests {
     }
 
     #[test]
+    fn a_player_out_of_view_is_drawn_for_a_shadow_in_view() {
+        let mut app = zoom_app();
+        let camera = cull_camera(DVec3::new(0.5, 70.62, 0.5), 0.0, 0.0);
+        let feet = player_feet_along(&camera, -8.0);
+        let at = mako_world::FixedPos {
+            x: (feet.x * 32.0).round() as i32,
+            y: (feet.y * 32.0).round() as i32,
+            z: (feet.z * 32.0).round() as i32,
+        };
+        app.world = World::new();
+        app.world
+            .entities
+            .spawn(7, Entity::new(EntityKind::Player { uuid: 7 }, at, 0, 0));
+        app.animator.track(&app.world.entities);
+        let forward = camera.forward();
+        for (shadows, drawn) in [
+            (None, false),
+            (Some(forward * 64.0), true),
+            (Some(forward * 4.0), false),
+            (Some(forward * -64.0), false),
+            (Some(Vec3::NEG_Y * 64.0), false),
+        ] {
+            assert_eq!(
+                players_drawn_with(&mut app, &camera, shadows),
+                drawn,
+                "{shadows:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_player_far_from_the_origin_is_drawn() {
         let mut app = zoom_app();
         let eye = DVec3::new(900_000.37, 70.62, 900_000.71);
@@ -12528,6 +12577,7 @@ mod tests {
             let view = EntityView {
                 camera: &camera,
                 frustum: &frustum,
+                shadows: None,
                 forward,
                 right,
                 up,

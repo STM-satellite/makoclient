@@ -37,6 +37,15 @@ impl Frustum {
             n.dot(far) + p.w >= 0.0
         })
     }
+
+    /// Tests all that a box passes on its way along `sweep`.
+    pub fn intersects_swept(&self, min: Vec3, max: Vec3, sweep: Vec3) -> bool {
+        self.planes.iter().all(|p| {
+            let n = p.truncate();
+            let far = Vec3::select(n.cmpge(Vec3::ZERO), max, min);
+            n.dot(far) + n.dot(sweep).max(0.0) + p.w >= 0.0
+        })
+    }
 }
 
 /// A frustum from a camera-relative view-projection
@@ -79,6 +88,12 @@ impl OriginFrustum {
     pub fn intersects_around(&self, at: DVec3, min: Vec3, max: Vec3) -> bool {
         let at = self.rel(at);
         self.frustum.intersects_aabb(at + min, at + max)
+    }
+
+    /// As `intersects_around`, for all that the box passes on its way along `sweep`.
+    pub fn intersects_swept(&self, at: DVec3, min: Vec3, max: Vec3, sweep: Vec3) -> bool {
+        let at = self.rel(at);
+        self.frustum.intersects_swept(at + min, at + max, sweep)
     }
 
     /// Tests a box already given relative to the origin.

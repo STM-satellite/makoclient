@@ -606,7 +606,8 @@ mod tests {
             input.seconds = seconds;
             let made = input.globals((640, 480), &ShadowConfig::default(), &mut history);
             assert!(
-                made.iter().all(|globals| globals.shadow_extra[3] == expected),
+                made.iter()
+                    .all(|globals| globals.shadow_extra[3] == expected),
                 "{seconds}: {}",
                 made[0].shadow_extra[3]
             );
@@ -634,6 +635,47 @@ mod tests {
                 &mut History::default(),
             );
             assert!(made.iter().all(|globals| globals.shadow_extra[2] == mode));
+        }
+    }
+
+    #[test]
+    fn entities_near_the_camera_are_on_the_shadow_map() {
+        let config = ShadowConfig::default();
+        for time in [500.0, 3000.0, 6000.0, 11000.0, 18000.0] {
+            let env = environment(time);
+            let input = frame(&env);
+            let made = input.globals((640, 480), &config, &mut History::default());
+            let (entities, solid) = (
+                made[Slot::ShadowEntities as usize],
+                made[Slot::ShadowSolid as usize],
+            );
+            assert_eq!(entities.model_view_proj, solid.model_view_proj);
+            // Entity vertices are relative to the render origin, as those of the terrain are.
+            for at in [
+                Vec3::ZERO,
+                Vec3::new(9.0, -3.0, -20.0),
+                Vec3::new(-40.0, 2.0, 30.0),
+            ] {
+                let mut mesh = crate::EntityMesh::default();
+                mesh.set_origin(input.origin);
+                mesh.leash_knot(at, crate::Lamp::FULL);
+                assert!(!mesh.is_empty());
+                for vertex in mesh.positions() {
+                    let clip = point(entities.model_view_proj, vertex);
+                    let depth = clip.z * 0.5 + 0.5;
+                    assert!(
+                        clip.x.abs() < 1.0 && clip.y.abs() < 1.0,
+                        "{time} {at}: {clip}"
+                    );
+                    assert!((0.0..=1.0).contains(&depth), "{time} {at}: {clip}");
+                    // The same place as in the matrix that culls what the light sees.
+                    let world =
+                        (input.origin.as_dvec3() + vertex.as_dvec3() - input.feet).as_vec3();
+                    let shadow = input.shadow_camera(&config);
+                    let seen = (shadow.projection * shadow.model_view).project_point3(world);
+                    assert!((clip.truncate() - seen.truncate()).length() < 1e-4);
+                }
+            }
         }
     }
 

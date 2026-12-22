@@ -5,6 +5,7 @@ use mako_assets::MobTexture;
 use mako_world::{Entity, EntityKind};
 
 use crate::ARMOUR_SLOTS;
+use crate::daylight::Lamp;
 use crate::entities::{
     Armour, EntityMesh, HEAD_ITEM_LIFT, HeadItem, Layer, MOB_TOP, head_item_lifted,
 };
@@ -194,7 +195,7 @@ pub struct MobInstance {
     pub rose: f32,
     pub beg: f32,
     pub flip: f32,
-    pub light: [f32; 3],
+    pub light: Lamp,
 }
 
 impl MobInstance {
@@ -224,7 +225,7 @@ impl MobInstance {
             rose: 0.0,
             beg: 0.0,
             flip: 0.0,
-            light: [1.0; 3],
+            light: Lamp::FULL,
         }
     }
 }
@@ -1314,7 +1315,8 @@ impl EntityMesh {
         } else {
             [1.0, 0.0]
         };
-        let light = p.light;
+        let light = p.light.rgb;
+        let before = self.baked.replace(p.light);
         let main = texture_origin(spec.texture);
         let over = spec.overlay.map(texture_origin);
         let overlay_tint = match p.kind {
@@ -1436,6 +1438,7 @@ impl EntityMesh {
                 }
             }
         }
+        self.baked = before;
     }
 }
 

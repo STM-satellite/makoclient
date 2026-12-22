@@ -11,7 +11,7 @@ use wgpu::util::DeviceExt;
 
 use crate::badge::{BADGE_ADVANCE, BADGE_RUNS, Badge};
 use crate::cosmetic_model::{Attach, CosmeticModel};
-use crate::daylight::FogUniform;
+use crate::daylight::{FogUniform, Lamp};
 use crate::first_person::MapArms;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, ViewUniform};
@@ -235,6 +235,17 @@ const ENTITY_FRAME_SIZE: u64 = std::mem::size_of::<EntityFrame>() as u64;
 #[derive(Debug, Default)]
 pub(crate) struct Batch {
     pub(crate) vertices: Vec<EntityVertex>,
+    /// For each quad of the layers that shader packs draw.
+    paints: Vec<Paint>,
+}
+
+/// What a shader pack gets of a quad instead of its lit color.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Paint {
+    /// Without the light and the shade of the face.
+    color: Color,
+    /// Block light and sky light, from 0 to 15.
+    light: [u8; 2],
 }
 
 impl Batch {
@@ -403,7 +414,10 @@ pub struct PlayerInstance {
 #[derive(Debug)]
 pub struct EntityMesh {
     pub(crate) batches: [Batch; LAYERS],
-    pub(crate) lamp: [f32; 3],
+    /// The light that the quads made from here on are multiplied with.
+    pub(crate) lamp: Lamp,
+    /// The light that is in the colors handed to `quad`, if it is not `lamp`.
+    pub(crate) baked: Option<Lamp>,
     glint_on: bool,
     glint_tint: [f32; 3],
     old_held: bool,
@@ -428,7 +442,8 @@ impl Default for EntityMesh {
     fn default() -> Self {
         Self {
             batches: Default::default(),
-            lamp: [1.0; 3],
+            lamp: Lamp::FULL,
+            baked: None,
             glint_on: false,
             glint_tint: GLINT_VANILLA_TINT,
             old_held: false,
@@ -463,8 +478,12 @@ pub(crate) fn sheet_uv(origin: (u32, u32), u: f32, v: f32) -> [f32; 2] {
 }
 
 impl EntityMesh {
-    pub fn lamp_rgb(&self) -> [f32; 3] {
+    pub fn lamp(&self) -> Lamp {
         self.lamp
+    }
+
+    pub(crate) fn lamp_rgb(&self) -> [f32; 3] {
+        self.lamp.rgb
     }
 
     /// Sets the 3D skin layers of a skin slot (classic, slim); `None` for both clears them.
@@ -540,17 +559,19 @@ impl EntityMesh {
         }
     }
 
-    pub fn set_lamp(&mut self, lamp: [f32; 3]) {
-        self.lamp = lamp;
+    pub fn set_lamp(&mut self, lamp: impl Into<Lamp>) {
+        self.lamp = lamp.into();
     }
 
     pub fn clear(&mut self) {
-        self.lamp = [1.0; 3];
+        self.lamp = Lamp::FULL;
+        self.baked = None;
         self.hd_capes = 0;
         self.still_capes = false;
         self.worn.clear();
         for batch in &mut self.batches {
             batch.vertices.clear();
+            batch.paints.clear();
         }
     }
 
@@ -585,7 +606,7 @@ impl EntityMesh {
         hurt: f32,
     ) {
         let origin = cosmetic_origin(texture);
-        let lamp = self.lamp;
+        let lamp = self.lamp.rgb;
         for quad in model.quads() {
             let m = &matrices[quad.part as usize];
             let normal = m.transform_vector3(quad.normal).normalize_or_zero();
@@ -593,7 +614,7 @@ impl EntityMesh {
             let color = [shade * lamp[0], shade * lamp[1], shade * lamp[2], 1.0];
             let corners = quad.corners.map(|c| m.transform_point3(c * PIXEL));
             let uv = quad.uv.map(|[u, v]| sheet_uv(origin, u, v));
-            self.quad(Layer::Model, corners, uv, color, [1.0, hurt]);
+            self.shaded_quad(Layer::Model, corners, uv, (color, shade), [1.0, hurt]);
         }
     }
 
@@ -655,10 +676,31 @@ impl EntityMesh {
         color: Color,
         extra: [f32; 2],
     ) {
+        self.shaded_quad(layer, corners, uv, (color, 1.0), extra);
+    }
+
+    /// A quad whose `color` has the light and `shade`, the shade of the face, in it already.
+    pub(crate) fn shaded_quad(
+        &mut self,
+        layer: Layer,
+        corners: [Vec3; 4],
+        uv: [[f32; 2]; 4],
+        (color, shade): (Color, f32),
+        extra: [f32; 2],
+    ) {
         if !corners.iter().all(|c| c.is_finite()) {
             return;
         }
+        let lamp = self.baked.unwrap_or(self.lamp);
         let batch = &mut self.batches[layer as usize];
+        if (layer as usize) < BODY_LAYERS {
+            // Neither is ever near zero: even without any light there is a rest of it.
+            let plain = |n: usize| color[n] / (lamp.rgb[n] * shade).max(1e-4);
+            batch.paints.push(Paint {
+                color: [plain(0), plain(1), plain(2), color[3]],
+                light: [lamp.block, lamp.sky],
+            });
+        }
         for (pos, uv) in corners.iter().zip(uv) {
             batch.vertices.push(EntityVertex {
                 pos: pos.to_array(),
@@ -673,15 +715,16 @@ impl EntityMesh {
         self.quad(Layer::Border, corners, tile, color, [0.0, 0.0]);
     }
 
-    pub fn map_card(&mut self, m: Mat4, map: &MapCard<'_>, lamp: [f32; 3]) {
-        self.map_card_on(m, map, lamp, true);
+    pub fn map_card(&mut self, m: Mat4, map: &MapCard<'_>, lamp: impl Into<Lamp>) {
+        self.map_card_on(m, map, lamp.into(), true);
     }
 
-    pub fn framed_map_card(&mut self, m: Mat4, map: &MapCard<'_>, lamp: [f32; 3]) {
-        self.map_card_on(m, map, lamp, false);
+    pub fn framed_map_card(&mut self, m: Mat4, map: &MapCard<'_>, lamp: impl Into<Lamp>) {
+        self.map_card_on(m, map, lamp.into(), false);
     }
 
-    fn map_card_on(&mut self, m: Mat4, map: &MapCard<'_>, lamp: [f32; 3], paper: bool) {
+    fn map_card_on(&mut self, m: Mat4, map: &MapCard<'_>, lamp: Lamp, paper: bool) {
+        let before = self.baked.replace(lamp);
         let card = |origin: (u32, u32), uv: [f32; 4]| {
             let size = MAP_PIXELS as f32;
             let px = |u: f32, v: f32| sheet_uv(origin, u * size, v * size);
@@ -692,7 +735,8 @@ impl EntityMesh {
                 px(uv[0], uv[3]),
             ]
         };
-        let tint = [lamp[0], lamp[1], lamp[2], 1.0];
+        let [r, g, b] = lamp.rgb;
+        let tint = [r, g, b, 1.0];
         let flat = |x0: f32, y0: f32, x1: f32, y1: f32, z: f32| {
             [
                 m.transform_point3(Vec3::new(x0, y0, z)),
@@ -756,6 +800,7 @@ impl EntityMesh {
                 [1.0, 0.0],
             );
         }
+        self.baked = before;
     }
 
     pub fn player(&mut self, player: &PlayerInstance) {
@@ -807,7 +852,10 @@ impl EntityMesh {
             state ^= state << 17;
             (state >> 11) as f32 / (1u64 << 53) as f32
         };
-        let lamp = [1.0; 3];
+        let lamp = Lamp {
+            rgb: [1.0; 3],
+            ..self.lamp
+        };
         for _ in 0..count.min(MAX_STUCK_ARROWS) {
             let part = (next() * 6.0) as usize;
             let inner = boxes
@@ -933,7 +981,7 @@ impl EntityMesh {
         };
         let root = gui * root_matrix(Vec3::ZERO, look.body_yaw, sneaking);
         let cape_root = gui * root_matrix(Vec3::ZERO, look.body_yaw, false);
-        let lamp = std::mem::replace(&mut self.lamp, [1.0; 3]);
+        let lamp = std::mem::replace(&mut self.lamp, Lamp::FULL);
         self.model(&player, root, cape_root, inventory_light(), held, crown);
         self.lamp = lamp;
     }
@@ -1114,10 +1162,12 @@ impl EntityMesh {
         self.held_quads(m, held, light * Mat3::from_mat4(m), hurt);
     }
 
-    pub fn held_lit(&mut self, m: Mat4, held: &HeldItem<'_>, lamp: [f32; 3], hurt: f32) {
-        let before = std::mem::replace(&mut self.lamp, lamp);
+    pub fn held_lit(&mut self, m: Mat4, held: &HeldItem<'_>, lamp: impl Into<Lamp>, hurt: f32) {
+        let before = std::mem::replace(&mut self.lamp, lamp.into());
+        let baked = self.baked.take();
         self.held_quads(m, held, Mat3::from_mat4(m), hurt);
         self.lamp = before;
+        self.baked = baked;
     }
 
     pub fn hand_item(&mut self, m: Mat4, held: &HeldItem<'_>, light: Mat3) {
@@ -1135,7 +1185,7 @@ impl EntityMesh {
             } else {
                 held.tints[usize::from(q.tint).min(held.tints.len() - 1)]
             };
-            let lamp = self.lamp;
+            let lamp = self.lamp.rgb;
             let color = [
                 tint[0] * shade * lamp[0],
                 tint[1] * shade * lamp[1],
@@ -1151,7 +1201,7 @@ impl EntityMesh {
                 ),
                 None => held_uv(u + du, v + dv),
             });
-            self.quad(Layer::Model, corners, uv, color, [1.0, hurt]);
+            self.shaded_quad(Layer::Model, corners, uv, (color, shade), [1.0, hurt]);
             if held.enchanted {
                 self.glint_quad(corners, q.corners.map(Vec3::from), uv);
             }
@@ -1206,9 +1256,9 @@ impl EntityMesh {
             let normal = m.transform_vector3(face.normal).normalize_or_zero();
             let shade = entity_shade(light * normal);
             let color = [
-                base[0] * shade * self.lamp[0],
-                base[1] * shade * self.lamp[1],
-                base[2] * shade * self.lamp[2],
+                base[0] * shade * self.lamp.rgb[0],
+                base[1] * shade * self.lamp.rgb[1],
+                base[2] * shade * self.lamp.rgb[2],
                 base[3],
             ];
             let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
@@ -1220,7 +1270,7 @@ impl EntityMesh {
                 sheet_uv(origin, u + 0.75, v + 0.75),
                 sheet_uv(origin, u + 0.25, v + 0.75),
             ];
-            self.quad(Layer::Model, corners, uv, color, extra);
+            self.shaded_quad(Layer::Model, corners, uv, (color, shade), extra);
         }
     }
 
@@ -1265,9 +1315,9 @@ impl EntityMesh {
             let normal = m.transform_vector3(face.normal).normalize_or_zero();
             let shade = entity_shade(light * normal);
             let color = [
-                base[0] * shade * self.lamp[0],
-                base[1] * shade * self.lamp[1],
-                base[2] * shade * self.lamp[2],
+                base[0] * shade * self.lamp.rgb[0],
+                base[1] * shade * self.lamp.rgb[1],
+                base[2] * shade * self.lamp.rgb[2],
                 base[3],
             ];
             let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
@@ -1278,7 +1328,7 @@ impl EntityMesh {
                 sheet_uv(origin, u1, v1),
                 sheet_uv(origin, u0, v1),
             ];
-            self.quad(layer, corners, uv, color, extra);
+            self.shaded_quad(layer, corners, uv, (color, shade), extra);
             if self.glint_on {
                 let local = face.corners.map(|c| c * PIXEL);
                 self.glint_quad(corners, local, uv);
@@ -1309,9 +1359,9 @@ impl EntityMesh {
                     .normalize_or_zero();
                 let shade = entity_shade(light * normal);
                 let color = [
-                    shade * self.lamp[0],
-                    shade * self.lamp[1],
-                    shade * self.lamp[2],
+                    shade * self.lamp.rgb[0],
+                    shade * self.lamp.rgb[1],
+                    shade * self.lamp.rgb[2],
                     1.0,
                 ];
                 let corners = [(c0, near), (c1, near), (c2, far), (c3, far)]
@@ -1330,7 +1380,7 @@ impl EntityMesh {
                     sheet_uv(origin, u1, vb),
                     sheet_uv(origin, u0, vb),
                 ];
-                self.quad(Layer::Model, corners, uv, color, [1.0, 0.0]);
+                self.shaded_quad(Layer::Model, corners, uv, (color, shade), [1.0, 0.0]);
             }
         }
     }
@@ -1954,12 +2004,46 @@ pub(crate) const ENTITY_VERTICES: wgpu::VertexBufferLayout<'static> = wgpu::Vert
     ],
 };
 
-/// The normals that go with [`ENTITY_VERTICES`] for shader packs.
-pub(crate) const ENTITY_NORMALS: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
-    array_stride: 4,
-    step_mode: wgpu::VertexStepMode::Vertex,
-    attributes: &wgpu::vertex_attr_array![4 => Snorm8x4],
-};
+/// What goes with each of the [`ENTITY_VERTICES`] for shader packs. They light entities themselves, so the color
+/// has no light in it.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+struct PackVertex {
+    color: [u16; 4],
+    normal: [i8; 4],
+    /// Block light and sky light.
+    light: [u8; 4],
+}
+
+pub(crate) const ENTITY_PACK_VERTICES: wgpu::VertexBufferLayout<'static> =
+    wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<PackVertex>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &wgpu::vertex_attr_array![6 => Unorm16x4, 4 => Snorm8x4, 5 => Unorm8x4],
+    };
+
+/// For all vertices of the layers that shader packs draw, one layer after the other.
+fn pack_vertices(mesh: &EntityMesh) -> Vec<PackVertex> {
+    let layers = &mesh.batches[..BODY_LAYERS];
+    let count = layers.iter().map(|batch| batch.vertices.len()).sum();
+    let mut made = Vec::with_capacity(count);
+    for batch in layers {
+        debug_assert_eq!(batch.quad_count(), batch.paints.len());
+        let quads = batch.vertices.as_chunks::<4>().0;
+        for (quad, paint) in quads.iter().zip(&batch.paints) {
+            let [block, sky] = paint.light.map(|level| level.min(15) * 17);
+            let vertex = PackVertex {
+                color: paint
+                    .color
+                    .map(|c| (c.clamp(0.0, 1.0) * 65535.0).round() as u16),
+                normal: quad_normal(quad),
+                light: [block, sky, 0, 0],
+            };
+            made.extend_from_slice(&[vertex; 4]);
+        }
+    }
+    made
+}
 
 /// How a shader pack draws entities or the hand. Its own bind groups have to be set already.
 pub(crate) struct PackEntities<'a> {
@@ -1978,7 +2062,8 @@ fn quad_normal(quad: &[EntityVertex; 4]) -> [i8; 4] {
 }
 
 struct Stream {
-    normals: Option<ArenaSlice>,
+    /// The [`PackVertex`]es.
+    pack: Option<ArenaSlice>,
     bind_group: wgpu::BindGroup,
     slot: Slot,
     fog: wgpu::Buffer,
@@ -2024,7 +2109,7 @@ impl Stream {
             ],
         });
         Self {
-            normals: None,
+            pack: None,
             bind_group,
             slot,
             fog,
@@ -2043,9 +2128,9 @@ impl Stream {
         arena: &mut FrameArena,
         (view_proj, origin): (&Mat4, Vec3),
         mesh: &EntityMesh,
-        (glint_time, with_normals): (f32, bool),
+        (glint_time, for_pack): (f32, bool),
     ) -> u32 {
-        self.normals = None;
+        self.pack = None;
         self.ranges = [Range::default(); LAYERS];
         self.vertices = None;
         if mesh.is_empty() {
@@ -2080,16 +2165,11 @@ impl Stream {
             vertex_at += batch.vertices.len();
         }
         self.vertices = Some(vertices);
-        if with_normals {
-            // Batches lie one after another, so these normals line up with the first vertices.
-            let mut normals: Vec<[i8; 4]> = Vec::with_capacity(vertex_count);
-            for batch in &mesh.batches[..BODY_LAYERS] {
-                for quad in batch.vertices.as_chunks::<4>().0 {
-                    normals.extend_from_slice(&[quad_normal(quad); 4]);
-                }
-            }
-            if !normals.is_empty() {
-                self.normals = arena.upload(bytemuck::cast_slice(&normals));
+        if for_pack {
+            // The layers lie one after another, so these line up with the first vertices.
+            let pack = pack_vertices(mesh);
+            if !pack.is_empty() {
+                self.pack = arena.upload(bytemuck::cast_slice(&pack));
             }
         }
         max_quads
@@ -2101,12 +2181,12 @@ impl Stream {
         indices: &wgpu::Buffer,
         pass: &mut wgpu::RenderPass<'_>,
     ) {
-        let (Some(vertices), Some(normals)) = (&self.vertices, &self.normals) else {
+        let (Some(vertices), Some(pack)) = (&self.vertices, &self.pack) else {
             return;
         };
         pass.set_bind_group(look.group, &self.bind_group, &[]);
         pass.set_vertex_buffer(0, vertices.slice());
-        pass.set_vertex_buffer(1, normals.slice());
+        pass.set_vertex_buffer(1, pack.slice());
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
         for (pipeline, range) in look.pipelines.iter().zip(&self.ranges) {
             if range.count > 0 {
@@ -2145,8 +2225,8 @@ impl Stream {
 pub struct EntityRenderer {
     layout: wgpu::BindGroupLayout,
     sheet_view: wgpu::TextureView,
-    /// Whether a shader pack draws the bodies, which takes normals.
-    with_normals: bool,
+    /// Whether a shader pack draws the bodies, which takes [`PackVertex`]es.
+    for_pack: bool,
     pipelines: [wgpu::RenderPipeline; LAYERS],
     depth_reset: wgpu::RenderPipeline,
     sheet: wgpu::Texture,
@@ -2424,7 +2504,7 @@ impl EntityRenderer {
         Self {
             layout,
             sheet_view: view,
-            with_normals: false,
+            for_pack: false,
             pipelines,
             depth_reset,
             sheet,
@@ -2684,7 +2764,7 @@ impl EntityRenderer {
         mesh: &EntityMesh,
     ) {
         let origin = uniforms.offset(mesh.origin());
-        let look = (self.glint_time, self.with_normals);
+        let look = (self.glint_time, self.for_pack);
         let quads = self
             .world
             .prepare(uniforms, arena, (view_proj, origin), mesh, look);
@@ -2726,7 +2806,7 @@ impl EntityRenderer {
             arena,
             (projection, Vec3::ZERO),
             mesh,
-            (self.glint_time, self.with_normals),
+            (self.glint_time, self.for_pack),
         );
         if quads > 0 {
             self.quad_indices.ensure(device, quads);
@@ -2758,12 +2838,20 @@ impl EntityRenderer {
 
     /// Call before the `prepare` functions: whether `draw_pack` and `draw_pack_hand` will be used.
     pub(crate) fn set_pack(&mut self, queue: &GatedQueue, active: bool) {
-        if active && !self.with_normals {
+        if active && !self.for_pack {
             let white = [255; (WHITE_SIZE * WHITE_SIZE * 4) as usize];
             let layout = Region::image(WHITE_SIZE, WHITE_SIZE);
             self.write_region(queue, &white, WHITE_ORIGIN, layout);
         }
-        self.with_normals = active;
+        self.for_pack = active;
+    }
+
+    /// How many indices `draw_pack` draws, once everything is prepared.
+    #[cfg(test)]
+    pub(crate) fn pack_indices(&self) -> u32 {
+        let ready = self.world.vertices.is_some() && self.world.pack.is_some();
+        let bodies = self.world.ranges[..BODY_LAYERS].iter();
+        bodies.filter(|_| ready).map(|range| range.count).sum()
     }
 
     pub(crate) fn draw_pack(&self, pass: &mut wgpu::RenderPass<'_>, look: &PackEntities<'_>) {
@@ -4178,6 +4266,107 @@ mod tests {
         mesh.player(&sneaking);
         let rise = top(&mesh) - top(&bare);
         assert!((0.05..0.16).contains(&rise), "{rise}");
+    }
+
+    /// A pig, a sheep's dyed wool, a held item and an arrow in the light of `lamp`.
+    fn lit_by(lamp: Lamp, hurt: bool) -> EntityMesh {
+        use crate::mob_model::{MobInstance, MobKind, MobLook};
+        let model = sword();
+        let held = HeldItem {
+            model: &model,
+            enchanted: true,
+            uv_shift: [0.0; 2],
+            skull_skin: None,
+            tints: [[0.5, 0.25, 1.0, 1.0]; 5],
+        };
+        let mut mesh = EntityMesh::default();
+        for kind in [MobKind::Pig, MobKind::Sheep, MobKind::Slime] {
+            let look = MobLook {
+                color: 14,
+                ..MobLook::default()
+            };
+            let mut mob = MobInstance::new(kind, look, Vec3::ZERO);
+            mob.light = lamp;
+            mob.hurt = hurt;
+            mesh.mob(&mob);
+        }
+        mesh.item_entity(Vec3::ZERO, 0.3, 0.0, 1, &held, lamp);
+        mesh.arrow(Vec3::ZERO, Vec3::X, lamp);
+        mesh.set_lamp(lamp);
+        let mut body = player(SkinModel::Classic, true);
+        body.armour = suit(LEATHER_MATERIAL, Some(0x336699));
+        mesh.player_held(&body, Some(&held));
+        mesh
+    }
+
+    #[test]
+    fn packs_get_the_light_of_an_entity_apart_from_its_color() {
+        let night = crate::Lighting {
+            sun: 0.2,
+            ..crate::Lighting::FULL
+        };
+        let lamp = |block: u8, sky: u8| Lamp {
+            rgb: night.light(sky, block),
+            block,
+            sky,
+        };
+        let full = pack_vertices(&lit_by(Lamp::FULL, false));
+        assert!(full.iter().all(|v| v.light == [255, 255, 0, 0]));
+        assert!(full.iter().any(|v| v.color == [u16::MAX; 4]));
+        for (block, sky) in [(0, 0), (4, 0), (14, 3), (0, 15)] {
+            let mesh = lit_by(lamp(block, sky), false);
+            let made = pack_vertices(&mesh);
+            let bodies = &mesh.batches[..BODY_LAYERS];
+            let count: usize = bodies.iter().map(|batch| batch.vertices.len()).sum();
+            assert_eq!((made.len(), full.len()), (count, count));
+            for (v, bright) in made.iter().zip(&full) {
+                // The shader gets these from 0 to 1 and multiplies with 240, which makes 16 for each level.
+                let coord = v.light.map(|c| f32::from(c) / 255.0 * 240.0);
+                assert!((coord[0] - f32::from(block) * 16.0).abs() < 1e-3);
+                assert!((coord[1] - f32::from(sky) * 16.0).abs() < 1e-3);
+                assert_eq!(v.normal, bright.normal);
+                // The dyes stay, and nothing of the light or the shade of the faces does.
+                for (a, b) in v.color.iter().zip(bright.color) {
+                    assert!(a.abs_diff(b) <= 1, "{:?} {:?}", v.color, bright.color);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn without_a_pack_the_light_stays_in_the_color() {
+        let rgb = [0.5, 0.25, 0.125];
+        let lamp = Lamp {
+            rgb,
+            block: 3,
+            sky: 2,
+        };
+        let white = |mesh: &mut EntityMesh| mesh.leash_knot(Vec3::ZERO, lamp);
+        let mut mesh = EntityMesh::default();
+        white(&mut mesh);
+        let quads = mesh.batches[Layer::Model as usize]
+            .vertices
+            .as_chunks::<4>()
+            .0;
+        for quad in quads {
+            let shade = quad[0].color[0] / rgb[0];
+            assert!((0.3..=1.0).contains(&shade));
+            assert_eq!(
+                quad[0].color,
+                [rgb[0] * shade, rgb[1] * shade, rgb[2] * shade, 1.0]
+            );
+        }
+        let made = pack_vertices(&mesh);
+        assert!(made.iter().all(|v| v.color == [u16::MAX; 4]));
+        assert!(made.iter().all(|v| v.light == [51, 34, 0, 0]));
+    }
+
+    #[test]
+    fn the_hit_flash_is_the_same_for_packs() {
+        let (calm, hurt) = (lit_by(Lamp::FULL, false), lit_by(Lamp::FULL, true));
+        assert_eq!(pack_vertices(&calm), pack_vertices(&hurt));
+        let flash = |mesh: &EntityMesh| mesh.batches[0].vertices[0].extra[1];
+        assert_eq!((flash(&calm), flash(&hurt) > 0.0), (0.0, true));
     }
 
     #[test]
