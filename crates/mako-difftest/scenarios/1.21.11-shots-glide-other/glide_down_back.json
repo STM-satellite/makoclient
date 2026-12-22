@@ -1,0 +1,43 @@
+{
+ "name": "glide_down_back",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 150.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 45.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "summon minecraft:player 0.500 148.392 3.328 {NoGravity:1b,Rotation:[0f,45.0f],pose:\"fall_flying\",equipment:{chest:{id:\"minecraft:elytra\",count:1}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}
