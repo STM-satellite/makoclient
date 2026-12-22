@@ -1,0 +1,343 @@
+{
+ "name": "effects",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 30.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "one"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "two"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "five"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "hover_wide"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "ten"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "ten_narrow"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "ten_hover"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "ten_hover_low"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "five_narrow"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "five_hover"
+  },
+  {
+   "ticks": 200,
+   "keys": "",
+   "screenshot": "ambient"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "ambient_narrow"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "ambient_hover"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "creative"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "creative_hover"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "gamemode": "survival"
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "effect give @a minecraft:speed 120 1"
+   ]
+  },
+  {
+   "tick": 30,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 31,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "effect give @a minecraft:fire_resistance infinite 0"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "effect give @a minecraft:slowness 7200 4",
+    "effect give @a minecraft:strength 45 9",
+    "effect give @a minecraft:night_vision 3599 2"
+   ]
+  },
+  {
+   "tick": 140,
+   "ui": {
+    "mouse": "move",
+    "x": 194,
+    "y": 16
+   }
+  },
+  {
+   "tick": 180,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "effect give @a minecraft:haste 600 1",
+    "effect give @a minecraft:jump_boost 600 127",
+    "effect give @a minecraft:water_breathing 9 0",
+    "effect give @a minecraft:invisibility 600 0",
+    "effect give @a minecraft:luck 600 3"
+   ]
+  },
+  {
+   "tick": 220,
+   "ui": {
+    "mouse": "press",
+    "x": 114,
+    "y": 70
+   }
+  },
+  {
+   "tick": 222,
+   "ui": {
+    "mouse": "release",
+    "x": 114,
+    "y": 70
+   }
+  },
+  {
+   "tick": 260,
+   "ui": {
+    "mouse": "move",
+    "x": 194,
+    "y": 16
+   }
+  },
+  {
+   "tick": 300,
+   "ui": {
+    "mouse": "move",
+    "x": 194,
+    "y": 148
+   }
+  },
+  {
+   "tick": 340,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 340,
+   "commands": [
+    "effect clear @a",
+    "effect give @a minecraft:speed 120 1",
+    "effect give @a minecraft:fire_resistance infinite 0",
+    "effect give @a minecraft:slowness 7200 4",
+    "effect give @a minecraft:strength 45 9",
+    "effect give @a minecraft:night_vision 9 2"
+   ]
+  },
+  {
+   "tick": 380,
+   "ui": {
+    "mouse": "move",
+    "x": 194,
+    "y": 16
+   }
+  },
+  {
+   "tick": 420,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 422,
+   "ui": {
+    "mouse": "press",
+    "x": 114,
+    "y": 70
+   }
+  },
+  {
+   "tick": 424,
+   "ui": {
+    "mouse": "release",
+    "x": 114,
+    "y": 70
+   }
+  },
+  {
+   "tick": 424,
+   "commands": [
+    "effect clear @a",
+    "fill 3 3 -1 5 3 1 minecraft:iron_block",
+    "setblock 4 4 0 minecraft:beacon{primary_effect:\"minecraft:haste\",Levels:1}",
+    "effect give @a minecraft:speed 120 1"
+   ]
+  },
+  {
+   "tick": 620,
+   "ui": {
+    "mouse": "press",
+    "x": 114,
+    "y": 70
+   }
+  },
+  {
+   "tick": 622,
+   "ui": {
+    "mouse": "release",
+    "x": 114,
+    "y": 70
+   }
+  },
+  {
+   "tick": 720,
+   "ui": {
+    "mouse": "move",
+    "x": 194,
+    "y": 16
+   }
+  },
+  {
+   "tick": 760,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 762,
+   "ui": {
+    "mouse": "press",
+    "x": 114,
+    "y": 70
+   }
+  },
+  {
+   "tick": 764,
+   "ui": {
+    "mouse": "release",
+    "x": 114,
+    "y": 70
+   }
+  },
+  {
+   "tick": 768,
+   "ui": {
+    "close": "yes"
+   }
+  },
+  {
+   "tick": 772,
+   "gamemode": "creative"
+  },
+  {
+   "tick": 774,
+   "commands": [
+    "effect clear @a",
+    "effect give @a minecraft:speed 120 1",
+    "effect give @a minecraft:fire_resistance infinite 0",
+    "effect give @a minecraft:slowness 7200 4"
+   ]
+  },
+  {
+   "tick": 790,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 840,
+   "ui": {
+    "mouse": "move",
+    "x": 213,
+    "y": 16
+   }
+  }
+ ],
+ "received_wire": true,
+ "tooltips": false
+}
