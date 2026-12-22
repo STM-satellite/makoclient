@@ -53,6 +53,12 @@ fn instance(column: &RainColumn) -> StreakInstance {
 
 const STREAK_ATTRIBUTES: [wgpu::VertexAttribute; 2] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32];
+/// What the pipelines for rain and snow take: six vertices for each instance.
+pub(crate) const STREAK_INSTANCES: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: std::mem::size_of::<StreakInstance>() as u64,
+    step_mode: wgpu::VertexStepMode::Instance,
+    attributes: &STREAK_ATTRIBUTES,
+};
 const BOLT_ATTRIBUTES: [wgpu::VertexAttribute; 2] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32];
 
@@ -299,11 +305,15 @@ pub struct WeatherRenderer {
     instances: wgpu::Buffer,
     bolt_buffer: wgpu::Buffer,
     group: Option<wgpu::BindGroup>,
+    /// Rain and snow.
+    views: Option<[wgpu::TextureView; 2]>,
     streaks: wgpu::RenderPipeline,
     bolts: wgpu::RenderPipeline,
     scratch: Vec<StreakInstance>,
     bolt_scratch: Vec<BoltVertex>,
     column_count: u32,
+    /// Whether there are columns with rain and with snow.
+    kinds: [bool; 2],
     bolt_count: u32,
     radius: f32,
     draw_rain: bool,
@@ -427,11 +437,7 @@ impl WeatherRenderer {
             "rain streaks",
             "vs_streak",
             "fs_streak",
-            wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<StreakInstance>() as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &STREAK_ATTRIBUTES,
-            },
+            STREAK_INSTANCES,
             wgpu::BlendState::ALPHA_BLENDING,
         );
         let bolts = make(
@@ -454,11 +460,13 @@ impl WeatherRenderer {
             instances,
             bolt_buffer,
             group: None,
+            views: None,
             streaks,
             bolts,
             scratch: Vec::with_capacity(MAX_COLUMNS),
             bolt_scratch: Vec::with_capacity(BOLT_VERTICES),
             column_count: 0,
+            kinds: [false; 2],
             bolt_count: 0,
             radius: 10.0,
             draw_rain: false,
@@ -494,6 +502,7 @@ impl WeatherRenderer {
                 },
             ],
         }));
+        self.views = Some([rain_view, snow_view]);
         true
     }
 
@@ -502,6 +511,10 @@ impl WeatherRenderer {
         self.scratch
             .extend(columns.iter().take(MAX_COLUMNS).map(instance));
         self.column_count = self.scratch.len() as u32;
+        self.kinds = [false, true].map(|snow| {
+            let mut drawn = columns.iter().take(MAX_COLUMNS);
+            drawn.any(|column| column.snow == snow)
+        });
         self.radius = radius.clamp(1, MAX_RADIUS) as f32;
         if !self.scratch.is_empty() {
             self.queue
@@ -549,7 +562,31 @@ impl WeatherRenderer {
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
     }
 
+    pub(crate) fn layout(&self) -> &wgpu::BindGroupLayout {
+        &self.layout
+    }
+
+    /// The textures of rain and snow.
+    pub(crate) fn views(&self) -> Option<&[wgpu::TextureView; 2]> {
+        self.views.as_ref()
+    }
+
+    /// Whether there is any rain or snow this frame.
+    pub(crate) fn has_streaks(&self) -> bool {
+        self.draw_rain
+    }
+
+    pub(crate) fn has_bolts(&self) -> bool {
+        self.draw_bolts
+    }
+
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_streaks(pass);
+        self.draw_lightning(pass);
+    }
+
+    /// The rain and the snow.
+    pub(crate) fn draw_streaks(&self, pass: &mut wgpu::RenderPass<'_>) {
         let Some(group) = &self.group else {
             return;
         };
@@ -559,6 +596,32 @@ impl WeatherRenderer {
             pass.set_vertex_buffer(0, self.instances.slice(..));
             pass.draw(0..6, 0..self.column_count);
         }
+    }
+
+    /// Draws only the rain or only the snow with the pipeline of a shader pack for it, which has the weather's own
+    /// bind group at `group`.
+    pub(crate) fn draw_pack(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        snow: bool,
+        pipeline: &wgpu::RenderPipeline,
+        group: u32,
+    ) {
+        let (Some(own), true) = (&self.group, self.draw_rain) else {
+            return;
+        };
+        if self.kinds[usize::from(snow)] {
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(group, own, &[]);
+            pass.set_vertex_buffer(0, self.instances.slice(..));
+            pass.draw(0..6, 0..self.column_count);
+        }
+    }
+
+    pub(crate) fn draw_lightning(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let Some(group) = &self.group else {
+            return;
+        };
         if self.draw_bolts {
             pass.set_pipeline(&self.bolts);
             pass.set_bind_group(0, group, &[]);

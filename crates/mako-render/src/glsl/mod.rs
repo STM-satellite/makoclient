@@ -31,13 +31,15 @@ use mako_shaderpack::{BlockIds, CompiledProgram, Program};
 
 use crate::boxes::BoxRenderer;
 use crate::clouds::{CLOUD_VERTICES, CloudRenderer, PackClouds};
-use crate::crack::CrackRenderer;
+use crate::crack::{CRACK_BIAS, CRACK_BLEND, CRACK_PACK_VERTICES, CrackRenderer};
 use crate::daylight::Lighting;
 use crate::entities::{ENTITY_PACK_VERTICES, ENTITY_VERTICES, EntityRenderer, PackEntities};
 use crate::gpu_timing::{GpuTimer, Readback, Section};
 use crate::lightmap::Lightmap;
 use crate::outline::OutlineRenderer;
-use crate::particles::ParticleRenderer;
+use crate::particles::{
+    ATLAS, LAYERS, PARTICLE_ALPHA_TEST, PARTICLE_INSTANCES, PackParticles, ParticleRenderer,
+};
 use crate::queue_gate::GatedQueue;
 use crate::screen_overlay::ScreenOverlay;
 use crate::shadow_pass::{SHADOW_DEPTH_FORMAT, ShadowMap, ShadowSetup, compare_sampler};
@@ -47,7 +49,7 @@ use crate::tiles::{TILE_VERTICES, TileRenderer};
 use crate::v774::EntitiesV774;
 use crate::vertex::PackedVertex;
 use crate::water_overlay::WaterOverlay;
-use crate::weather::WeatherRenderer;
+use crate::weather::{STREAK_INSTANCES, WeatherRenderer};
 use crate::world_renderer::{EntityTable, PackTerrain, SECTION_ID_LAYOUT, WorldRenderer};
 
 use mipmaps::{MipDirty, Mipmaps};
@@ -78,6 +80,8 @@ const OVERLAY_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
     slope_scale: -1.0,
     clamp: 0.0,
 };
+/// What Minecraft drops of nearly everything it draws.
+const ALPHA_TEST: f32 = 0.1;
 const OPAQUE: usize = 0;
 const CUTOUT: usize = 1;
 const TRANSLUCENT: usize = 2;
@@ -150,6 +154,10 @@ pub(crate) struct StockLayouts<'a> {
     pub sky: &'a wgpu::BindGroupLayout,
     pub clouds: &'a wgpu::BindGroupLayout,
     pub tiles: &'a wgpu::BindGroupLayout,
+    pub weather: &'a wgpu::BindGroupLayout,
+    pub particles: &'a wgpu::BindGroupLayout,
+    /// `None` if there are no textures for cracks, and so no cracks.
+    pub cracks: Option<&'a wgpu::BindGroupLayout>,
 }
 
 /// What `texture` can be.
@@ -163,6 +171,10 @@ pub(crate) struct Sources {
     pub tiles: wgpu::TextureView,
     pub sun: wgpu::TextureView,
     pub moon: wgpu::TextureView,
+    /// Rain and snow.
+    pub weather: Option<[wgpu::TextureView; 2]>,
+    /// In the order of the particles' layers.
+    pub particles: [Option<wgpu::TextureView>; LAYERS],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,6 +185,12 @@ enum Source {
     Tiles,
     Sun,
     Moon,
+    /// The atlas without its mip levels.
+    Cracks,
+    Rain,
+    Snow,
+    /// One of the particles' layers.
+    Particles(usize),
 }
 
 /// When something is drawn, which decides the copies of the buffers it reads and draws to.
@@ -265,6 +283,8 @@ fn globals_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 struct Samplers {
     /// Keeps the pixels of the atlas sharp, but goes smoothly from one mip level to the next.
     atlas: wgpu::Sampler,
+    /// The same, but never reads a smaller mip level.
+    full_size: wgpu::Sampler,
     linear: wgpu::Sampler,
     nearest: wgpu::Sampler,
     repeat: wgpu::Sampler,
@@ -276,7 +296,7 @@ struct Samplers {
 impl Samplers {
     fn new(device: &wgpu::Device, shadow: &ShadowConfig) -> Self {
         use wgpu::{AddressMode, FilterMode, MipmapFilterMode};
-        let make = |filter, mipmap_filter, address| {
+        let limited = |filter, mipmap_filter, address, lod_max_clamp| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("glsl pack"),
                 address_mode_u: address,
@@ -284,13 +304,17 @@ impl Samplers {
                 mag_filter: filter,
                 min_filter: filter,
                 mipmap_filter,
+                lod_max_clamp,
                 ..Default::default()
             })
         };
+        let every_level = wgpu::SamplerDescriptor::default().lod_max_clamp;
+        let make = |filter, mipmap, address| limited(filter, mipmap, address, every_level);
         let (near, far) = (FilterMode::Nearest, MipmapFilterMode::Nearest);
         let edge = AddressMode::ClampToEdge;
         Self {
             atlas: make(near, MipmapFilterMode::Linear, edge),
+            full_size: limited(near, far, edge, 0.0),
             linear: make(FilterMode::Linear, MipmapFilterMode::Linear, edge),
             nearest: make(near, far, edge),
             repeat: make(FilterMode::Linear, far, AddressMode::Repeat),
@@ -313,12 +337,21 @@ struct Look {
     groups: Vec<wgpu::BindGroup>,
 }
 
+/// The layers of the particles.
+const PARTICLE_SOURCES: [Source; LAYERS] = [
+    Source::Particles(0),
+    Source::Particles(1),
+    Source::Particles(2),
+    Source::Particles(3),
+];
+
 /// How to draw one kind of vertices.
 #[derive(Clone, Copy)]
 struct Shape<'a> {
     extras: Extras,
     stock: &'a wgpu::BindGroupLayout,
     vertices: &'a [Option<wgpu::VertexBufferLayout<'a>>],
+    topology: wgpu::PrimitiveTopology,
     cull: bool,
     blend: Option<wgpu::BlendState>,
     depth_write: bool,
@@ -337,12 +370,13 @@ impl<'a> Shape<'a> {
         Self {
             extras: Extras {
                 adapter,
-                alpha_test: true,
+                alpha_test: Some(ALPHA_TEST),
                 one_sided: false,
                 light,
             },
             stock,
             vertices,
+            topology: wgpu::PrimitiveTopology::TriangleList,
             cull: true,
             blend: None,
             depth_write: true,
@@ -358,6 +392,36 @@ impl<'a> Shape<'a> {
             cull: false,
             ..self
         }
+    }
+
+    /// Blends with the world and leaves its depth as it is. Seen from both sides.
+    fn blended(self, blend: wgpu::BlendState) -> Self {
+        Self {
+            cull: false,
+            blend: Some(blend),
+            depth_write: false,
+            ..self
+        }
+    }
+
+    /// For block breaking, the same as Mako's own pipeline.
+    fn cracks(self) -> Self {
+        Self {
+            bias: CRACK_BIAS,
+            ..self.blended(CRACK_BLEND)
+        }
+    }
+
+    /// For rain and snow.
+    fn weather(self) -> Self {
+        self.blended(wgpu::BlendState::ALPHA_BLENDING)
+    }
+
+    fn particles(self) -> Self {
+        let mut shape = self.blended(wgpu::BlendState::ALPHA_BLENDING);
+        shape.topology = wgpu::PrimitiveTopology::TriangleStrip;
+        shape.extras.alpha_test = Some(PARTICLE_ALPHA_TEST);
+        shape
     }
 
     fn depth(&self, program: Program) -> wgpu::DepthStencilState {
@@ -469,6 +533,7 @@ impl Builder<'_> {
             &targets,
             Some(shape),
             wgpu::PrimitiveState {
+                topology: shape.topology,
                 cull_mode: shape.cull.then_some(wgpu::Face::Back),
                 ..Default::default()
             },
@@ -483,7 +548,7 @@ impl Builder<'_> {
     ) -> Result<Fullscreen, String> {
         let extras = Extras {
             adapter: Adapter::Fullscreen,
-            alpha_test: false,
+            alpha_test: None,
             one_sided: false,
             light: Light::new(self.properties),
         };
@@ -762,13 +827,64 @@ enum Step {
     Entities,
     /// Chests, signs, skulls, banners and the like.
     BlockEntities,
-    /// What stands in the world and has no program: boxes, shadows, name tags, cracks, the outline.
+    /// What stands in the world and has no program: boxes, shadows, name tags.
     Things,
+    /// Of blocks that are being broken.
+    Cracks,
+    Outline,
+    /// Rain and snow.
     Weather,
+    Lightning,
     Clouds,
     Particles,
+    /// Of beacons.
+    Beams,
     Hand,
     HandExtras,
+}
+
+/// What there is to draw this frame, of what is not always there.
+#[derive(Debug, Clone, Copy, Default)]
+struct Present {
+    cracks: bool,
+    /// Rain or snow, unless the pack turns them off.
+    weather: bool,
+    lightning: bool,
+    clouds: bool,
+    particles: bool,
+    beams: bool,
+}
+
+impl Present {
+    /// The last of the solid world, before [`Moment::Solid`].
+    fn solid(self) -> Vec<Step> {
+        // Cracks, the outline and name tags go on top of block entities.
+        let mut steps = vec![Step::Entities, Step::BlockEntities, Step::Things];
+        steps.extend(self.cracks.then_some(Step::Cracks));
+        steps.push(Step::Outline);
+        steps
+    }
+
+    /// Between [`Moment::Solid`] and [`Moment::Water`]. `water_depth` is whether the water needs [`Step::WaterDepth`].
+    fn water(self, water_depth: bool) -> Vec<Step> {
+        let mut steps = vec![Step::Terrain(TRANSLUCENT, false)];
+        steps.extend(water_depth.then_some(Step::WaterDepth));
+        // These do not change the depth.
+        steps.extend(self.weather.then_some(Step::Weather));
+        steps.extend(self.lightning.then_some(Step::Lightning));
+        steps
+    }
+
+    /// Between [`Moment::Water`] and [`Moment::World`].
+    fn late(self) -> Vec<Step> {
+        let steps = [
+            (self.clouds, Step::Clouds),
+            (self.particles, Step::Particles),
+            (self.beams, Step::Beams),
+        ];
+        let steps = steps.into_iter().filter(|(there, _)| *there);
+        steps.map(|(_, step)| step).collect()
+    }
 }
 
 /// Where a step draws to.
@@ -814,7 +930,7 @@ enum Caster {
 enum Moment {
     /// The solid world is complete, and nothing translucent was drawn.
     Solid,
-    /// After the translucent terrain.
+    /// After the translucent terrain and the weather.
     Water,
     /// Everything but the hand.
     World,
@@ -867,6 +983,12 @@ pub(crate) struct GlslPipeline {
     clouds: Option<(Look, [[wgpu::RenderPipeline; 2]; 2])>,
     entities: Option<(Look, [wgpu::RenderPipeline; 2])>,
     block_entities: Option<Look>,
+    cracks: Option<Look>,
+    /// Its pipelines are for rain and snow.
+    weather: Option<Look>,
+    /// Whether the pack wants rain and snow at all.
+    shows_weather: bool,
+    particles: Option<Look>,
     hand: Option<(Look, [wgpu::RenderPipeline; 2])>,
     /// What the uniforms say about it, also if there is no shadow map.
     shadow_config: ShadowConfig,
@@ -909,6 +1031,11 @@ impl GlslPipeline {
         let entities = pack.gbuffers("gbuffers_entities");
         let block_entities = pack.gbuffers("gbuffers_block");
         let hand_program = pack.gbuffers("gbuffers_hand");
+        let shows_weather = pack.properties.pack.weather.unwrap_or(true);
+        let weather = pack.gbuffers("gbuffers_weather");
+        let weather = weather.filter(|_| shows_weather);
+        let particles = pack.gbuffers("gbuffers_particles");
+        let cracks = pack.gbuffers("gbuffers_damagedblock").zip(stock.cracks);
         let limits = device.limits();
         let setup = ShadowSetup::new(pack, limits.max_texture_dimension_2d);
         let shadow_config = setup.as_ref().map_or(&pack.shadow, |setup| &setup.config);
@@ -923,6 +1050,9 @@ impl GlslPipeline {
             entities,
             block_entities,
             hand_program,
+            weather,
+            particles,
+            cracks.map(|(program, _)| program),
         ]
         .into_iter()
         .flatten()
@@ -968,7 +1098,7 @@ impl GlslPipeline {
                 OPAQUE => {
                     let overlay = shape(Adapter::TerrainOverlay, stock.world, &sections[..streams]);
                     let mut solid = base;
-                    solid.extras.alpha_test = false;
+                    solid.extras.alpha_test = None;
                     let bias = OVERLAY_BIAS;
                     vec![solid, Shape { bias, ..overlay }]
                 }
@@ -998,7 +1128,7 @@ impl GlslPipeline {
         let sky_vertices = [Some(SKY_VERTICES)];
         let sky = |adapter, blend| {
             let mut shape = shape(adapter, stock.sky, &sky_vertices);
-            shape.extras.alpha_test = false;
+            shape.extras.alpha_test = None;
             shape.cull = false;
             shape.depth_write = false;
             shape.blend = blend;
@@ -1083,12 +1213,34 @@ impl GlslPipeline {
                 builder.gbuffers(program, Stage::Early, &[Source::Tiles], &[tile])
             })
             .transpose()?;
+        let cracks = cracks
+            .map(|(program, stock)| {
+                let shape = shape(Adapter::Crack, stock, &CRACK_PACK_VERTICES).cracks();
+                builder.gbuffers(program, Stage::Early, &[Source::Cracks], &[shape])
+            })
+            .transpose()?;
+        let streaks = [Some(STREAK_INSTANCES)];
+        let weather_look = weather
+            .map(|program| {
+                let shapes = [Adapter::Rain, Adapter::Snow]
+                    .map(|adapter| shape(adapter, stock.weather, &streaks).weather());
+                let sources = &[Source::Rain, Source::Snow];
+                builder.gbuffers(program, Stage::Late, sources, &shapes)
+            })
+            .transpose()?;
+        let instances = [Some(PARTICLE_INSTANCES)];
+        let particle_look = particles
+            .map(|program| {
+                let shape = shape(Adapter::Particle, stock.particles, &instances).particles();
+                builder.gbuffers(program, Stage::Late, &PARTICLE_SOURCES, &[shape])
+            })
+            .transpose()?;
         let shadow_look = |program: &CompiledProgram| {
             let streams = if wgsl::reads_entity(program) { 3 } else { 2 };
             let caster = |adapter, stock, vertices| shape(adapter, stock, vertices).caster();
             let terrain = caster(Adapter::Terrain, stock.world, &sections[..streams]);
             let mut solid = terrain;
-            solid.extras.alpha_test = false;
+            solid.extras.alpha_test = None;
             let entity = caster(Adapter::Entity, stock.entities, &entity_vertices);
             let tile = caster(Adapter::Tile, stock.tiles, &tile_vertices);
             // In the order of `Caster`.
@@ -1123,7 +1275,7 @@ impl GlslPipeline {
         let composites =
             builder.fullscreens(pack, |program| matches!(program, Program::Composite(_)))?;
         let early_depth = !deferred.is_empty()
-            || [water, clouds_program, hand_program]
+            || [water, weather, clouds_program, particles, hand_program]
                 .into_iter()
                 .flatten()
                 .any(|program| program.textures.contains(&DEPTHTEX0_BINDING));
@@ -1205,6 +1357,10 @@ impl GlslPipeline {
             clouds,
             entities,
             block_entities,
+            cracks,
+            weather: weather_look,
+            shows_weather,
+            particles: particle_look,
             hand,
             shadow_config,
             shadow,
@@ -1403,6 +1559,8 @@ impl GlslPipeline {
         // What everything but the shadow programs themselves reads.
         let shadow_fronts = self.plan.shadow.as_ref().map(|shadow| shadow.fronts);
         let shadow_fronts = shadow_fronts.unwrap_or_default();
+        let white = &self.images.white;
+        let falling = |snow: usize| sources.weather.as_ref().map_or(white, |views| &views[snow]);
         let groups = |look: &Look| -> Vec<_> {
             let on_map = look.stage == Stage::ShadowMap;
             let made = look.sources.iter().map(|source| {
@@ -1412,22 +1570,33 @@ impl GlslPipeline {
                     shadow_fronts,
                     shadow_attached: on_map.then_some(&look.buffers),
                     source: match source {
-                        Source::White => &self.images.white,
-                        Source::Atlas => &sources.atlas,
+                        Source::White => white,
+                        Source::Atlas | Source::Cracks => &sources.atlas,
                         Source::Sheet => &sources.sheet,
                         Source::Tiles => &sources.tiles,
                         Source::Sun => &sources.sun,
                         Source::Moon => &sources.moon,
+                        Source::Rain => falling(0),
+                        Source::Snow => falling(1),
+                        Source::Particles(layer) => {
+                            sources.particles[*layer].as_ref().unwrap_or(white)
+                        }
                     },
                     // Only blocks have them.
                     companions: match source {
-                        Source::Atlas => [
+                        Source::Atlas | Source::Cracks | Source::Particles(ATLAS) => [
                             sources.normals.as_ref().unwrap_or(&self.images.flat),
                             sources.specular.as_ref().unwrap_or(&self.images.blank),
                         ],
                         _ => [&self.images.flat, &self.images.blank],
                     },
-                    sampler: &self.samplers.atlas,
+                    // As in Mako's own pipelines: rain falls by moving its texture, which has to repeat.
+                    sampler: match source {
+                        Source::Cracks => &self.samplers.full_size,
+                        Source::Rain | Source::Snow => &self.samplers.repeat,
+                        Source::Particles(_) => &self.samplers.nearest,
+                        _ => &self.samplers.atlas,
+                    },
                 };
                 self.textures(device, &look.textures, &reading)
             });
@@ -1515,13 +1684,16 @@ impl GlslPipeline {
             self.clouds.as_ref().map(|(look, _)| look),
             self.entities.as_ref().map(|(look, _)| look),
             self.block_entities.as_ref(),
+            self.cracks.as_ref(),
+            self.weather.as_ref(),
+            self.particles.as_ref(),
             self.hand.as_ref().map(|(look, _)| look),
             self.shadow.as_ref().map(|shadow| &shadow.look),
         ]
         .into_iter()
     }
 
-    fn looks_mut(&mut self) -> [Option<&mut Look>; 10] {
+    fn looks_mut(&mut self) -> [Option<&mut Look>; 13] {
         let [opaque, cutout, translucent] = &mut self.terrain;
         [
             opaque.as_mut(),
@@ -1532,6 +1704,9 @@ impl GlslPipeline {
             self.clouds.as_mut().map(|(look, _)| look),
             self.entities.as_mut().map(|(look, _)| look),
             self.block_entities.as_mut(),
+            self.cracks.as_mut(),
+            self.weather.as_mut(),
+            self.particles.as_mut(),
             self.hand.as_mut().map(|(look, _)| look),
             self.shadow.as_mut().map(|shadow| &mut shadow.look),
         ]
@@ -1546,13 +1721,17 @@ impl GlslPipeline {
             Step::Sky(SkyPart::Sun | SkyPart::Moon) => self.sky_textured.as_ref(),
             Step::Entities => self.entities.as_ref().map(|(look, _)| look),
             Step::BlockEntities => self.block_entities.as_ref(),
+            Step::Cracks => self.cracks.as_ref(),
+            Step::Weather => self.weather.as_ref(),
+            Step::Particles => self.particles.as_ref(),
             Step::Clouds => self.clouds.as_ref().map(|(look, _)| look),
             Step::Hand => self.hand.as_ref().map(|(look, _)| look),
             Step::Sky(SkyPart::Layers)
             | Step::WaterDepth
             | Step::Things
-            | Step::Weather
-            | Step::Particles
+            | Step::Outline
+            | Step::Lightning
+            | Step::Beams
             | Step::HandExtras => None,
         }
     }
@@ -1572,7 +1751,9 @@ impl GlslPipeline {
                     | Step::Sky(_)
                     | Step::Entities
                     | Step::BlockEntities
-                    | Step::Things => Stage::Early,
+                    | Step::Things
+                    | Step::Cracks
+                    | Step::Outline => Stage::Early,
                     _ => Stage::Late,
                 },
                 work: self.targets.work.is_some(),
@@ -1596,6 +1777,14 @@ impl GlslPipeline {
         let mut readback = None;
         let culls = parts.world.culls_this_frame();
         let late = parts.world.culls_on_gpu();
+        let present = Present {
+            cracks: parts.cracks.is_some_and(CrackRenderer::is_active),
+            weather: self.shows_weather && parts.weather.has_streaks(),
+            lightning: parts.weather.has_bolts(),
+            clouds: parts.clouds.is_active(),
+            particles: parts.particles.is_active(),
+            beams: parts.tiles.has_beams(),
+        };
         let mut steps = vec![
             Step::Terrain(OPAQUE, false),
             Step::Overlay(false),
@@ -1616,26 +1805,17 @@ impl GlslPipeline {
         }
         let sky = SkyPart::ALL.into_iter();
         steps.extend(sky.filter(|part| parts.sky.shows(*part)).map(Step::Sky));
-        // Cracks, the outline and name tags go on top of block entities.
-        steps.extend([Step::Entities, Step::BlockEntities, Step::Things]);
+        steps.extend(present.solid());
         self.run(encoder, &mut dirty, parts, depth, &steps, false);
         self.keep_depths(encoder, depth, Moment::Solid);
         if !self.deferred.is_empty() {
             self.fullscreen(encoder, &mut dirty, &self.deferred, &self.plan.deferred);
             parts.timer.mark_encoder(encoder, Section::Post);
         }
-        let mut steps = vec![Step::Terrain(TRANSLUCENT, false)];
-        if self.terrain[TRANSLUCENT].is_none() {
-            steps.push(Step::WaterDepth);
-        }
+        let steps = present.water(self.terrain[TRANSLUCENT].is_none());
         self.run(encoder, &mut dirty, parts, depth, &steps, false);
         self.keep_depths(encoder, depth, Moment::Water);
-        let mut steps = vec![Step::Weather];
-        if parts.clouds.is_active() {
-            steps.push(Step::Clouds);
-        }
-        steps.push(Step::Particles);
-        self.run(encoder, &mut dirty, parts, depth, &steps, false);
+        self.run(encoder, &mut dirty, parts, depth, &present.late(), false);
         self.keep_depths(encoder, depth, Moment::World);
         let mut steps = Vec::new();
         if parts.entities.has_hand() {
@@ -1996,15 +2176,38 @@ impl GlslPipeline {
                 } else {
                     parts.entities.draw(pass);
                 }
-                parts.timer.mark(pass, Section::Entities);
-                if let Some(cracks) = parts.cracks {
-                    cracks.draw(pass);
+                Section::Entities
+            }
+            Step::Cracks => {
+                match (parts.cracks, look) {
+                    (Some(cracks), Some(look)) => {
+                        self.bind(pass, Slot::Cracks, first);
+                        cracks.draw_pack(pass, &look.pipelines[0], STOCK_GROUP);
+                    }
+                    (Some(cracks), None) => cracks.draw(pass),
+                    (None, _) => {}
                 }
+                Section::BlockEntities
+            }
+            Step::Outline => {
                 parts.outline.draw(pass);
                 Section::BlockEntities
             }
             Step::Weather => {
-                parts.weather.draw(pass);
+                match look {
+                    Some(look) => {
+                        let kinds = look.pipelines.iter().zip(&look.groups);
+                        for ((pipeline, textures), snow) in kinds.zip([false, true]) {
+                            self.bind(pass, Slot::Weather, Some(textures));
+                            parts.weather.draw_pack(pass, snow, pipeline, STOCK_GROUP);
+                        }
+                    }
+                    None => parts.weather.draw_streaks(pass),
+                }
+                Section::Weather
+            }
+            Step::Lightning => {
+                parts.weather.draw_lightning(pass);
                 Section::Weather
             }
             Step::Clouds => {
@@ -2021,7 +2224,22 @@ impl GlslPipeline {
                 Section::Clouds
             }
             Step::Particles => {
-                parts.particles.draw(pass);
+                match look {
+                    Some(look) => {
+                        self.bind(pass, Slot::Particles, first);
+                        let look = PackParticles {
+                            pipeline: &look.pipelines[0],
+                            group: STOCK_GROUP,
+                            textures: &look.groups,
+                            textures_group: TEXTURES_GROUP,
+                        };
+                        parts.particles.draw_pack(pass, &look);
+                    }
+                    None => parts.particles.draw(pass),
+                }
+                Section::Particles
+            }
+            Step::Beams => {
                 parts.tiles.draw_beams(pass);
                 Section::Particles
             }
@@ -2302,7 +2520,83 @@ pub(crate) mod fixtures {
         assert_eq!(target.buffers, [0, 5]);
         assert!(target.stage == Stage::Early && !target.work);
         assert!(glsl.targets.colors[5].is_some());
-        assert_eq!(glsl.looks().count(), 10);
+        assert_eq!(glsl.looks().count(), 13);
+    }
+
+    /// For a pack whose programs for cracks, weather and particles draw to buffer 0 and to one of their own: 5, 6
+    /// and 7. `weather` is whether it wants any.
+    pub fn check_special(glsl: &GlslPipeline, weather: bool) {
+        assert_eq!(glsl.shows_weather, weather);
+        for (step, own, stage, sources, there) in [
+            (Step::Cracks, 5, Stage::Early, &[Source::Cracks][..], true),
+            (
+                Step::Weather,
+                6,
+                Stage::Late,
+                &[Source::Rain, Source::Snow],
+                weather,
+            ),
+            (Step::Particles, 7, Stage::Late, &PARTICLE_SOURCES, true),
+        ] {
+            let look = glsl.look(step);
+            assert_eq!(look.is_some(), there, "{step:?}");
+            let Some(look) = look else {
+                continue;
+            };
+            let target = glsl.target(step);
+            assert_eq!(target.buffers, [0, own]);
+            assert!(target.stage == stage && !target.work);
+            assert_eq!(look.sources, sources);
+            assert_eq!(look.groups.len(), sources.len());
+        }
+    }
+
+    /// The pipeline states of cracks, weather and particles, for any layout.
+    pub fn check_special_shapes(stock: &wgpu::BindGroupLayout) {
+        let light = Light::new(&PackProperties::default());
+        let shape = |adapter| Shape::new(adapter, stock, &[], light);
+        let alpha = wgpu::BlendState::ALPHA_BLENDING;
+        let (list, strip) = (
+            wgpu::PrimitiveTopology::TriangleList,
+            wgpu::PrimitiveTopology::TriangleStrip,
+        );
+        let none = wgpu::DepthBiasState::default();
+        for (name, shape, blend, bias, topology, limit) in [
+            (
+                "gbuffers_damagedblock",
+                shape(Adapter::Crack).cracks(),
+                CRACK_BLEND,
+                CRACK_BIAS,
+                list,
+                ALPHA_TEST,
+            ),
+            (
+                "gbuffers_weather",
+                shape(Adapter::Rain).weather(),
+                alpha,
+                none,
+                list,
+                ALPHA_TEST,
+            ),
+            (
+                "gbuffers_particles",
+                shape(Adapter::Particle).particles(),
+                alpha,
+                none,
+                strip,
+                PARTICLE_ALPHA_TEST,
+            ),
+        ] {
+            let depth = shape.depth(Program::Gbuffers(name));
+            assert_eq!(depth.format, DEPTH_FORMAT);
+            assert_eq!(depth.depth_write_enabled, Some(false), "{name}");
+            assert_eq!(depth.depth_compare, Some(wgpu::CompareFunction::LessEqual));
+            assert_eq!(depth.bias, bias, "{name}");
+            assert_eq!(shape.blend, Some(blend), "{name}");
+            assert_eq!(shape.topology, topology, "{name}");
+            assert_eq!(shape.extras.alpha_test, Some(limit), "{name}");
+            assert!(shape.color && !shape.cull);
+        }
     }
 
     /// How entities are drawn to the shadow map.
@@ -2406,6 +2700,34 @@ mod tests {
             let found = found.map(|program| program.program.name());
             assert_eq!(found, chain.get(first).copied());
         }
+    }
+
+    #[test]
+    fn weather_and_particles_are_translucent_and_cracks_are_not() {
+        let all = Present {
+            cracks: true,
+            weather: true,
+            lightning: true,
+            clouds: true,
+            particles: true,
+            beams: true,
+        };
+        let solid = [
+            Step::Entities,
+            Step::BlockEntities,
+            Step::Things,
+            Step::Cracks,
+            Step::Outline,
+        ];
+        assert_eq!(all.solid(), solid);
+        let water = Step::Terrain(TRANSLUCENT, false);
+        let expected = [water, Step::WaterDepth, Step::Weather, Step::Lightning];
+        assert_eq!(all.water(true), expected);
+        assert_eq!(all.late(), [Step::Clouds, Step::Particles, Step::Beams]);
+        let nothing = Present::default();
+        assert!(!nothing.solid().contains(&Step::Cracks));
+        assert_eq!(nothing.water(false), [water]);
+        assert!(nothing.late().is_empty());
     }
 
     #[test]

@@ -13,7 +13,33 @@ use crate::world_renderer::MAX_TILES;
 
 pub const MAX_PARTICLES: usize = 4096;
 const INSTANCE_SIZE: u64 = std::mem::size_of::<ParticleInstance>() as u64;
-const LAYERS: usize = 4;
+/// How many textures particles are from: the sheet, the block atlas, the items and the footprint.
+pub(crate) const LAYERS: usize = 4;
+/// Of what the pipelines let through; anything fainter is not drawn.
+pub(crate) const PARTICLE_ALPHA_TEST: f32 = 0.004;
+
+/// What the particle pipelines take: a strip of four vertices for each instance.
+pub(crate) const PARTICLE_INSTANCES: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: INSTANCE_SIZE,
+    step_mode: wgpu::VertexStepMode::Instance,
+    attributes: &wgpu::vertex_attr_array![
+        0 => Float32x3,
+        1 => Float32,
+        2 => Float32x4,
+        3 => Unorm8x4,
+        4 => Unorm8x4,
+    ],
+};
+
+/// How a shader pack draws the particles.
+pub(crate) struct PackParticles<'a> {
+    pub pipeline: &'a wgpu::RenderPipeline,
+    /// Where the pipeline has the particles' own bind group.
+    pub group: u32,
+    /// The pack's bind group for each layer, and where the pipeline has it.
+    pub textures: &'a [wgpu::BindGroup],
+    pub textures_group: u32,
+}
 
 pub fn item_icon_uv(icon: [f32; 3]) -> [f32; 4] {
     let (w, h) = (SHEET_WIDTH as f32, SHEET_HEIGHT as f32);
@@ -142,11 +168,12 @@ pub struct ParticleRenderer {
     uniform: wgpu::Buffer,
     instances: [Option<ArenaSlice>; LAYERS],
     groups: [Option<wgpu::BindGroup>; LAYERS],
+    views: [Option<wgpu::TextureView>; LAYERS],
     counts: [u32; LAYERS],
 }
 
 const SHEET: usize = 0;
-const ATLAS: usize = 1;
+pub(crate) const ATLAS: usize = 1;
 const ITEMS: usize = 2;
 const FOOTPRINT: usize = 3;
 
@@ -201,17 +228,7 @@ impl ParticleRenderer {
                 module: &shader,
                 entry_point: Some("vs_main"),
                 compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: INSTANCE_SIZE,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x3,
-                        1 => Float32,
-                        2 => Float32x4,
-                        3 => Unorm8x4,
-                        4 => Unorm8x4,
-                    ],
-                })],
+                buffers: &[Some(PARTICLE_INSTANCES)],
             },
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleStrip,
@@ -253,6 +270,7 @@ impl ParticleRenderer {
             uniform: uniforms.buffer().clone(),
             instances: [None, None, None, None],
             groups: [None, None, None, None],
+            views: [None, None, None, None],
             counts: [0; LAYERS],
         }
     }
@@ -282,12 +300,17 @@ impl ParticleRenderer {
         })
     }
 
+    fn set_layer(&mut self, device: &wgpu::Device, layer: usize, view: &wgpu::TextureView) {
+        self.groups[layer] = Some(self.group(device, view));
+        self.views[layer] = Some(view.clone());
+    }
+
     pub fn set_atlas(&mut self, device: &wgpu::Device, atlas_view: &wgpu::TextureView) {
-        self.groups[ATLAS] = Some(self.group(device, atlas_view));
+        self.set_layer(device, ATLAS, atlas_view);
     }
 
     pub fn set_items(&mut self, device: &wgpu::Device, sheet_view: &wgpu::TextureView) {
-        self.groups[ITEMS] = Some(self.group(device, sheet_view));
+        self.set_layer(device, ITEMS, sheet_view);
     }
 
     pub fn set_sheet(&mut self, device: &wgpu::Device, queue: &GatedQueue, image: &Image) -> bool {
@@ -339,7 +362,7 @@ impl ParticleRenderer {
             },
             extent,
         );
-        self.groups[layer] = Some(self.group(device, &texture.create_view(&Default::default())));
+        self.set_layer(device, layer, &texture.create_view(&Default::default()));
         true
     }
 
@@ -384,6 +407,34 @@ impl ParticleRenderer {
             if self.instances[index].is_some() {
                 self.counts[index] = layer.len() as u32;
             }
+        }
+    }
+
+    pub(crate) fn layout(&self) -> &wgpu::BindGroupLayout {
+        &self.layout
+    }
+
+    /// The texture of each layer, where there is one.
+    pub(crate) fn views(&self) -> &[Option<wgpu::TextureView>; LAYERS] {
+        &self.views
+    }
+
+    pub(crate) fn is_active(&self) -> bool {
+        self.counts.iter().any(|count| *count > 0)
+    }
+
+    /// Draws with a pipeline of a shader pack, whose globals have to be bound already.
+    pub(crate) fn draw_pack(&self, pass: &mut wgpu::RenderPass<'_>, look: &PackParticles<'_>) {
+        pass.set_pipeline(look.pipeline);
+        let layers = self.groups.iter().zip(&self.instances).zip(&self.counts);
+        for (((group, instances), &count), textures) in layers.zip(look.textures) {
+            let (Some(group), Some(instances), true) = (group, instances, count > 0) else {
+                continue;
+            };
+            pass.set_bind_group(look.textures_group, textures, &[]);
+            pass.set_bind_group(look.group, group, &[]);
+            pass.set_vertex_buffer(0, instances.slice());
+            pass.draw(0..4, 0..count);
         }
     }
 

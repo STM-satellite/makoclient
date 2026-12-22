@@ -38,12 +38,18 @@ pub(super) enum Adapter {
     SkyBody,
     Cloud,
     Tile,
+    /// The columns with rain; those with snow are hidden.
+    Rain,
+    Snow,
+    Particle,
+    Crack,
 }
 
 impl Adapter {
     fn source(self) -> (&'static str, &'static str) {
         const TERRAIN: &str = include_str!("terrain.wgsl");
         const SKY: &str = include_str!("sky.wgsl");
+        const WEATHER: &str = include_str!("weather.wgsl");
         match self {
             Self::Fullscreen => (include_str!("fullscreen.wgsl"), "mako_adapter_fullscreen"),
             Self::Terrain => (TERRAIN, "mako_adapter_base"),
@@ -55,6 +61,10 @@ impl Adapter {
             Self::SkyBody => (SKY, "mako_adapter_body"),
             Self::Cloud => (include_str!("clouds.wgsl"), "mako_adapter_cloud"),
             Self::Tile => (include_str!("tiles.wgsl"), "mako_adapter_tile"),
+            Self::Rain => (WEATHER, "mako_adapter_rain"),
+            Self::Snow => (WEATHER, "mako_adapter_snow"),
+            Self::Particle => (include_str!("particles.wgsl"), "mako_adapter_particle"),
+            Self::Crack => (include_str!("crack.wgsl"), "mako_adapter_crack"),
         }
     }
 }
@@ -81,8 +91,8 @@ impl Light {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Extras {
     pub adapter: Adapter,
-    /// Drop fragments with an alpha of 0.1 or less in the first output, as Minecraft lets OpenGL do.
-    pub alpha_test: bool,
+    /// Drop fragments with this alpha or less in the first output, as Minecraft lets OpenGL do.
+    pub alpha_test: Option<f32>,
     /// Hide the backs of faces that the adapter marks as one-sided.
     pub one_sided: bool,
     pub light: Light,
@@ -381,7 +391,11 @@ fn {VERTEX_ENTRY}(in: MakoAdapterInput) -> MakoAdapterOutput {{
     Ok((vertex, fragment))
 }
 
-fn fragment_module(source: &str, alpha_test: bool, one_sided: Option<u32>) -> Option<String> {
+fn fragment_module(
+    source: &str,
+    alpha_test: Option<f32>,
+    one_sided: Option<u32>,
+) -> Option<String> {
     let entry = Entry::find(source, "@fragment", FRAGMENT_ENTRY)?;
     let mut params: Vec<String> = entry.params.iter().map(|p| p.whole.to_owned()).collect();
     let mut before = String::new();
@@ -406,10 +420,10 @@ fn fragment_module(source: &str, alpha_test: bool, one_sided: Option<u32>) -> Op
     let (output, body) = match &entry.output {
         Some((ty, members)) => {
             let first = members.iter().find(|member| member.location == Some(0));
-            let test = match first.filter(|_| alpha_test) {
-                Some(first) => {
+            let test = match first.zip(alpha_test) {
+                Some((first, limit)) => {
                     let name = first.name;
-                    format!("    if out.{name}.a <= 0.1 {{\n        discard;\n    }}\n")
+                    format!("    if out.{name}.a <= {limit:?} {{\n        discard;\n    }}\n")
                 }
                 None => String::new(),
             };
@@ -455,7 +469,7 @@ mod tests {
     fn fragment_shaders_keep_their_facing_and_get_the_alpha_test() -> Result<(), &'static str> {
         let source = "struct FragmentOutput {\n    @location(0) mako_out0_: vec4<f32>,\n}\n
 @fragment \nfn fs_main(@location(0) uv: vec2<f32>, @builtin(front_facing) facing: bool) -> FragmentOutput {\n}";
-        let made = fragment_module(source, true, Some(3)).ok_or("not read")?;
+        let made = fragment_module(source, Some(0.1), Some(3)).ok_or("not read")?;
         assert!(made.contains(
             "fn mako_adapter_pack_fragment(uv: vec2<f32>, facing: bool) -> FragmentOutput {"
         ));
@@ -464,9 +478,11 @@ mod tests {
         assert!(made.contains("if out.mako_out0_.a <= 0.1"));
         assert_eq!(made.matches("@fragment").count(), 1);
         assert_eq!(made.matches("front_facing").count(), 1);
-        let plain = fragment_module(source, false, None).ok_or("not read")?;
+        let faint = fragment_module(source, Some(0.004), None).ok_or("not read")?;
+        assert!(faint.contains("if out.mako_out0_.a <= 0.004"));
+        let plain = fragment_module(source, None, None).ok_or("not read")?;
         assert!(!plain.contains("discard"));
-        assert!(fragment_module("fn main() {}", true, None).is_none());
+        assert!(fragment_module("fn main() {}", Some(0.1), None).is_none());
         Ok(())
     }
 

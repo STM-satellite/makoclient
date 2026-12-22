@@ -2002,6 +2002,9 @@ impl Renderer {
                     sky: self.sky.layout(),
                     clouds: self.clouds.layout(),
                     tiles: self.tiles.layout(),
+                    weather: self.weather_renderer.layout(),
+                    particles: self.particles.layout(),
+                    cracks: self.cracks.as_ref().map(CrackRenderer::layout),
                 },
             )
             .map(|glsl| {
@@ -2195,6 +2198,8 @@ impl Renderer {
                     tiles: self.tiles.sheet_view().clone(),
                     sun,
                     moon,
+                    weather: self.weather_renderer.views().cloned(),
+                    particles: self.particles.views().clone(),
                 },
             );
         }
@@ -2337,6 +2342,7 @@ impl Renderer {
                 &view_proj,
                 &self.crack_list,
                 &self.face_crack_list,
+                run_glsl,
             );
         }
         self.outline.prepare(
@@ -4015,6 +4021,212 @@ void main() {
             let shown = chest_front(&mut renderer, "chest-shown", properties)?;
             let near = shown.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 2);
             assert!(near, "{properties}: {shown:?}");
+        }
+        Ok(())
+    }
+
+    /// The checkered atlas with a row for the stages of cracks: a dark one and nothing next to each other.
+    fn cracked_atlas() -> BlockAtlas {
+        let mut atlas = crate::checker_atlas();
+        let (width, height) = (atlas.image.width, atlas.image.height);
+        let tall = height + 16;
+        for rect in atlas.tiles.values_mut() {
+            rect.v0 *= height as f32 / tall as f32;
+            rect.v1 *= height as f32 / tall as f32;
+        }
+        for at in 0..16 * width {
+            let dark = (at % width) % 16 < 8;
+            let texel = if dark { [40, 40, 40, 255] } else { [0; 4] };
+            atlas.image.rgba.extend_from_slice(&texel);
+        }
+        atlas.image.height = tall;
+        for stage in 0..crate::crack::STAGES as u32 {
+            let at = |texel: f32, side: u32| texel / side as f32;
+            let (x, y) = ((stage * 16) as f32, height as f32);
+            let rect = mako_assets::UvRect {
+                u0: at(x + 0.5, width),
+                v0: at(y + 0.5, tall),
+                u1: at(x + 15.5, width),
+                v1: at(y + 15.5, tall),
+            };
+            atlas.tiles.insert(format!("destroy_stage_{stage}"), rect);
+        }
+        atlas
+    }
+
+    /// Adds cracks, rain, snow, lightning and particles of every kind to what [`furnish`] made.
+    fn stir(renderer: &mut Renderer) -> Result<Camera, String> {
+        use crate::particles::ParticleInstance;
+        let atlas = cracked_atlas();
+        let set = renderer.set_block_atlas(&atlas);
+        set.map_err(|error| error.to_string())?;
+        let camera = furnish(renderer);
+        // It would be in front of the particles.
+        renderer.hand_entities_mut().clear();
+        let picture = |texel: [u8; 4]| Image {
+            width: 16,
+            height: 16,
+            rgba: texel.repeat(16 * 16),
+        };
+        let rain = picture([90, 110, 230, 200]);
+        assert!(renderer.set_weather_textures(&rain, &picture([250, 250, 250, 200])));
+        renderer.set_weather(WeatherView {
+            rain: 1.0,
+            ..WeatherView::default()
+        });
+        let column = |x, z, snow| RainColumn {
+            x,
+            z,
+            top: 64,
+            snow,
+            sky: 15,
+            block: 0,
+        };
+        renderer.set_rain_columns(&[column(5, 9, false), column(11, 9, true)], 10);
+        renderer.set_cracks(&[Crack {
+            block: [7, 64, 9],
+            min: Vec3::new(7.0, 64.0, 9.0),
+            max: Vec3::new(8.0, 65.0, 10.0),
+            stage: 7,
+            model: None,
+        }]);
+        assert!(renderer.set_particle_sheet(&picture([240, 60, 60, 255])));
+        assert!(renderer.set_footprint_texture(&picture([60, 240, 60, 255])));
+        let tile = atlas.tiles.get("stone").ok_or("no stone")?;
+        let particle = |x: f32, uv, light| ParticleInstance {
+            position: [x, 64.4, 11.0],
+            half_size: 0.2,
+            uv,
+            color: [255; 4],
+            light,
+        };
+        let whole = [0.0, 0.0, 1.0, 1.0];
+        let batch = renderer.particle_batch_mut();
+        batch.sheet = vec![particle(8.0, whole, ParticleInstance::FULL_BRIGHT)];
+        let stone = [tile.u0, tile.v0, tile.u1, tile.v1];
+        batch.blocks = vec![particle(8.5, stone, ParticleInstance::lit(15, 0))];
+        let icon = crate::particles::item_icon_uv([0.0, 0.0, 16.0]);
+        batch.items = vec![particle(9.0, icon, ParticleInstance::lit(15, 0))];
+        let flat = ParticleInstance::flat(ParticleInstance::lit(15, 0));
+        batch.footprints = vec![particle(9.5, whole, flat)];
+        Ok(camera)
+    }
+
+    /// Cracks, weather and particles go to buffer 0 and to 5, 6 and 7, which are red only if `renderStage` is right.
+    fn special_glsl(name: &str, properties: &str) -> Result<Arc<ProgramSet>, String> {
+        let program = |stage: &str, own: u8| {
+            format!(
+                "{VARYINGS}uniform sampler2D texture; uniform sampler2D lightmap; uniform int renderStage;
+/* DRAWBUFFERS:0{own} */
+void main() {{
+    vec4 color = texture2D(texture, uv) * tint;
+    gl_FragData[0] = vec4(color.rgb * texture2D(lightmap, lm).rgb, color.a);
+    gl_FragData[1] = vec4(float(renderStage == {stage}), normal.x, 0.0, 1.0);
+}}"
+            )
+        };
+        let cracks = program("MC_RENDER_STAGE_DESTROY", 5);
+        let weather = program("MC_RENDER_STAGE_RAIN_SNOW", 6);
+        let particles = program("MC_RENDER_STAGE_PARTICLES", 7);
+        let last = "#version 120
+varying vec2 uv; uniform sampler2D colortex5; uniform sampler2D colortex6; uniform sampler2D colortex7;
+void main() {
+    gl_FragColor = vec4(texture2D(colortex5, uv).r, texture2D(colortex6, uv).r, texture2D(colortex7, uv).r, 1.0);
+}";
+        let files = [
+            ("gbuffers_damagedblock.vsh", VERTEX),
+            ("gbuffers_damagedblock.fsh", &cracks),
+            ("gbuffers_weather.vsh", VERTEX),
+            ("gbuffers_weather.fsh", &weather),
+            ("gbuffers_particles.vsh", VERTEX),
+            ("gbuffers_particles.fsh", &particles),
+            ("final.vsh", SCREEN_VERTEX),
+            ("final.fsh", last),
+            ("shaders.properties", properties),
+        ];
+        crate::glsl::fixtures::load(name, &files)
+    }
+
+    const NO_CRACK_BLEND: &str = "blend.gbuffers_damagedblock.colortex5=off\n";
+
+    #[test]
+    fn cracks_weather_and_particles_go_through_their_programs() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?;
+        let camera = stir(&mut renderer)?;
+        crate::glsl::fixtures::check_special_shapes(renderer.particles.layout());
+        renderer.set_bolts(&[Bolt {
+            pos: [8.0, 64.0, 0.0],
+            age: 0.0,
+            seed: 1,
+        }]);
+        renderer.set_weather(WeatherView {
+            rain: 1.0,
+            flash: 1.0,
+            ..WeatherView::default()
+        });
+        for (name, properties, weather) in [
+            ("special", "", true),
+            ("special-dry", "weather=false\n", false),
+        ] {
+            renderer.set_shaders(shader_frame(special_glsl(name, properties)?));
+            assert_eq!(renderer.shader_error(), None);
+            settled(&mut renderer, &camera)?;
+            let glsl = renderer.glsl.as_ref().ok_or("no pipeline")?;
+            crate::glsl::fixtures::check_special(glsl, weather);
+        }
+        // The programs that stand in for them, with a colortex0 that Mako cannot draw to, and none at all.
+        let hdr = "const int colortex0Format = RGBA16F;\n";
+        for pack in [
+            plain_glsl("special-stand-in", hdr, "gl_FragColor = color;", &[])?,
+            final_only()?,
+        ] {
+            renderer.set_shaders(shader_frame(pack));
+            assert_eq!(renderer.shader_error(), None);
+            settled(&mut renderer, &camera)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn cracks_weather_and_particles_show_where_they_are() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        renderer.resize(320, 240);
+        let camera = stir(&mut renderer)?;
+        // The dark half of the crack on the south face, both kinds of weather, and all four particles.
+        let places = [
+            (Vec3::new(7.25, 64.8, 10.0), 0),
+            (Vec3::new(5.5, 66.0, 9.5), 1),
+            (Vec3::new(11.5, 66.0, 9.5), 1),
+            (Vec3::new(8.0, 64.4, 11.0), 2),
+            (Vec3::new(8.5, 64.4, 11.0), 2),
+            (Vec3::new(9.5, 64.4, 11.0), 2),
+        ];
+        for (name, weather) in [("shown", true), ("shown-dry", false)] {
+            let properties = format!("{NO_CRACK_BLEND}weather={weather}\n");
+            renderer.set_shaders(shader_frame(special_glsl(name, &properties)?));
+            assert_eq!(renderer.shader_error(), None);
+            let image = settled(&mut renderer, &camera)?;
+            for (at, channel) in places {
+                let shown = pixel(&image, &camera, at)?[channel];
+                let expected = if channel == 1 && !weather { 0 } else { 255 };
+                assert_eq!(shown, expected, "{name} {at} {channel}");
+            }
+            // Nothing of the crack where its texture is empty.
+            let empty = pixel(&image, &camera, Vec3::new(7.75, 64.8, 10.0))?;
+            assert_eq!(empty[0], 0);
+        }
+        // Without programs of their own they look as Mako draws them.
+        renderer.set_shaders(None);
+        let stock = settled(&mut renderer, &camera)?;
+        let pack = plain_glsl("special-plain", "", "gl_FragColor = color;", &[])?;
+        renderer.set_shaders(shader_frame(pack));
+        assert_eq!(renderer.shader_error(), None);
+        let shown = settled(&mut renderer, &camera)?;
+        for (at, _) in places {
+            let (a, b) = (pixel(&stock, &camera, at)?, pixel(&shown, &camera, at)?);
+            let near = a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 24);
+            assert!(near, "{at}: {a:?} {b:?}");
         }
         Ok(())
     }

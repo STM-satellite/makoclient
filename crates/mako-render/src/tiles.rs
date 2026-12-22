@@ -385,6 +385,10 @@ impl TileRenderer {
         self.dynamics.draw(pass);
     }
 
+    pub(crate) fn has_beams(&self) -> bool {
+        self.beams.count > 0
+    }
+
     pub fn draw_beams(&self, pass: &mut wgpu::RenderPass<'_>) {
         if self.beams.count == 0 {
             return;

@@ -805,6 +805,32 @@ void main() { gl_FragColor = vec4(pixel, mixed, 1.0); }";
     }
 
     #[test]
+    fn weather_particles_and_cracks_have_stand_ins() -> Result<(), ShaderPackError> {
+        let lit = [
+            "gbuffers_textured_lit",
+            "gbuffers_textured",
+            "gbuffers_basic",
+        ];
+        for (own, more) in [
+            ("gbuffers_weather", None),
+            ("gbuffers_particles", None),
+            ("gbuffers_damagedblock", Some("gbuffers_terrain")),
+        ] {
+            let chain: Vec<&str> = [own].into_iter().chain(more).chain(lit).collect();
+            // Without the first few, the next one is found; without all of them, Mako draws it.
+            for first in 0..=chain.len() {
+                let left = chain.iter().skip(first).map(|name| format!("{name}.fsh"));
+                let left: Vec<String> = left.chain(["final.fsh".to_owned()]).collect();
+                let files: Vec<_> = left.iter().map(|name| (name.as_str(), MAIN)).collect();
+                let pack = compile(&files, &CompileOptions::default())?;
+                let found = pack.gbuffers(own).map(|program| program.program.name());
+                assert_eq!(found, chain.get(first).copied(), "{own}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn programs_turn_on_mipmaps() -> Result<(), ShaderPackError> {
         let with = |settings: &str| format!("{settings}\n{MAIN}");
         let composite = with(

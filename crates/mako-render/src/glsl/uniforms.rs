@@ -123,12 +123,15 @@ slots! {
     Translucent: World TerrainTranslucent false;
     Entities: World Entities false;
     BlockEntities: World BlockEntities false;
+    Cracks: World Destroy false;
     Sky: Sky Sky false;
     Sunset: Sky Sunset false;
     Stars: SkyPath Stars false;
     Sun: SkyPath Sun false;
     Moon: SkyPath Moon false;
+    Weather: World RainSnow false;
     Clouds: Clouds Clouds false;
+    Particles: World Particles false;
     Hand: Hand HandSolid false;
     Screen: Screen None false;
     ShadowSolid: Shadow TerrainSolid true;
@@ -676,6 +679,26 @@ mod tests {
                     assert!((clip.truncate() - seen.truncate()).length() < 1e-4);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn weather_particles_and_cracks_have_stages_of_their_own() {
+        let env = environment(6000.0);
+        let config = ShadowConfig::default();
+        let made = frame(&env).globals((640, 480), &config, &mut History::default());
+        let solid = made[Slot::Solid as usize];
+        for (slot, stage, value) in [
+            (Slot::Weather, RenderStage::RainSnow, 20.0),
+            (Slot::Particles, RenderStage::Particles, 18.0),
+            (Slot::Cracks, RenderStage::Destroy, 12.0),
+        ] {
+            assert_eq!(slot.parts(), (Space::World, stage, false));
+            let globals = made[slot as usize];
+            assert_eq!(globals.shadow_extra[1], value, "{slot:?}");
+            // Their vertices are relative to the render origin, as those of the terrain are.
+            assert_eq!(globals.model_view_proj, solid.model_view_proj);
+            assert_eq!(globals.screen_size, solid.screen_size);
         }
     }
 
