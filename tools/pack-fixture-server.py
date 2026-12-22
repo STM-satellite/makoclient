@@ -30,6 +30,7 @@ An event is {"kind": "payload", "channel", "data" (hex)},
 import argparse
 import hashlib
 import http.server
+import io
 import json
 import os
 import socket
@@ -37,6 +38,7 @@ import struct
 import sys
 import threading
 import time
+import zipfile
 
 PROTOCOL = 774
 FINAL = {0, 1, 2, 5, 6, 7}
@@ -123,6 +125,8 @@ def read_string(body, i):
 def serve_http(zip_bytes, port):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path in ("/big.zip", "/nolength.zip"):
+                return self.slowly(self.path == "/big.zip")
             if self.path != "/pack.zip":
                 self.send_error(404)
                 return
@@ -131,6 +135,23 @@ def serve_http(zip_bytes, port):
             self.send_header("Content-Length", str(len(zip_bytes)))
             self.end_headers()
             self.wfile.write(zip_bytes)
+
+        def slowly(self, with_length):
+            """The pack padded to 3 MiB and sent over 8 s, with or without saying how long."""
+            padded = io.BytesIO(zip_bytes)
+            with zipfile.ZipFile(padded, "a") as archive:
+                archive.writestr("padding.bin", os.urandom(3_000_000))
+            body = padded.getvalue()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            if with_length:
+                self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            step = len(body) // 16 + 1
+            for at in range(0, len(body), step):
+                self.wfile.write(body[at : at + step])
+                self.wfile.flush()
+                time.sleep(0.5)
 
         def log_message(self, *args):
             pass
@@ -231,7 +252,8 @@ def event_frame(event, play, url, sha1):
             body += string(link["url"])
         return frame(0x87 if play else 0x10, body)
     if kind == "pack":
-        pack_url = url if event.get("url", "pack") == "pack" else "not a url"
+        name = event.get("url", "pack")
+        pack_url = url.replace("pack.zip", name + ".zip") if name in ("pack", "big", "nolength") else "not a url"
         pack_hash = {"good": sha1, "bad": "0123456789abcdef0123456789abcdef01234567", "none": ""}[
             event.get("hash", "good")
         ]
