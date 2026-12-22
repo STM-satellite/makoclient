@@ -1,0 +1,156 @@
+{
+ "swim": true,
+ "fall": true,
+ "settle": 2,
+ "name": "slab_wet",
+ "start": {
+  "x": 0.5,
+  "y": 7.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    -6,
+    10,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    10,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -6
+   ],
+   "to": [
+    5,
+    10,
+    -6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    6
+   ],
+   "to": [
+    5,
+    10,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
+    7,
+    5
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    4,
+    3
+   ],
+   "state": "minecraft:stone_slab[type=bottom,waterlogged=true]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "WJ",
+   "yaw": 90,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "S",
+   "yaw": 90,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "WR",
+   "yaw": 180,
+   "pitch": 20
+  },
+  {
+   "ticks": 20,
+   "keys": "J",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "A",
+   "yaw": 0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 0.0
+  }
+ ]
+}

@@ -1,0 +1,216 @@
+{
+ "swim": true,
+ "fall": true,
+ "settle": 2,
+ "name": "current_past_wet",
+ "start": {
+  "x": 1.5,
+  "y": 5.0,
+  "z": 1.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -2
+   ],
+   "to": [
+    3,
+    6,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    0
+   ],
+   "to": [
+    1,
+    5,
+    10
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    0,
+    4,
+    0
+   ],
+   "to": [
+    1,
+    4,
+    0
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    1
+   ],
+   "to": [
+    1,
+    4,
+    1
+   ],
+   "state": "minecraft:water[level=1]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    1,
+    4,
+    2
+   ],
+   "state": "minecraft:water[level=2]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    1,
+    4,
+    3
+   ],
+   "state": "minecraft:water[level=3]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    4
+   ],
+   "to": [
+    1,
+    4,
+    4
+   ],
+   "state": "minecraft:water[level=4]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    5
+   ],
+   "to": [
+    1,
+    4,
+    5
+   ],
+   "state": "minecraft:water[level=5]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    1,
+    4,
+    6
+   ],
+   "state": "minecraft:water[level=6]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    7
+   ],
+   "to": [
+    1,
+    4,
+    7
+   ],
+   "state": "minecraft:water[level=7]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:oak_fence[waterlogged=true]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    5
+   ],
+   "to": [
+    1,
+    4,
+    5
+   ],
+   "state": "minecraft:stone_slab[type=bottom,waterlogged=true]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "S",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "A",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}

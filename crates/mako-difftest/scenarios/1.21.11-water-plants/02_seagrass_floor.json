@@ -1,0 +1,207 @@
+{
+ "swim": true,
+ "fall": true,
+ "settle": 2,
+ "name": "seagrass_floor",
+ "start": {
+  "x": 0.5,
+  "y": 8.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    -6,
+    12,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    12,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -6
+   ],
+   "to": [
+    5,
+    12,
+    -6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    6
+   ],
+   "to": [
+    5,
+    12,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
+    7,
+    5
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
+    4,
+    5
+   ],
+   "state": "minecraft:tall_seagrass[half=lower]"
+  },
+  {
+   "from": [
+    -5,
+    5,
+    -5
+   ],
+   "to": [
+    5,
+    5,
+    5
+   ],
+   "state": "minecraft:tall_seagrass[half=upper]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
+    4,
+    -1
+   ],
+   "state": "minecraft:seagrass"
+  },
+  {
+   "from": [
+    -5,
+    5,
+    -5
+   ],
+   "to": [
+    5,
+    5,
+    -1
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "N",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "J",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 30,
+   "keys": "WR",
+   "yaw": 0,
+   "pitch": 30
+  },
+  {
+   "ticks": 30,
+   "keys": "WR",
+   "yaw": 90,
+   "pitch": -20
+  },
+  {
+   "ticks": 20,
+   "keys": "WR",
+   "yaw": 180,
+   "pitch": 40
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": -90,
+   "pitch": 0
+  },
+  {
+   "ticks": 20,
+   "keys": "WJ",
+   "yaw": 45,
+   "pitch": 0
+  },
+  {
+   "ticks": 20,
+   "keys": "N",
+   "yaw": 45,
+   "pitch": 0
+  }
+ ]
+}

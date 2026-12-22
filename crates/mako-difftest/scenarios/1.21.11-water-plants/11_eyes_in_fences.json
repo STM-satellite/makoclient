@@ -1,0 +1,125 @@
+{
+ "swim": true,
+ "fall": true,
+ "settle": 2,
+ "name": "eyes_in_fences",
+ "start": {
+  "x": 0.5,
+  "y": 6.5,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    -6,
+    10,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    10,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -6
+   ],
+   "to": [
+    5,
+    10,
+    -6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    6
+   ],
+   "to": [
+    5,
+    10,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
+    5,
+    5
+   ],
+   "state": "minecraft:oak_fence[waterlogged=true]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "WR",
+   "yaw": 0,
+   "pitch": 20
+  },
+  {
+   "ticks": 30,
+   "keys": "WR",
+   "yaw": 90,
+   "pitch": 0
+  },
+  {
+   "ticks": 20,
+   "keys": "J",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "N",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}
