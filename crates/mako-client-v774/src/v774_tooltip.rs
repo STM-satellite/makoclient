@@ -722,6 +722,14 @@ pub fn advanced_lines(
     if let Some(id) = registry_name(slot, lookups, items) {
         line(id.to_string(), DARK_GRAY);
     }
+    // The count of a patched stack needs the id of every component's name, which we lack.
+    if slot.added.is_empty()
+        && slot.removed.is_empty()
+        && let Some(defaults) = crate::v774_item_name::defaults(slot, lookups, items)
+    {
+        let text = tr(lang, "item.components").replacen("%s", &defaults.len().to_string(), 1);
+        line(text, DARK_GRAY);
+    }
 }
 
 pub fn lines(
