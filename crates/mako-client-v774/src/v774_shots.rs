@@ -2260,19 +2260,22 @@ impl Shots {
             .and_then(|(name, ..)| mako_physics_v774::MountKind::of(name))
             .is_some_and(mako_physics_v774::MountKind::jumps);
         // The real player lay down in a bed: ours does too, and gets up with it.
-        let asleep = state["pose"].as_str() == Some("SLEEPING");
-        if asleep != self.asleep {
-            self.asleep = asleep;
-            let block = |key: &str| number(key).floor() as i32;
+        let bed = state["sleeping_at"].as_array();
+        if bed.is_some() != self.asleep {
+            self.asleep = bed.is_some();
+            let bed = bed.map(|at| {
+                let block = |i: usize| at[i].as_f64().unwrap_or(0.0).floor() as i32;
+                BlockPos {
+                    x: block(0),
+                    y: block(1) + Y_SHIFT,
+                    z: block(2),
+                }
+            });
             out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                 entity_id,
                 entries: vec![EntityDataEntry {
                     index: METADATA_SLEEPING_POS,
-                    value: EntityDataValue::OptionalBlockPos(asleep.then(|| BlockPos {
-                        x: block("x"),
-                        y: block("y") + Y_SHIFT,
-                        z: block("z"),
-                    })),
+                    value: EntityDataValue::OptionalBlockPos(bed),
                 }],
             }));
         }
