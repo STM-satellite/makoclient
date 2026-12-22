@@ -2859,7 +2859,7 @@ mod tests {
         let camera = Vec3::new(0.5, 5.62, 0.5);
         let mut compared = 0;
         let mut off = Vec::new();
-        for name in ["swim", "swim_player", "swing_mobs"] {
+        for name in ["swim", "swim_player", "swing_mobs", "own_walk_sneak"] {
             let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
             let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
             for tick in trace["ticks"].as_array().unwrap() {
@@ -2932,7 +2932,15 @@ mod tests {
                     let real: Vec<f32> = (0..16)
                         .map(|i| record["matrix"][i].as_f64().unwrap() as f32)
                         .collect();
-                    if !ours.abs_diff_eq(Mat4::from_cols_slice(&real), 1e-3) {
+                    // The third person camera moves with the player, so only the turn and scale of
+                    // that recording can be checked.
+                    let still = |mut m: Mat4| {
+                        if name == "own_walk_sneak" {
+                            m.w_axis = glam::Vec4::W;
+                        }
+                        m
+                    };
+                    if !still(ours).abs_diff_eq(still(Mat4::from_cols_slice(&real)), 1e-3) {
                         off.push(format!("{at} matrix: ours {ours:?}, real {real:?}"));
                     }
                     compared += 1;
