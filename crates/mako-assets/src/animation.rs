@@ -285,6 +285,8 @@ mod tests {
                     v1: 1.5 / 4.0,
                 },
             )]),
+            normals: None,
+            specular: None,
         }
     }
 

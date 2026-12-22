@@ -11,18 +11,21 @@ mod uniforms;
 mod wgsl;
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
+use mako_assets::{FLAT_NORMAL, NO_SPECULAR};
 use mako_mods::shader_pack::{GlslPack, ProgramSet};
 use mako_shaderpack::expr::CustomUniforms;
 use mako_shaderpack::layout::{
-    DEPTHTEX_COUNT, DEPTHTEX0_BINDING, FRAGMENT_ENTRY, GLOBALS_BINDING, GLOBALS_GROUP,
-    GLOBALS_SIZE, LIGHTMAP_BINDING, LINEAR_SAMPLER_BINDING, MakoPackGlobals,
-    NEAREST_SAMPLER_BINDING, NOISETEX_BINDING, PackProperties, SHADOW_CMP_SAMPLER_BINDING,
-    SHADOWCOLOR_COUNT, SHADOWCOLOR0_BINDING, SHADOWTEX_COUNT, SHADOWTEX0_BINDING, ShadowConfig,
-    TEXTURE_BINDING, TEXTURES_GROUP, VERTEX_ENTRY, colortex_binding, vertex,
+    CustomTexture, DEPTHTEX_COUNT, DEPTHTEX0_BINDING, FRAGMENT_ENTRY, GLOBALS_BINDING,
+    GLOBALS_GROUP, GLOBALS_SIZE, LIGHTMAP_BINDING, LINEAR_SAMPLER_BINDING, MakoPackGlobals,
+    NEAREST_SAMPLER_BINDING, NOISE_RESOLUTIONS, NOISETEX_BINDING, NORMALS_BINDING, PackProperties,
+    SHADOW_CMP_SAMPLER_BINDING, SHADOWCOLOR_COUNT, SHADOWCOLOR0_BINDING, SHADOWTEX_COUNT,
+    SHADOWTEX0_BINDING, SPECULAR_BINDING, ShadowConfig, TEXTURE_BINDING, TEXTURES_GROUP,
+    VERTEX_ENTRY, colortex_binding, vertex,
 };
 use mako_shaderpack::{BlockIds, CompiledProgram, Program};
 
@@ -60,12 +63,14 @@ use wgsl::{Adapter, Extras, Light};
 /// For `lightmap` and `noisetex`; see `wgsl.rs`. Not part of the layout translated programs know.
 const SMOOTH_SAMPLER_BINDING: u32 = 16;
 const REPEAT_SAMPLER_BINDING: u32 = 17;
+/// These two do not filter, for pictures of the pack.
+const PIXEL_REPEAT_SAMPLER_BINDING: u32 = 33;
+const PIXEL_SAMPLER_BINDING: u32 = 34;
 /// Where the pipelines have the bind group of the renderer whose vertices they draw.
 const STOCK_GROUP: u32 = 2;
 /// Uniform buffers have to start at multiples of 256.
 const GLOBALS_STRIDE: u64 = 2304;
 const _: () = assert!(GLOBALS_SIZE <= GLOBALS_STRIDE && GLOBALS_STRIDE.is_multiple_of(256));
-const NOISE_SIZE: u32 = 256;
 const BLOCK_STATES: usize = 1 << 16;
 /// The second layer of a face lies on the first one.
 const OVERLAY_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
@@ -151,6 +156,9 @@ pub(crate) struct StockLayouts<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Sources {
     pub atlas: wgpu::TextureView,
+    /// `normals` and `specular` along with the atlas, if a resource pack has any.
+    pub normals: Option<wgpu::TextureView>,
+    pub specular: Option<wgpu::TextureView>,
     pub sheet: wgpu::TextureView,
     pub tiles: wgpu::TextureView,
     pub sun: wgpu::TextureView,
@@ -181,6 +189,8 @@ enum Stage {
 struct Textures {
     layout: wgpu::BindGroupLayout,
     reads: Vec<u32>,
+    /// Those of `reads` that are pictures of the pack: index in [`Images::pictures`].
+    pictures: BTreeMap<u32, usize>,
 }
 
 impl Textures {
@@ -194,6 +204,7 @@ impl Textures {
                 wgpu::TextureSampleType::Depth
             } else {
                 let depth = depths.contains(binding) || shadows.contains(binding);
+                let depth = depth && !program.custom_textures.contains_key(binding);
                 wgpu::TextureSampleType::Float { filterable: !depth }
             };
             wgpu::BindGroupLayoutEntry {
@@ -213,6 +224,8 @@ impl Textures {
             (NEAREST_SAMPLER_BINDING, NonFiltering),
             (SMOOTH_SAMPLER_BINDING, Filtering),
             (REPEAT_SAMPLER_BINDING, Filtering),
+            (PIXEL_REPEAT_SAMPLER_BINDING, Filtering),
+            (PIXEL_SAMPLER_BINDING, Filtering),
             (SHADOW_CMP_SAMPLER_BINDING, Comparison),
         ];
         let samplers = samplers.map(|(binding, kind)| wgpu::BindGroupLayoutEntry {
@@ -228,6 +241,7 @@ impl Textures {
                 entries: &entries,
             }),
             reads: program.textures.clone(),
+            pictures: program.custom_textures.clone(),
         }
     }
 }
@@ -254,6 +268,7 @@ struct Samplers {
     linear: wgpu::Sampler,
     nearest: wgpu::Sampler,
     repeat: wgpu::Sampler,
+    pixel_repeat: wgpu::Sampler,
     /// Compares with the shadow map.
     compare: wgpu::Sampler,
 }
@@ -279,6 +294,7 @@ impl Samplers {
             linear: make(FilterMode::Linear, MipmapFilterMode::Linear, edge),
             nearest: make(near, far, edge),
             repeat: make(FilterMode::Linear, far, AddressMode::Repeat),
+            pixel_repeat: make(near, far, AddressMode::Repeat),
             compare: compare_sampler(device, shadow),
         }
     }
@@ -364,6 +380,7 @@ struct Builder<'a> {
     globals: &'a wgpu::BindGroupLayout,
     plan: &'a Plan,
     properties: &'a PackProperties,
+    pictures: &'a [CustomTexture],
     scene_format: wgpu::TextureFormat,
 }
 
@@ -504,8 +521,8 @@ impl Builder<'_> {
         primitive: wgpu::PrimitiveState,
     ) -> Result<wgpu::RenderPipeline, String> {
         let name = program.program.name();
-        let (vertex, fragment) =
-            wgsl::modules(program, extras).map_err(|error| format!("{name}: {error}"))?;
+        let (vertex, fragment) = wgsl::modules(program, self.pictures, extras)
+            .map_err(|error| format!("{name}: {error}"))?;
         catch(self.device, name, || {
             let vertex = self.module(name, vertex);
             let fragment = self.module(name, fragment);
@@ -628,29 +645,31 @@ struct Images {
     /// Stands in for a `depthtex` or `shadowtex` that is not there: nothing up to the far plane.
     far: wgpu::TextureView,
     noise: Option<wgpu::TextureView>,
+    /// Stands in for `normals`: straight up everywhere. `blank` does for `specular`.
+    flat: wgpu::TextureView,
+    /// The pack's custom textures, in its order.
+    pictures: Vec<wgpu::TextureView>,
 }
 
-fn write_image(queue: &GatedQueue, view: &wgpu::TextureView, side: u32, rgba: &[u8]) {
+/// Fills all of `view`.
+fn write_image(queue: &GatedQueue, view: &wgpu::TextureView, rgba: &[u8]) {
+    let size = view.texture().size();
     queue.write_texture(
         view.texture().as_image_copy(),
         rgba,
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(side * 4),
-            rows_per_image: Some(side),
+            bytes_per_row: Some(size.width * 4),
+            rows_per_image: Some(size.height),
         },
-        wgpu::Extent3d {
-            width: side,
-            height: side,
-            depth_or_array_layers: 1,
-        },
+        size,
     );
 }
 
-/// The same noise in every session.
-fn noise() -> Vec<u8> {
+/// The same noise in every session, `side` by `side`.
+fn noise(side: u32) -> Vec<u8> {
     let mut state = 0x9E37_79B9_u32;
-    let texels = (NOISE_SIZE * NOISE_SIZE) as usize;
+    let texels = side as usize * side as usize;
     let mut out = Vec::with_capacity(texels * 4);
     for _ in 0..texels {
         state ^= state << 13;
@@ -662,25 +681,50 @@ fn noise() -> Vec<u8> {
 }
 
 impl Images {
-    fn new(device: &wgpu::Device, queue: &GatedQueue, with_noise: bool) -> Self {
+    fn new(device: &wgpu::Device, queue: &GatedQueue, pack: &GlslPack, with_noise: bool) -> Self {
         let rgba = wgpu::TextureFormat::Rgba8Unorm;
         let filled = wgpu::TextureUsages::COPY_DST;
-        let make = |label, side| texture(device, label, (side, side), rgba, filled);
-        let white = make("white", 1);
-        write_image(queue, &white, 1, &[255; 4]);
-        let blank = make("blank", 1);
-        write_image(queue, &blank, 1, &[0; 4]);
+        let make = |label, size| texture(device, label, size, rgba, filled);
+        let white = make("white", (1, 1));
+        write_image(queue, &white, &[255; 4]);
+        let blank = make("blank", (1, 1));
+        write_image(queue, &blank, &NO_SPECULAR);
+        let flat = make("flat normals", (1, 1));
+        write_image(queue, &flat, &FLAT_NORMAL);
         let noise = with_noise.then(|| {
-            let view = make("noisetex", NOISE_SIZE);
-            write_image(queue, &view, NOISE_SIZE, &noise());
+            let side = pack.noise_resolution;
+            let side = side.clamp(*NOISE_RESOLUTIONS.start(), *NOISE_RESOLUTIONS.end());
+            let view = make("noisetex", (side, side));
+            write_image(queue, &view, &noise(side));
             view
         });
+        let limit = device.limits().max_texture_dimension_2d;
+        let pictures = pack.custom_textures.iter().map(|picture| {
+            let image = match mako_assets::decode_png(&picture.png) {
+                Ok(image) if image.width.max(image.height) <= limit => image,
+                Ok(_) => {
+                    log::warn!("shader pack {}: {} is too large", pack.name, picture.path);
+                    return blank.clone();
+                }
+                Err(error) => {
+                    let path = &picture.path;
+                    log::warn!("shader pack {}: cannot read {path}: {error}", pack.name);
+                    return blank.clone();
+                }
+            };
+            let view = make("custom texture", (image.width, image.height));
+            write_image(queue, &view, &image.rgba);
+            view
+        });
+        let pictures = pictures.collect();
         let drawn = wgpu::TextureUsages::RENDER_ATTACHMENT;
         Self {
             white,
             blank,
             far: texture(device, "far depth", (1, 1), DEPTH_FORMAT, drawn),
             noise,
+            flat,
+            pictures,
         }
     }
 }
@@ -795,6 +839,8 @@ struct Reading<'a> {
     /// The `shadowcolor` it draws to, if it draws the shadow map.
     shadow_attached: Option<&'a [usize]>,
     source: &'a wgpu::TextureView,
+    /// `normals` and `specular`.
+    companions: [&'a wgpu::TextureView; 2],
     sampler: &'a wgpu::Sampler,
 }
 
@@ -833,6 +879,8 @@ pub(crate) struct GlslPipeline {
     last: Option<Fullscreen>,
     /// Whether something reads the depth of the solid world before the frame is complete.
     early_depth: bool,
+    /// Whether something that draws the world reads `normals` and `specular`.
+    reads_companions: [bool; 2],
     sources: Option<Sources>,
     history: History,
     /// Nothing was drawn to the targets yet.
@@ -892,6 +940,7 @@ impl GlslPipeline {
             globals: &globals_layout,
             plan: &plan,
             properties,
+            pictures: &pack.custom_textures,
             scene_format,
         };
 
@@ -1095,11 +1144,17 @@ impl GlslPipeline {
             .transpose()?;
         let bridge = builder.bridge()?;
 
-        let reads_noise = used
+        let reads = |program: &CompiledProgram, binding| {
+            program.textures.contains(&binding) && !program.custom_textures.contains_key(&binding)
+        };
+        let reads_noise = pack
+            .programs
             .iter()
-            .copied()
-            .chain(&pack.programs)
-            .any(|program| program.textures.contains(&NOISETEX_BINDING));
+            .any(|program| reads(program, NOISETEX_BINDING));
+        let reads_companions = [NORMALS_BINDING, SPECULAR_BINDING].map(|binding| {
+            let mut drawing = used.iter().copied().chain(pack.program(Program::Shadow));
+            drawing.any(|program| reads(program, binding))
+        });
         let (images, lightmap, globals, globals_groups, mipmaps, targets) =
             catch(device, "targets", || {
                 let globals = device.create_buffer(&wgpu::BufferDescriptor {
@@ -1123,7 +1178,7 @@ impl GlslPipeline {
                     })
                 });
                 let groups: Vec<_> = groups.collect();
-                let images = Images::new(device, queue, reads_noise);
+                let images = Images::new(device, queue, pack, reads_noise);
                 let mipped = plan.buffers.iter().zip(plan.mipmaps);
                 let mipped = mipped.filter_map(|(buffer, on)| Some(buffer.filter(|_| on)?.format));
                 let mipmaps = Mipmaps::new(device, mipped);
@@ -1159,6 +1214,7 @@ impl GlslPipeline {
             composites,
             last,
             early_depth,
+            reads_companions,
             sources: None,
             history: History::new(CustomUniforms::new(&pack.properties.custom)),
             fresh: true,
@@ -1201,6 +1257,11 @@ impl GlslPipeline {
     /// Which way and how far entities cast shadows. `None` if they do not.
     pub fn entity_sweep(&self) -> Option<Vec3> {
         self.entity_sweep
+    }
+
+    /// Whether `prepare` has a use for [`Sources::normals`] and [`Sources::specular`].
+    pub fn reads_companions(&self) -> [bool; 2] {
+        self.reads_companions
     }
 
     pub fn draws_sky(&self) -> bool {
@@ -1263,6 +1324,8 @@ impl GlslPipeline {
             TEXTURE_BINDING => reading.source,
             LIGHTMAP_BINDING => self.lightmap.view(),
             NOISETEX_BINDING => images.noise.as_ref().unwrap_or(&images.blank),
+            NORMALS_BINDING => reading.companions[0],
+            SPECULAR_BINDING => reading.companions[1],
             _ => {
                 let buffer = (0..COLORS).find(|n| colortex_binding(*n as u32) == Some(binding));
                 let buffer = buffer.filter(|n| !reading.attached.contains(n));
@@ -1286,6 +1349,7 @@ impl GlslPipeline {
             shadow_fronts,
             shadow_attached: None,
             source: source.map_or(&self.images.blank, |copies| &copies[fronts[0]]),
+            companions: [&self.images.flat, &self.images.blank],
             sampler: &self.samplers.linear,
         }
     }
@@ -1297,15 +1361,23 @@ impl GlslPipeline {
         textures: &Textures,
         reading: &Reading<'_>,
     ) -> wgpu::BindGroup {
-        let views = textures.reads.iter().map(|binding| wgpu::BindGroupEntry {
-            binding: *binding,
-            resource: wgpu::BindingResource::TextureView(self.view(*binding, reading)),
+        let views = textures.reads.iter().map(|binding| {
+            let view = match textures.pictures.get(binding) {
+                Some(at) => self.images.pictures.get(*at).unwrap_or(&self.images.blank),
+                None => self.view(*binding, reading),
+            };
+            wgpu::BindGroupEntry {
+                binding: *binding,
+                resource: wgpu::BindingResource::TextureView(view),
+            }
         });
         let samplers = [
             (LINEAR_SAMPLER_BINDING, reading.sampler),
             (NEAREST_SAMPLER_BINDING, &self.samplers.nearest),
             (SMOOTH_SAMPLER_BINDING, &self.samplers.linear),
             (REPEAT_SAMPLER_BINDING, &self.samplers.repeat),
+            (PIXEL_REPEAT_SAMPLER_BINDING, &self.samplers.pixel_repeat),
+            (PIXEL_SAMPLER_BINDING, &self.samplers.nearest),
             (SHADOW_CMP_SAMPLER_BINDING, &self.samplers.compare),
         ];
         let samplers = samplers.map(|(binding, sampler)| wgpu::BindGroupEntry {
@@ -1346,6 +1418,14 @@ impl GlslPipeline {
                         Source::Tiles => &sources.tiles,
                         Source::Sun => &sources.sun,
                         Source::Moon => &sources.moon,
+                    },
+                    // Only blocks have them.
+                    companions: match source {
+                        Source::Atlas => [
+                            sources.normals.as_ref().unwrap_or(&self.images.flat),
+                            sources.specular.as_ref().unwrap_or(&self.images.blank),
+                        ],
+                        _ => [&self.images.flat, &self.images.blank],
                     },
                     sampler: &self.samplers.atlas,
                 };
@@ -2138,6 +2218,7 @@ pub(crate) mod fixtures {
             vertex_inputs: Vec::new(),
             textures: textures.to_vec(),
             comparisons: Vec::new(),
+            custom_textures: BTreeMap::new(),
             warnings: Vec::new(),
         }
     }
@@ -2151,6 +2232,30 @@ pub(crate) mod fixtures {
             shadow: ShadowConfig::default(),
             properties: Properties::default(),
             block_ids: BlockIds::default(),
+            custom_textures: Vec::new(),
+            noise_resolution: mako_shaderpack::layout::DEFAULT_NOISE_RESOLUTION,
+        }
+    }
+
+    /// The size of the noise and of the pack's pictures, and the views of the block atlas and its companions that
+    /// the terrain got.
+    pub fn check_images(
+        glsl: &GlslPipeline,
+        noise: Option<u32>,
+        pictures: &[(u32, u32)],
+        companions: [bool; 2],
+    ) {
+        let side = glsl.images.noise.as_ref().map(|n| n.texture().width());
+        assert_eq!(side, noise);
+        let sizes = glsl.images.pictures.iter().map(|view| view.texture());
+        let sizes: Vec<_> = sizes.map(|t| (t.width(), t.height())).collect();
+        assert_eq!(sizes, pictures);
+        let sources = glsl.sources.as_ref();
+        let views = sources.map(|s| [&s.normals, &s.specular]);
+        let views = views.map(|views| views.map(Option::as_ref));
+        assert_eq!(views.map(|v| v.map(|v| v.is_some())), Some(companions));
+        for view in views.into_iter().flatten().flatten() {
+            assert_eq!(view.texture().format(), wgpu::TextureFormat::Rgba8Unorm);
         }
     }
 
@@ -2214,11 +2319,23 @@ pub(crate) mod fixtures {
 
     /// Writes the files of a pack to a folder of its own and loads it as the game does.
     pub fn load(name: &str, files: &[(&str, &str)]) -> Result<Arc<ProgramSet>, String> {
+        let files: Vec<_> = files
+            .iter()
+            .map(|(n, text)| (*n, text.as_bytes()))
+            .collect();
+        load_bytes(name, &files)
+    }
+
+    /// The same for a pack that is not only text.
+    pub fn load_bytes(name: &str, files: &[(&str, &[u8])]) -> Result<Arc<ProgramSet>, String> {
         let dir = std::env::temp_dir().join(format!("mako-glsl-{}-{name}", std::process::id()));
         let shaders = dir.join(name).join("shaders");
         std::fs::create_dir_all(&shaders).map_err(|error| error.to_string())?;
         for (file, text) in files {
-            std::fs::write(shaders.join(file), text).map_err(|error| error.to_string())?;
+            let path = shaders.join(file);
+            let folder = path.parent().unwrap_or(&shaders);
+            std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+            std::fs::write(&path, text).map_err(|error| error.to_string())?;
         }
         let loaded = load_from(&dir, name);
         std::fs::remove_dir_all(&dir).map_err(|error| error.to_string())?;
@@ -2293,6 +2410,8 @@ mod tests {
 
     #[test]
     fn the_noise_is_not_all_the_same() {
-        assert_ne!(noise()[..4], noise()[4..8]);
+        let made = noise(16);
+        assert_eq!(made.len(), 16 * 16 * 4);
+        assert_ne!(made[..4], made[4..8]);
     }
 }

@@ -20,12 +20,13 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{BufReader, Cursor, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub use animation::{Animator, TileAnimation, TileUpdate};
-pub use atlas::{MAX_ATLAS_SIZE, pack_atlas};
+pub use atlas::{FLAT_NORMAL, MAX_ATLAS_SIZE, NO_SPECULAR, pack_atlas};
 pub use block_models::{
     BakedModel, BakedQuad, Blockstate, Dir, ModelJsonCache, MultipartCase, Variant, When, bake,
     bake_cached, bake_variants, bake_variants_cached, blockstate_path,
@@ -153,6 +154,10 @@ pub struct UvRect {
 pub struct BlockAtlas {
     pub image: Image,
     pub tiles: HashMap<String, UvRect>,
+    /// The `_n` textures, in the same places as in `image`. `None` if there are none.
+    pub normals: Option<Arc<Image>>,
+    /// The same for the `_s` textures.
+    pub specular: Option<Arc<Image>>,
 }
 
 #[derive(Debug, Clone)]
@@ -414,24 +419,40 @@ impl VersionJar {
             .find(|dir| names.iter().any(|n| texture_stem(n, dir).is_some()))
             .ok_or_else(|| Error::MissingFile(BLOCK_TEXTURE_DIRS[0].to_string()))?;
 
-        let files = names.iter().filter_map(|name| {
-            let stem = texture_stem(name, dir)?;
-            Some(
-                self.read(name)
-                    .map(|bytes| (name.clone(), stem.to_string(), bytes)),
-            )
+        let textures = names
+            .iter()
+            .filter_map(|name| Some((name.as_str(), texture_stem(name, dir)?)))
+            .collect();
+        let (bases, companions) = split_companions(textures);
+        let files = bases.into_iter().map(|(name, stem)| {
+            self.read(name)
+                .map(|bytes| (name.to_string(), stem.to_string(), bytes))
         });
-        let tiles = decode_textures(files, TEXTURE_BUDGET, DECODE_BATCH_COST)?;
+        let mut tiles = decode_textures(files, TEXTURE_BUDGET, DECODE_BATCH_COST)?;
+        let companions = self.read_companions(companions, &tiles)?;
+        tiles.extend(companions);
         Ok(DecodedBlocks { dir, tiles })
     }
 
+    /// Reads the `_n` and `_s` textures whose base is one of the decoded `tiles`.
+    fn read_companions(
+        &mut self,
+        mut companions: Vec<(&str, &str)>,
+        tiles: &[(String, Image)],
+    ) -> Result<Vec<(String, Image)>> {
+        let bases: FxHashSet<&str> = tiles.iter().map(|(stem, _)| stem.as_str()).collect();
+        companions.retain(|(_, stem)| atlas::is_companion(stem, |base| bases.contains(base)));
+        // The same ones are left out every time if they do not all fit the budget.
+        companions.sort_unstable();
+        let files = companions.into_iter().map(|(name, stem)| {
+            self.read(name)
+                .map(|bytes| (name.to_string(), stem.to_string(), bytes))
+        });
+        decode_companions(files, TEXTURE_BUDGET, DECODE_BATCH_COST)
+    }
+
     pub fn block_atlas_from(&self, decoded: &DecodedBlocks) -> Result<BlockAtlas> {
-        let tiles = decoded
-            .tiles
-            .iter()
-            .map(|(stem, image)| (stem.clone(), image.clone()))
-            .collect();
-        pack_atlas(tiles)
+        atlas::pack_borrowed(&decoded.tiles)
     }
 
     pub fn block_atlas(&mut self) -> Result<BlockAtlas> {
@@ -447,21 +468,25 @@ impl VersionJar {
         let decoded = self.decode_block_textures()?;
         let mut tiles: Vec<(String, Image)> = decoded.tiles;
         let names = self.entry_names().to_vec();
-        for name in &names {
-            let Some(tile) = ENTITY_TILE_DIRS.iter().find_map(|dir| {
-                let stem = name
-                    .strip_prefix("assets/minecraft/textures/")?
-                    .strip_prefix(dir)?
-                    .strip_suffix(".png")?;
-                (!stem.is_empty() && !stem.contains('/')).then(|| format!("{dir}{stem}"))
-            }) else {
-                continue;
-            };
+        let textures = names
+            .iter()
+            .filter_map(|name| Some((name.as_str(), entity_tile_name(name)?)))
+            .collect();
+        let (bases, companions) = split_companions(textures);
+        let mut entities = Vec::with_capacity(bases.len());
+        for (name, tile) in bases {
             match decode_png(&self.read(name)?) {
-                Ok(image) => tiles.push((tile, square_entity_tile(image))),
+                Ok(image) => entities.push((tile.to_string(), image)),
                 Err(e) => log::warn!("skipping texture {name}: {e}"),
             }
         }
+        let companions = self.read_companions(companions, &entities)?;
+        tiles.extend(
+            entities
+                .into_iter()
+                .chain(companions)
+                .map(|(tile, image)| (tile, square_entity_tile(image))),
+        );
         pack_atlas(tiles)
     }
 
@@ -1124,6 +1149,29 @@ fn texture_stem<'a>(name: &'a str, dir: &str) -> Option<&'a str> {
     (!stem.is_empty() && !stem.contains('/')).then_some(stem)
 }
 
+/// The atlas tile name of an entity texture file, like `entity/chest/normal`.
+fn entity_tile_name(name: &str) -> Option<&str> {
+    let tile = name
+        .strip_prefix("assets/minecraft/textures/")?
+        .strip_suffix(".png")?;
+    ENTITY_TILE_DIRS
+        .iter()
+        .filter_map(|dir| tile.strip_prefix(dir))
+        .any(|stem| !stem.is_empty() && !stem.contains('/'))
+        .then_some(tile)
+}
+
+/// Texture files as their path and tile name.
+type TexturePaths<'a> = Vec<(&'a str, &'a str)>;
+
+/// Splits the textures into the ones that get a tile and their `_n` and `_s` companions.
+fn split_companions(textures: TexturePaths<'_>) -> (TexturePaths<'_>, TexturePaths<'_>) {
+    let stems: FxHashSet<&str> = textures.iter().map(|(_, stem)| *stem).collect();
+    textures
+        .into_iter()
+        .partition(|(_, stem)| !atlas::is_companion(stem, |base| stems.contains(base)))
+}
+
 pub fn encode_png(image: &Image) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, image.width, image.height);
@@ -1249,6 +1297,33 @@ fn decode_textures(
     }
     decode_batch(batch, &mut tiles, &mut used, budget)?;
     Ok(tiles)
+}
+
+/// `decode_textures` for `_n` and `_s` textures. The game can do without them, so the ones that
+/// cannot be read or do not fit the budget are skipped.
+fn decode_companions(
+    files: impl Iterator<Item = Result<TextureFile>>,
+    budget: usize,
+    batch_limit: u64,
+) -> Result<Vec<(String, Image)>> {
+    let mut used = 0u64;
+    let files = files.filter_map(|file| match file {
+        Ok(file) => {
+            // The decode cost counts every pixel twice.
+            let size = png_decode_cost(&file.2) / 2;
+            if used + size > budget as u64 {
+                log::warn!("skipping texture {}: over the texture budget", file.0);
+                return None;
+            }
+            used += size;
+            Some(Ok(file))
+        }
+        Err(e) => {
+            log::warn!("skipping a normal or specular texture: {e}");
+            None
+        }
+    });
+    decode_textures(files, budget, batch_limit)
 }
 
 fn decode_batch(
@@ -1524,6 +1599,65 @@ mod tests {
             decode_textures(files(3, 4), each * 3 - 1, u64::MAX),
             Err(Error::InvalidResourcePack(_))
         ));
+    }
+
+    #[test]
+    fn companions_over_the_budget_or_unreadable_are_skipped() {
+        let each = 4 * 4 * 4;
+        let missing = std::iter::once_with(|| Err(Error::MissingFile("x_n.png".into())));
+        let list = missing.chain(files(3, 4));
+        let tiles = decode_companions(list, each * 3 - 1, u64::MAX).unwrap();
+        assert_eq!(stems(&tiles), ["t0", "t1"]);
+    }
+
+    #[test]
+    fn entity_textures_bring_their_companions() {
+        let image = |w: u32, h: u32, v: u8| {
+            encode(
+                w,
+                h,
+                png::ColorType::Rgba,
+                png::BitDepth::Eight,
+                None,
+                &vec![v; (w * h * 4) as usize],
+            )
+        };
+        let dir = "assets/minecraft/textures/";
+        let tmp = TempDir::new();
+        write_jar(
+            &tmp.0,
+            "v",
+            &[
+                (&format!("{dir}block/stone.png"), image(4, 4, 1)),
+                (&format!("{dir}block/stone_s.png"), image(4, 4, 2)),
+                (&format!("{dir}block/bad.png"), b"not a png".to_vec()),
+                (&format!("{dir}block/bad_n.png"), image(4, 4, 3)),
+                (&format!("{dir}entity/chest/normal.png"), image(4, 4, 4)),
+                (&format!("{dir}entity/chest/normal_n.png"), image(4, 4, 5)),
+                (&format!("{dir}entity/signs/oak.png"), image(4, 2, 6)),
+                (&format!("{dir}entity/signs/oak_n.png"), image(8, 4, 7)),
+            ],
+        );
+        let atlas = MinecraftDir::at(&tmp.0)
+            .version("v")
+            .unwrap()
+            .block_atlas_with_entities()
+            .unwrap();
+        let mut keys: Vec<_> = atlas.tiles.keys().cloned().collect();
+        keys.sort();
+        assert_eq!(keys, ["entity/chest/normal", "entity/signs/oak", "stone"]);
+        let first_pixel = |image: &Image, name: &str| {
+            let rect = atlas.tiles[name];
+            let x = (rect.u0 * image.width as f32 - 0.5).round() as usize;
+            let y = (rect.v0 * image.height as f32 - 0.5).round() as usize;
+            image.rgba[(y * image.width as usize + x) * 4]
+        };
+        let normals = atlas.normals.as_deref().unwrap();
+        assert_eq!(first_pixel(normals, "entity/chest/normal"), 5);
+        assert_eq!(first_pixel(normals, "entity/signs/oak"), 7);
+        assert_eq!(first_pixel(normals, "stone"), FLAT_NORMAL[0]);
+        let specular = atlas.specular.as_deref().unwrap();
+        assert_eq!(first_pixel(specular, "stone"), 2);
     }
 
     #[test]

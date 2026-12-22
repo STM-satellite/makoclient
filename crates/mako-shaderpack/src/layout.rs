@@ -2,6 +2,8 @@
 //! Also the types for what a pack asks of the renderer: buffer formats, blending, shadows and its properties.
 
 use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
+use std::sync::Arc;
 
 /// `@group` of the uniform block.
 pub const GLOBALS_GROUP: u32 = 0;
@@ -37,13 +39,38 @@ pub const SHADOWCOLOR0_BINDING: u32 = 28;
 pub const SHADOWCOLOR_COUNT: u32 = 2;
 /// Compares with `shadowtexN`: 1 where the reference is less than or equal to the depth.
 pub const SHADOW_CMP_SAMPLER_BINDING: u32 = 30;
+/// `normals`: the `_n` textures of a resource pack, with the same places as in `texture`.
+pub const NORMALS_BINDING: u32 = 31;
+/// `specular`: the same for the `_s` textures.
+pub const SPECULAR_BINDING: u32 = 32;
+// The renderer has two more samplers of its own at 33 and 34.
 
 /// All textures of [`TEXTURES_GROUP`]. A program only reads those in [`crate::CompiledProgram::textures`].
 pub const SAMPLED_TEXTURE_COUNT: u32 =
-    COLORTEX_TOTAL + DEPTHTEX_COUNT + SHADOWTEX_COUNT + SHADOWCOLOR_COUNT + 3;
+    COLORTEX_TOTAL + DEPTHTEX_COUNT + SHADOWTEX_COUNT + SHADOWCOLOR_COUNT + 5;
 /// The `max_sampled_textures_per_shader_stage` the layout has to fit in.
 pub const MAX_SAMPLED_TEXTURES: u32 = 32;
 const _: () = assert!(SAMPLED_TEXTURE_COUNT <= MAX_SAMPLED_TEXTURES);
+
+/// The side of `noisetex` if the pack has no `const int noiseTextureResolution`.
+pub const DEFAULT_NOISE_RESOLUTION: u32 = 256;
+/// What `noiseTextureResolution` is clamped to.
+pub const NOISE_RESOLUTIONS: RangeInclusive<u32> = 16..=2048;
+
+/// A picture from the pack's own files that takes the place of a sampler (`texture.<stage>.<sampler>`). It has no
+/// binding of its own: [`crate::CompiledProgram::custom_textures`] says which one it is read from. Its first row is
+/// at v = 0, also where it replaces a render target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomTexture {
+    /// Below `shaders/`.
+    pub path: String,
+    /// The PNG file as it is in the pack.
+    pub png: Arc<[u8]>,
+    /// Linear filtering and not nearest, from `<path>.mcmeta`.
+    pub blur: bool,
+    /// Clamped to the edge and not repeated.
+    pub clamp: bool,
+}
 
 /// The most attachments a program can draw to.
 pub const MAX_DRAW_BUFFERS: usize = 8;
@@ -642,18 +669,20 @@ mod tests {
         let mut bindings: Vec<u32> = (0..COLORTEX_TOTAL).filter_map(colortex_binding).collect();
         bindings.extend(DEPTHTEX0_BINDING..DEPTHTEX0_BINDING + DEPTHTEX_COUNT);
         bindings.extend([TEXTURE_BINDING, LIGHTMAP_BINDING, NOISETEX_BINDING]);
+        bindings.extend([NORMALS_BINDING, SPECULAR_BINDING]);
         bindings.extend(SHADOWTEX0_BINDING..SHADOWTEX0_BINDING + SHADOWTEX_COUNT);
         bindings.extend(SHADOWCOLOR0_BINDING..SHADOWCOLOR0_BINDING + SHADOWCOLOR_COUNT);
         assert_eq!(bindings.len(), SAMPLED_TEXTURE_COUNT as usize);
+        assert_eq!(SAMPLED_TEXTURE_COUNT, 28);
         bindings.extend([
             LINEAR_SAMPLER_BINDING,
             NEAREST_SAMPLER_BINDING,
             SHADOW_CMP_SAMPLER_BINDING,
         ]);
         // The renderer's own.
-        bindings.extend([16, 17]);
+        bindings.extend([16, 17, 33, 34]);
         bindings.sort_unstable();
-        assert_eq!(bindings, (0..=30).collect::<Vec<_>>());
+        assert_eq!(bindings, (0..=34).collect::<Vec<_>>());
     }
 
     #[test]

@@ -2161,6 +2161,7 @@ impl Renderer {
         if let (Some(glsl), Some(frame), true) = (&mut self.glsl, &self.shader_frame, run_glsl) {
             let (view, proj) = camera.relative_view_and_proj(aspect, bob, far);
             let [sun, moon] = self.sky.body_views().clone();
+            let [normals, specular] = self.world.companions(glsl.reads_companions());
             shadow_view = glsl.prepare(
                 &self.device,
                 &self.queue,
@@ -2188,6 +2189,8 @@ impl Renderer {
                 &self.world.lighting(),
                 Sources {
                     atlas: self.world.atlas_view().clone(),
+                    normals,
+                    specular,
                     sheet: self.entity_renderer.pack_sheet().clone(),
                     tiles: self.tiles.sheet_view().clone(),
                     sun,
@@ -4195,6 +4198,153 @@ void main() { gl_FragColor = texture2D(texture, uv) * tint; }";
         let beside = pixel(&image, &camera, Vec3::new(11.0, 61.0, 8.5))?;
         println!("below {below:?}, beside {beside:?}");
         assert!(below[0] < 2 && beside[0] > 253, "{below:?} {beside:?}");
+        Ok(())
+    }
+
+    /// The stock test atlas, where every normal is `normal` and there is no specular one.
+    fn atlas_with_normals(normal: [u8; 4]) -> BlockAtlas {
+        let mut atlas = crate::atlas::checker_atlas();
+        let texels = atlas.image.rgba.len() / 4;
+        atlas.normals = Some(Arc::new(Image {
+            rgba: normal.repeat(texels),
+            ..atlas.image.clone()
+        }));
+        atlas
+    }
+
+    /// Red, green / blue, white: its first row is at v = 0.
+    fn picture() -> Result<Vec<u8>, String> {
+        let rgba = [
+            [255, 0, 0, 255],
+            [0, 255, 0, 255],
+            [0, 0, 255, 255],
+            [255; 4],
+        ];
+        mako_assets::encode_png(&Image {
+            width: 2,
+            height: 2,
+            rgba: rgba.concat(),
+        })
+        .map_err(|error| error.to_string())
+    }
+
+    /// `lit` is the terrain's `gl_FragColor` and `last` that of `final`, which has a picture as `gaux2`.
+    fn pictured_glsl(name: &str, lit: &str, last: &str) -> Result<Arc<ProgramSet>, String> {
+        let lit = format!(
+            "{VARYINGS}const int noiseTextureResolution = 64;
+uniform sampler2D texture; uniform sampler2D normals; uniform sampler2D specular; uniform sampler2D noisetex;
+void main() {{ gl_FragColor = {lit}; }}"
+        );
+        let last = format!(
+            "#version 120
+varying vec2 uv; uniform sampler2D colortex0; uniform sampler2D gaux2; uniform sampler2D depthtex1;
+uniform sampler2D normals; uniform sampler2D specular; uniform sampler2D noisetex;
+void main() {{ gl_FragColor = {last}; }}"
+        );
+        let properties = "texture.composite.gaux2=tex/a.png\ntexture.composite.depthtex1=tex/b.png
+texture.gbuffers.noisetex=tex/b.png\n";
+        let picture = picture()?;
+        let files: [(&str, &[u8]); 8] = [
+            ("gbuffers_terrain.vsh", VERTEX.as_bytes()),
+            ("gbuffers_terrain.fsh", lit.as_bytes()),
+            ("final.vsh", SCREEN_VERTEX.as_bytes()),
+            ("final.fsh", last.as_bytes()),
+            ("shaders.properties", properties.as_bytes()),
+            ("tex/a.png", &picture),
+            ("tex/b.png", &picture),
+            (
+                "tex/b.png.mcmeta",
+                br#"{"texture":{"blur":true,"clamp":true}}"#,
+            ),
+        ];
+        crate::glsl::fixtures::load_bytes(name, &files)
+    }
+
+    const ALL_LIT: &str = "texture2D(texture, uv) * texture2D(normals, uv) + texture2D(specular, uv) + texture2D(noisetex, uv)";
+    const ALL_LAST: &str = "texture2D(colortex0, uv) + texture2D(gaux2, uv) + texture2D(depthtex1, uv) \
+        + texture2D(normals, uv) + texture2D(specular, uv) + texture2D(noisetex, uv)";
+
+    #[test]
+    fn a_glsl_pack_reads_its_pictures_and_the_companions_of_the_atlas() -> Result<(), String> {
+        use crate::glsl::fixtures::check_images;
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?;
+        let camera = furnish(&mut renderer);
+        renderer.set_shaders(shader_frame(pictured_glsl("pictured", ALL_LIT, ALL_LAST)?));
+        assert_eq!(renderer.shader_error(), None);
+        assert!(renderer.capture(&camera).is_ok());
+        let glsl = renderer.glsl.as_ref().ok_or("not running")?;
+        check_images(glsl, Some(64), &[(2, 2), (2, 2)], [false, false]);
+
+        renderer
+            .set_block_atlas(&atlas_with_normals([128, 128, 255, 255]))
+            .map_err(|error| error.to_string())?;
+        assert!(renderer.capture(&camera).is_ok());
+        let glsl = renderer.glsl.as_ref().ok_or("not running")?;
+        check_images(glsl, Some(64), &[(2, 2), (2, 2)], [true, false]);
+        assert_eq!(renderer.shader_error(), None);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn pictures_and_companions_look_as_they_should() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        let camera = furnish(&mut renderer);
+        let normal = [10, 200, 30, 255];
+        renderer
+            .set_block_atlas(&atlas_with_normals(normal))
+            .map_err(|error| error.to_string())?;
+        let mut shot = |name: &str, lit: &str, last: &str| -> Result<Image, String> {
+            renderer.set_shaders(shader_frame(pictured_glsl(name, lit, last)?));
+            if let Some(error) = renderer.shader_error() {
+                return Err(error.to_owned());
+            }
+            renderer
+                .capture(&camera)
+                .map_err(|error| error.to_string())?;
+            let shown = renderer.capture(&camera);
+            shown.map_err(|error| error.to_string())
+        };
+        let at = |image: &Image, x: f32, y: f32| -> [u8; 3] {
+            let x = (image.width as f32 * x) as usize;
+            let y = (image.height as f32 * y) as usize;
+            let i = (y * image.width as usize + x) * 4;
+            [image.rgba[i], image.rgba[i + 1], image.rgba[i + 2]]
+        };
+        // v = 0 is at the bottom of the screen. Sharp and repeated, as `a.png` has no `.mcmeta`.
+        let tiled = shot(
+            "tiled",
+            "vec4(1.0)",
+            "vec4(texture2D(gaux2, uv * 2.0).rgb, 1.0)",
+        )?;
+        for (x, y) in [(0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5)] {
+            assert_eq!(at(&tiled, x + 0.1, y + 0.4), [255, 0, 0]);
+            assert_eq!(at(&tiled, x + 0.4, y + 0.4), [0, 255, 0]);
+            assert_eq!(at(&tiled, x + 0.1, y + 0.1), [0, 0, 255]);
+            assert_eq!(at(&tiled, x + 0.4, y + 0.1), [255, 255, 255]);
+        }
+        // Smooth and clamped, also in the place of a depth texture.
+        let smooth = shot(
+            "smooth",
+            "vec4(1.0)",
+            "vec4(texture2D(depthtex1, uv * 2.0).rgb, 1.0)",
+        )?;
+        assert_eq!(at(&smooth, 0.9, 0.1), [255, 255, 255]);
+        let middle = at(&smooth, 0.25, 0.98);
+        assert!(middle[0].abs_diff(128) < 24 && middle[1].abs_diff(128) < 24);
+        // Without an atlas there is nothing but the defaults.
+        let flat = shot(
+            "flat",
+            "vec4(1.0)",
+            "texture2D(normals, uv) + texture2D(specular, uv)",
+        )?;
+        assert_eq!(at(&flat, 0.5, 0.5), [128, 128, 255]);
+        let ground = shot(
+            "ground",
+            "vec4(texture2D(normals, uv).rgb, 1.0)",
+            "texture2D(colortex0, uv)",
+        )?;
+        assert_eq!(at(&ground, 0.5, 0.9), normal[..3]);
         Ok(())
     }
 

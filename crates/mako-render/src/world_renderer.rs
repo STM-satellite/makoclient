@@ -8,7 +8,7 @@ use mako_world::blocks::render_tables;
 use wgpu::util::DeviceExt;
 
 use crate::arena::FreeList;
-use crate::atlas::{TileMips, mip_chain};
+use crate::atlas::{TileMips, data_mip_chain, mip_chain};
 use crate::cull::{GpuCull, Record};
 use crate::daylight::FogUniform;
 use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
@@ -350,6 +350,8 @@ pub struct WorldRenderer {
     end_light: bool,
     atlas_texture: wgpu::Texture,
     atlas_view: wgpu::TextureView,
+    /// The `_n` and the `_s` atlas, from when a shader pack first reads them.
+    companions: [Option<wgpu::TextureView>; 2],
     animator: Option<Animator>,
     tile_mips: TileMips,
     page_vertices: u32,
@@ -484,6 +486,48 @@ fn write_tile(
     );
 }
 
+/// A texture with the levels of `chain`. Its values are read as they are, not as sRGB.
+fn atlas_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    label: &str,
+    chain: &[Image],
+) -> wgpu::Texture {
+    let size = |image: &Image| wgpu::Extent3d {
+        width: image.width,
+        height: image.height,
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: chain.first().map(size).unwrap_or_default(),
+        mip_level_count: chain.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for (level, image) in chain.iter().enumerate() {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: level as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &image.rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(image.width * 4),
+                rows_per_image: Some(image.height),
+            },
+            size(image),
+        );
+    }
+    texture
+}
+
 fn atlas_view_and_sampler(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -492,41 +536,7 @@ fn atlas_view_and_sampler(
 ) -> (wgpu::Texture, wgpu::TextureView, wgpu::Sampler) {
     let chain = mip_chain(image, levels);
     let mip_level_count = chain.len() as u32;
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("block atlas"),
-        size: wgpu::Extent3d {
-            width: image.width,
-            height: image.height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    for (level, img) in chain.iter().enumerate() {
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: level as u32,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &img.rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(img.width * 4),
-                rows_per_image: Some(img.height),
-            },
-            wgpu::Extent3d {
-                width: img.width,
-                height: img.height,
-                depth_or_array_layers: 1,
-            },
-        );
-    }
+    let texture = atlas_texture(device, queue, "block atlas", &chain);
     let view = texture.create_view(&Default::default());
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("block atlas"),
@@ -884,6 +894,7 @@ impl WorldRenderer {
             end_light: false,
             atlas_texture,
             atlas_view,
+            companions: [None, None],
             animator: None,
             tile_mips: TileMips::default(),
             page_vertices,
@@ -1109,6 +1120,39 @@ impl WorldRenderer {
 
     pub fn atlas_view(&self) -> &wgpu::TextureView {
         &self.atlas_view
+    }
+
+    /// The `_n` and the `_s` textures of the atlas, each only if it is `wanted` and there are any.
+    pub(crate) fn companions(&mut self, wanted: [bool; 2]) -> [Option<wgpu::TextureView>; 2] {
+        let Self {
+            atlas,
+            companions,
+            device,
+            queue,
+            terrain,
+            ..
+        } = self;
+        let images = [
+            ("block normals", &atlas.normals),
+            ("block specular", &atlas.specular),
+        ];
+        for ((slot, wanted), (label, image)) in companions.iter_mut().zip(wanted).zip(images) {
+            if !wanted {
+                *slot = None;
+                continue;
+            }
+            let base = &atlas.image;
+            let image = image.as_ref().filter(|image| {
+                (image.width, image.height) == (base.width, base.height)
+                    && image.rgba.len() == base.rgba.len()
+            });
+            if let (None, Some(image)) = (&*slot, image) {
+                let chain = data_mip_chain(image, terrain.mipmap_levels);
+                let texture = atlas_texture(device, queue, label, &chain);
+                *slot = Some(texture.create_view(&Default::default()));
+            }
+        }
+        companions.clone()
     }
 
     pub fn light_params(&self) -> [f32; 4] {
@@ -1411,6 +1455,7 @@ impl WorldRenderer {
         );
         self.atlas_texture = texture;
         self.atlas_view = view;
+        self.companions = [None, None];
     }
 
     pub fn set_tile_table(&mut self, tiles: Vec<[f32; 4]>) {

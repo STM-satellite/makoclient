@@ -1,11 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::error::{Fault, ShaderPackError};
 use crate::files::{PackFiles, valid_pack_name};
 use crate::layout::{
-    COLORTEX_TOTAL, CustomUniformSlot, OptionValues, SHADOWCOLOR_COUNT, SHADOWCOLOR0_BINDING,
-    SHADOWTEX0_BINDING, ShadowConfig,
+    COLORTEX_TOTAL, CustomTexture, CustomUniformSlot, DEFAULT_NOISE_RESOLUTION, OptionValues,
+    SHADOWCOLOR_COUNT, SHADOWCOLOR0_BINDING, SHADOWTEX0_BINDING, ShadowConfig,
 };
 use crate::lex::lex;
 use crate::options::{Language, OptionDef, scan_options};
@@ -13,8 +14,8 @@ use crate::preprocess::{Preprocessed, preprocess, program_enabled, program_path,
 use crate::properties::{BlockIds, Properties};
 pub use crate::translate::BufferSettings;
 use crate::translate::{
-    DEFAULT_VERTEX, Directives, TranslateOptions, directives, read_shadow, read_vertex_mipmaps,
-    translate,
+    DEFAULT_VERTEX, Directives, TranslateOptions, directives, read_noise_resolution, read_shadow,
+    read_vertex_mipmaps, translate,
 };
 
 /// Set to `1` to write the translated programs to `shaderpacks/_debug/<pack>/`.
@@ -186,6 +187,9 @@ pub struct CompiledProgram {
     pub textures: Vec<u32>,
     /// Those of `textures` that are depth textures, read with the comparison sampler.
     pub comparisons: Vec<u32>,
+    /// The bindings among `textures` that read a picture of the pack instead, with its index in
+    /// [`CompiledPack::custom_textures`].
+    pub custom_textures: BTreeMap<u32, usize>,
     /// Things that were left out, for the log.
     pub warnings: Vec<String>,
 }
@@ -203,6 +207,10 @@ pub struct CompiledPack {
     pub shadow: ShadowConfig,
     pub properties: Properties,
     pub block_ids: BlockIds,
+    /// Only those that some program reads.
+    pub custom_textures: Vec<CustomTexture>,
+    /// `noiseTextureResolution`, within [`crate::layout::NOISE_RESOLUTIONS`].
+    pub noise_resolution: u32,
 }
 
 /// A program before its translation, which needs the settings of all of them.
@@ -211,6 +219,14 @@ struct Source {
     vertex: Preprocessed,
     fragment: Preprocessed,
     found: Directives,
+}
+
+/// What the translation of one program needs to know about the whole pack.
+struct Shared<'a> {
+    shadow: &'a ShadowConfig,
+    custom: &'a [CustomUniformSlot],
+    /// [`TranslateOptions::overridden`], for this program.
+    overridden: &'a BTreeSet<u32>,
 }
 
 /// The program that a fragment shader's path is for, and its folder's dimension.
@@ -303,6 +319,7 @@ impl ShaderPack {
         let properties = self.properties(options)?;
         let mut buffers = BTreeMap::new();
         let mut shadow = ShadowConfig::default();
+        let mut noise_resolution = DEFAULT_NOISE_RESOLUTION;
         let mut sources = Vec::new();
         for program in programs_in(&self.files, options.dimension) {
             let (values, dimension) = (&options.options, options.dimension);
@@ -320,17 +337,41 @@ impl ShaderPack {
                 .map_err(|fault| fault.in_pack(&self.name))?;
             let Some(source) = source else { continue };
             read_shadow(&source.fragment, &mut shadow);
+            read_noise_resolution(&source.vertex, &mut noise_resolution);
+            read_noise_resolution(&source.fragment, &mut noise_resolution);
             if !program.draws_shadow_colors() {
                 merge_settings(&source.found, &mut buffers);
             }
             sources.push(source);
         }
         let custom = properties.custom_slots();
+        let pictures = self.pictures(&properties);
+        let mut custom_textures: Vec<CustomTexture> = Vec::new();
         let mut programs = Vec::with_capacity(sources.len());
         for source in sources {
-            let compiled = self
-                .program(source, (&shadow, custom.as_slice()), options)
+            let mut overrides = properties.textures_for(source.program);
+            overrides.retain(|_, path| pictures.contains_key(*path));
+            let overridden: BTreeSet<u32> = overrides.keys().copied().collect();
+            let shared = Shared {
+                shadow: &shadow,
+                custom: &custom,
+                overridden: &overridden,
+            };
+            let mut compiled = self
+                .program(source, &shared, options)
                 .map_err(|fault| fault.in_pack(&self.name))?;
+            for (binding, path) in overrides {
+                if let Some(png) = pictures.get(path)
+                    && self.reads_picture(&mut compiled, binding, path)
+                {
+                    let known = custom_textures.iter().position(|known| known.path == path);
+                    let index = known.unwrap_or(custom_textures.len());
+                    if known.is_none() {
+                        custom_textures.push(self.custom_texture(path, png));
+                    }
+                    compiled.custom_textures.insert(binding, index);
+                }
+            }
             programs.push(compiled);
         }
         let mipmap_enabled = std::array::from_fn(|n| {
@@ -345,7 +386,58 @@ impl ShaderPack {
             shadow,
             properties,
             block_ids: self.block_ids(options)?,
+            custom_textures,
+            noise_resolution,
         })
+    }
+
+    /// The files that the `texture.` lines name, by path, as far as the pack has them.
+    fn pictures<'a>(&self, properties: &'a Properties) -> BTreeMap<&'a str, Arc<[u8]>> {
+        let paths: BTreeSet<&str> = properties.textures.values().map(String::as_str).collect();
+        let mut pictures = BTreeMap::new();
+        for path in paths {
+            match self.files.read_bytes(path) {
+                Some(png) => {
+                    pictures.insert(path, png);
+                }
+                None => log::warn!(
+                    "shader pack {}: there is no {path} for a custom texture",
+                    self.name
+                ),
+            }
+        }
+        pictures
+    }
+
+    /// Whether the program reads the picture at `path` from `binding`, which is not possible for a depth texture.
+    fn reads_picture(&self, program: &mut CompiledProgram, binding: u32, path: &str) -> bool {
+        if program.comparisons.contains(&binding) {
+            let name = program.program.name();
+            let warning = format!("{path} cannot take the place of a texture that compares depths");
+            log::warn!("shader pack {}: {name}: {warning}", self.name);
+            program.warnings.push(warning);
+            return false;
+        }
+        program.textures.contains(&binding)
+    }
+
+    /// With what `<path>.mcmeta` says about it, if there is one.
+    fn custom_texture(&self, path: &str, png: &Arc<[u8]>) -> CustomTexture {
+        let meta = self.files.get(&format!("{path}.mcmeta")).unwrap_or("null");
+        let meta: serde_json::Value = serde_json::from_str(meta).unwrap_or_else(|error| {
+            log::warn!("shader pack {}: {path}.mcmeta: {error}", self.name);
+            serde_json::Value::Null
+        });
+        let on = |name: &str| {
+            let value = meta.get("texture").and_then(|texture| texture.get(name));
+            value.and_then(serde_json::Value::as_bool) == Some(true)
+        };
+        CustomTexture {
+            path: path.to_owned(),
+            png: Arc::clone(png),
+            blur: on("blur"),
+            clamp: on("clamp"),
+        }
     }
 
     fn source(&self, program: Program, options: &CompileOptions) -> Result<Option<Source>, Fault> {
@@ -388,15 +480,16 @@ impl ShaderPack {
     fn program(
         &self,
         source: Source,
-        (shadow, custom): (&ShadowConfig, &[CustomUniformSlot]),
+        shared: &Shared,
         options: &CompileOptions,
     ) -> Result<CompiledProgram, Fault> {
         let name = source.program.name();
         let settings = TranslateOptions {
             attachments: &source.found.attachments,
-            shadow,
+            shadow: shared.shadow,
             fullscreen: source.program.is_fullscreen(),
-            custom,
+            custom: shared.custom,
+            overridden: shared.overridden,
         };
         let mut dump = |file: &str, text: &str| self.dump(options, name, file, text);
         let translated = translate(source.vertex, source.fragment, &settings, &mut dump)?;
@@ -414,6 +507,7 @@ impl ShaderPack {
             vertex_inputs: translated.vertex_inputs,
             textures: translated.textures,
             comparisons: translated.comparisons,
+            custom_textures: BTreeMap::new(),
             warnings,
         })
     }
@@ -519,6 +613,147 @@ void main() { gl_FragColor = texture2D(texture, texcoord); }";
             let name = program.program.name();
             assert_eq!(flipped, program.program.is_fullscreen(), "{name}");
         }
+        Ok(())
+    }
+
+    fn with_pictures(
+        files: &[(&str, &str)],
+        pictures: &[(&str, &[u8])],
+    ) -> Result<CompiledPack, ShaderPackError> {
+        let files = PackFiles::from_texts(files);
+        let files = pictures
+            .iter()
+            .fold(files, |files, (path, png)| files.with_bytes(path, png));
+        ShaderPack::new("test", files).compile(&CompileOptions::default())
+    }
+
+    #[test]
+    fn pictures_take_the_place_of_samplers() -> Result<(), ShaderPackError> {
+        let read = "uniform sampler2D gaux2; varying vec2 texcoord;
+void main() { gl_FragColor = texture2D(gaux2, texcoord); }";
+        let both = "uniform sampler2D colortex5; uniform sampler2D noisetex; varying vec2 texcoord;
+void main() { gl_FragColor = texture2D(colortex5, texcoord) + texture2D(noisetex, texcoord); }";
+        let files = [
+            ("gbuffers_water.fsh", both),
+            ("deferred.fsh", read),
+            ("composite.fsh", read),
+            ("final.fsh", both),
+            (
+                "shaders.properties",
+                "texture.deferred.gaux2=lut.png\ntexture.gbuffers.colortex5=/lut.png\n\
+                 texture.noise=textures/noise.png\ntexture.final.gaux2=textures/broken.png\n\
+                 texture.final.gaux3=unread.png\ntexture.composite.gaux2=gone.png\n",
+            ),
+            (
+                "lut.png.mcmeta",
+                r#"{"texture":{"blur":true,"clamp":true}}"#,
+            ),
+            ("textures/noise.png.mcmeta", r#"{"texture":{"blur":true}}"#),
+            ("textures/broken.png.mcmeta", r#"{"texture":{"blur":true"#),
+        ];
+        let pictures: [(&str, &[u8]); 4] = [
+            ("lut.png", &[1]),
+            ("textures/noise.png", &[2]),
+            ("textures/broken.png", &[3]),
+            ("unread.png", &[4]),
+        ];
+        let pack = with_pictures(&files, &pictures)?;
+        let custom = |path: &str, png: &[u8], blur, clamp| CustomTexture {
+            path: path.to_owned(),
+            png: png.into(),
+            blur,
+            clamp,
+        };
+        let expected = [
+            custom("lut.png", &[1], true, true),
+            custom("textures/noise.png", &[2], true, false),
+            custom("textures/broken.png", &[3], false, false),
+        ];
+        assert_eq!(pack.custom_textures, expected);
+        // Pictures are read as they are, and the render target upside down.
+        for (index, name, custom, flipped) in [
+            (0, "gbuffers_water", &[(5, 0), (13, 1)][..], false),
+            (1, "deferred", &[(5, 0)], false),
+            (2, "composite", &[], true),
+            (3, "final", &[(5, 2), (13, 1)], false),
+        ] {
+            let program = &pack.programs[index];
+            assert_eq!(program.program.name(), name);
+            let found: Vec<_> = program.custom_textures.clone().into_iter().collect();
+            assert_eq!(found, custom, "{name}");
+            let wgsl = &program.fragment_wgsl;
+            assert_eq!(wgsl.contains("mako_uv"), flipped, "{name}: {wgsl}");
+            assert!(program.warnings.is_empty(), "{name}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn pictures_replace_the_source_and_depth() -> Result<(), ShaderPackError> {
+        let source =
+            "uniform sampler2D texture; uniform sampler2D depthtex0; varying vec2 texcoord;
+uniform sampler2D shadowtex1;
+void main() { gl_FragColor = texture2D(texture, texcoord) + texture2D(depthtex0, texcoord)
+    + texture2D(shadowtex1, texcoord); }";
+        let compared = "uniform sampler2DShadow shadowtex1;
+void main() { gl_FragColor = shadow2D(shadowtex1, vec3(0.5)); }";
+        let files = [
+            ("composite.fsh", source),
+            ("composite1.fsh", compared),
+            (
+                "shaders.properties",
+                "texture.composite.texture=a.png\ntexture.composite.depthtex0=a.png\n\
+                 texture.composite.shadowtex1=a.png\n",
+            ),
+        ];
+        let pack = with_pictures(&files, &[("a.png", &[1])])?;
+        assert_eq!(pack.custom_textures.len(), 1);
+        let [first, second] = &pack.programs[..] else {
+            panic!("not two programs");
+        };
+        let custom = BTreeMap::from([(8, 0), (11, 0), (27, 0)]);
+        assert_eq!(first.custom_textures, custom);
+        assert!(!first.fragment_wgsl.contains("mako_uv"));
+        assert!(first.warnings.is_empty());
+        // A picture has no depth to compare with.
+        assert_eq!(second.comparisons, [27]);
+        assert!(second.custom_textures.is_empty());
+        assert!(second.fragment_wgsl.contains("mako_uv"));
+        assert_eq!(second.warnings.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn packs_choose_the_size_of_the_noise() -> Result<(), ShaderPackError> {
+        let size = |files: &[(&str, &str)]| -> Result<u32, ShaderPackError> {
+            Ok(compile(files, &CompileOptions::default())?.noise_resolution)
+        };
+        assert_eq!(size(&[("final.fsh", MAIN)])?, 256);
+        for (value, expected) in [
+            ("512", 512),
+            ("(64)", 64),
+            ("1", 16),
+            ("0", 16),
+            ("-5", 16),
+            ("99999", 2048),
+            ("2147483647", 2048),
+        ] {
+            let source = format!("const int noiseTextureResolution = {value};\n{MAIN}");
+            assert_eq!(size(&[("final.fsh", &source)])?, expected, "{value}");
+        }
+        let with = |value: u32| format!("const int noiseTextureResolution = {value};\n{MAIN}");
+        let (first, last) = (with(64), with(128));
+        let vertex = "const int noiseTextureResolution = 1024;
+void main() { gl_Position = ftransform(); }";
+        // The last program decides, and one that does not say anything changes nothing.
+        let both = [("composite.fsh", first.as_str()), ("final.fsh", &last)];
+        assert_eq!(size(&both)?, 128);
+        assert_eq!(size(&[("composite.fsh", &first), ("final.fsh", MAIN)])?, 64);
+        let stages = [("final.fsh", MAIN), ("final.vsh", vertex)];
+        assert_eq!(size(&stages)?, 1024);
+        // Not in code that is left out.
+        let off = format!("#if 0\nconst int noiseTextureResolution = 64;\n#endif\n{MAIN}");
+        assert_eq!(size(&[("final.fsh", &off)])?, 256);
         Ok(())
     }
 

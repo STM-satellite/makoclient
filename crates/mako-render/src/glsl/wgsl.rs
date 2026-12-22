@@ -8,10 +8,14 @@ use std::ops::Range;
 
 use mako_shaderpack::CompiledProgram;
 use mako_shaderpack::layout::{
-    FRAGMENT_ENTRY, PackProperties, TEXTURES_GROUP, VERTEX_ENTRY, vertex,
+    CustomTexture, FRAGMENT_ENTRY, LIGHTMAP_BINDING, NOISETEX_BINDING, PackProperties,
+    TEXTURES_GROUP, VERTEX_ENTRY, vertex,
 };
 
-use super::{REPEAT_SAMPLER_BINDING, SMOOTH_SAMPLER_BINDING};
+use super::{
+    PIXEL_REPEAT_SAMPLER_BINDING, PIXEL_SAMPLER_BINDING, REPEAT_SAMPLER_BINDING,
+    SMOOTH_SAMPLER_BINDING,
+};
 
 const COMMON: &str = include_str!("common.wgsl");
 const PACK_VERTEX: &str = "mako_adapter_pack_vertex";
@@ -212,28 +216,59 @@ impl<'a> Entry<'a> {
     }
 }
 
-/// The lightmap and the noise need other samplers than the rest: the terrain atlas has to stay sharp, but light
-/// is smooth, and noise repeats.
-fn own_samplers(source: &str) -> String {
+/// Name and binding of a sampler that is not one of the translated program's own.
+type OwnSampler = (&'static str, u32);
+
+const SMOOTH: OwnSampler = ("mako_adapter_smooth", SMOOTH_SAMPLER_BINDING);
+const REPEAT: OwnSampler = ("mako_adapter_repeat", REPEAT_SAMPLER_BINDING);
+
+/// The sampler for a picture of the pack.
+fn picture_sampler(blur: bool, clamp: bool) -> OwnSampler {
+    match (blur, clamp) {
+        (true, true) => SMOOTH,
+        (true, false) => REPEAT,
+        (false, true) => ("mako_adapter_pixel", PIXEL_SAMPLER_BINDING),
+        (false, false) => ("mako_adapter_pixel_repeat", PIXEL_REPEAT_SAMPLER_BINDING),
+    }
+}
+
+/// What the module calls the texture at `binding`, if it has it.
+fn texture_name(source: &str, binding: u32) -> Option<&str> {
+    let place = format!("@group({TEXTURES_GROUP}) @binding({binding})");
+    let rest = source.get(source.find(&place)? + place.len()..)?;
+    let (name, _) = rest.trim_start().strip_prefix("var ")?.split_once(':')?;
+    Some(name.trim())
+}
+
+/// Some textures need other samplers than the rest: the terrain atlas has to stay sharp, but light is smooth, and
+/// noise repeats. For the pictures of the pack, itself says how to read them.
+fn own_samplers(source: &str, program: &CompiledProgram, pictures: &[CustomTexture]) -> String {
+    let own = [(LIGHTMAP_BINDING, SMOOTH), (NOISETEX_BINDING, REPEAT)];
+    let own = own
+        .into_iter()
+        .filter(|(binding, _)| !program.custom_textures.contains_key(binding));
+    let custom = program.custom_textures.iter().filter_map(|(binding, at)| {
+        let picture = pictures.get(*at)?;
+        Some((*binding, picture_sampler(picture.blur, picture.clamp)))
+    });
     let mut out = source.to_owned();
-    for (texture, sampler, binding) in [
-        (
-            "mako_tex_lightmap",
-            "mako_adapter_smooth",
-            SMOOTH_SAMPLER_BINDING,
-        ),
-        (
-            "mako_tex_noisetex",
-            "mako_adapter_repeat",
-            REPEAT_SAMPLER_BINDING,
-        ),
-    ] {
-        let used = format!("{texture}, mako_linear_sampler");
-        if out.contains(&used) {
+    let mut declared = Vec::new();
+    for (texture, (sampler, binding)) in own.chain(custom) {
+        let Some(texture) = texture_name(source, texture) else {
+            continue;
+        };
+        for known in ["mako_linear_sampler", "mako_nearest_sampler"] {
+            let used = format!("{texture}, {known}");
+            if !out.contains(&used) {
+                continue;
+            }
             out = out.replace(&used, &format!("{texture}, {sampler}"));
-            out += &format!(
-                "\n@group({TEXTURES_GROUP}) @binding({binding}) var {sampler}: sampler;\n"
-            );
+            if !declared.contains(&binding) {
+                declared.push(binding);
+                out += &format!(
+                    "\n@group({TEXTURES_GROUP}) @binding({binding}) var {sampler}: sampler;\n"
+                );
+            }
         }
     }
     out
@@ -248,10 +283,11 @@ fn free_location(members: &[Field<'_>]) -> u32 {
 /// The vertex and the fragment module of `program`, ready for a pipeline.
 pub(super) fn modules(
     program: &CompiledProgram,
+    pictures: &[CustomTexture],
     extras: Extras,
 ) -> Result<(String, String), String> {
     let unexpected = |stage| format!("the translated {stage} shader has an unexpected form");
-    let source = own_samplers(&program.vertex_wgsl);
+    let source = own_samplers(&program.vertex_wgsl, program, pictures);
     let entry =
         Entry::find(&source, "@vertex", VERTEX_ENTRY).ok_or_else(|| unexpected("vertex"))?;
     let (_, members) = entry.output.as_ref().ok_or_else(|| unexpected("vertex"))?;
@@ -339,7 +375,7 @@ fn {VERTEX_ENTRY}(in: MakoAdapterInput) -> MakoAdapterOutput {{
         values.join(", "),
     );
 
-    let source = own_samplers(&program.fragment_wgsl);
+    let source = own_samplers(&program.fragment_wgsl, program, pictures);
     let fragment = fragment_module(&source, extras.alpha_test, one_sided.then_some(free))
         .ok_or_else(|| unexpected("fragment"))?;
     Ok((vertex, fragment))
@@ -436,11 +472,51 @@ mod tests {
 
     #[test]
     fn the_lightmap_and_the_noise_get_their_own_samplers() {
-        let source = "textureSample(mako_tex_lightmap, mako_linear_sampler, uv) + \
+        let source = "@group(1) @binding(12) \nvar mako_tex_lightmap: texture_2d<f32>;
+@group(1) @binding(11) \nvar mako_tex_texture: texture_2d<f32>;
+textureSample(mako_tex_lightmap, mako_linear_sampler, uv) + \
                       textureSample(mako_tex_texture, mako_linear_sampler, uv)";
-        let made = own_samplers(source);
+        let made = own_samplers(source, &program(&[11, 12], &[]), &[]);
         assert!(made.contains("(mako_tex_lightmap, mako_adapter_smooth, uv)"));
         assert!(made.contains("(mako_tex_texture, mako_linear_sampler, uv)"));
         assert!(!made.contains("mako_adapter_repeat"));
+    }
+
+    fn program(textures: &[u32], custom: &[(u32, usize)]) -> CompiledProgram {
+        let program = mako_shaderpack::Program::Final;
+        let mut program = super::super::fixtures::program(program, &[0], textures);
+        program.custom_textures = custom.iter().copied().collect();
+        program
+    }
+
+    #[test]
+    fn pictures_get_the_samplers_they_ask_for() {
+        let picture = |blur, clamp| CustomTexture {
+            path: "a.png".into(),
+            png: Vec::new().into(),
+            blur,
+            clamp,
+        };
+        let pictures = [picture(false, false), picture(true, true)];
+        // naga puts a `_` after names that end in a digit.
+        let source = "@group(1) @binding(5) \nvar mako_tex_colortex5_: texture_2d<f32>;
+@group(1) @binding(13) \nvar mako_tex_noisetex: texture_2d<f32>;
+@group(1) @binding(8) \nvar mako_tex_depthtex0_: texture_2d<f32>;
+textureSample(mako_tex_colortex5_, mako_linear_sampler, a);
+textureSample(mako_tex_noisetex, mako_linear_sampler, a);
+textureSample(mako_tex_depthtex0_, mako_nearest_sampler, a);";
+        let program = program(&[5, 8, 13], &[(5, 0), (8, 1), (13, 1)]);
+        let made = own_samplers(source, &program, &pictures);
+        for text in [
+            "(mako_tex_colortex5_, mako_adapter_pixel_repeat, a)",
+            "(mako_tex_noisetex, mako_adapter_smooth, a)",
+            "(mako_tex_depthtex0_, mako_adapter_smooth, a)",
+            "@binding(33) var mako_adapter_pixel_repeat: sampler;",
+        ] {
+            assert!(made.contains(text), "{text}: {made}");
+        }
+        assert_eq!(made.matches("var mako_adapter_smooth").count(), 1);
+        assert_eq!(picture_sampler(false, true).1, PIXEL_SAMPLER_BINDING);
+        assert_eq!(picture_sampler(true, false), REPEAT);
     }
 }

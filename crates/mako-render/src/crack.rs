@@ -534,6 +534,8 @@ mod tests {
                 rgba,
             },
             tiles,
+            normals: None,
+            specular: None,
         }
     }
 

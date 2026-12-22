@@ -2,11 +2,14 @@
 
 use std::collections::BTreeMap;
 
+use crate::files::resolve;
 use crate::layout::{
     BlendFactor, BlendOverride, COLORTEX_TOTAL, CUSTOM_UNIFORM_SLOTS, CustomEntry,
     CustomUniformSlot, CustomUniformType, OptionValues, PackProperties, Screen, ScreenEntry,
 };
 use crate::options::{OptionDef, OptionKind};
+use crate::pack::Program;
+use crate::translate::texture_binding;
 
 /// How many profiles one profile can bring in, counting repeats.
 const MAX_PROFILE_PARTS: usize = 256;
@@ -53,6 +56,66 @@ pub struct Properties {
     pub pack: PackProperties,
     /// The `uniform.<type>.<name>` and `variable.<type>.<name>` lines, in the order of the file.
     pub custom: Vec<CustomEntry>,
+    /// The `texture.<stage>.<sampler>` lines: a path below `shaders/` by binding, whether the file exists or not.
+    pub(crate) textures: BTreeMap<(TextureStage, u32), String>,
+}
+
+/// The programs that a `texture.` line is for. Later ones go first where several cover a program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum TextureStage {
+    /// For `texture.noise`.
+    Any,
+    Gbuffers,
+    Shadow,
+    ShadowComposite,
+    Prepare,
+    Deferred,
+    Composite,
+    Only(Program),
+}
+
+impl TextureStage {
+    /// Names that are a stage and also a program mean the stage.
+    fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "gbuffers" => Self::Gbuffers,
+            "shadow" => Self::Shadow,
+            "shadowcomp" => Self::ShadowComposite,
+            "prepare" => Self::Prepare,
+            "deferred" => Self::Deferred,
+            "composite" => Self::Composite,
+            _ => Self::Only(Program::parse(name)?),
+        })
+    }
+
+    fn covers(self, program: Program) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Gbuffers => matches!(program, Program::Gbuffers(_) | Program::Shadow),
+            Self::Shadow => matches!(program, Program::Shadow | Program::ShadowComposite(_)),
+            Self::ShadowComposite => matches!(program, Program::ShadowComposite(_)),
+            Self::Prepare => matches!(program, Program::Prepare(_)),
+            Self::Deferred => matches!(program, Program::Deferred(_)),
+            Self::Composite => matches!(program, Program::Composite(_) | Program::Final),
+            Self::Only(only) => program == only,
+        }
+    }
+}
+
+/// What a `texture.` line says, or why it is left out. `target` is the key without `texture.`.
+fn texture_entry(target: &str, value: &str) -> Result<((TextureStage, u32), String), &'static str> {
+    let (stage, sampler) = if target == "noise" {
+        (TextureStage::Any, "noisetex")
+    } else {
+        let (stage, sampler) = target.split_once('.').ok_or("there is no sampler")?;
+        let stage = TextureStage::parse(stage).ok_or("the stage is unknown")?;
+        (stage, sampler)
+    };
+    let binding = texture_binding(sampler).ok_or("the sampler is unknown")?;
+    let png = value.to_ascii_lowercase().ends_with(".png") && !value.contains(char::is_whitespace);
+    let path = resolve("", value).filter(|_| png);
+    let path = path.ok_or("only PNG files in the pack are supported")?;
+    Ok(((stage, binding), path))
 }
 
 fn pairs(lines: &[String]) -> impl Iterator<Item = (&str, &str)> {
@@ -357,6 +420,14 @@ impl Properties {
             if let Some(((program, buffer), flip)) = flip {
                 this.flips.insert((program.to_owned(), buffer), flip);
             }
+            if let Some(target) = key.strip_prefix("texture.") {
+                match texture_entry(target, value) {
+                    Ok((place, path)) => {
+                        this.textures.insert(place, path);
+                    }
+                    Err(problem) => log::warn!("shaders.properties: {key}={value}: {problem}"),
+                }
+            }
         }
         for key in this.entries.keys() {
             if let Some(name) = key.strip_prefix("profile.") {
@@ -367,6 +438,18 @@ impl Properties {
         this.pack = pack_properties(&this.entries);
         this.custom = custom_entries(lines);
         this
+    }
+
+    /// The pictures a program reads instead of its usual textures: paths below `shaders/`, by binding.
+    pub(crate) fn textures_for(&self, program: Program) -> BTreeMap<u32, &str> {
+        let covering = self
+            .textures
+            .iter()
+            .filter(|((stage, _), _)| stage.covers(program));
+        // In order, so the more specific ones replace the others.
+        covering
+            .map(|((_, binding), path)| (*binding, path.as_str()))
+            .collect()
     }
 
     /// The pack's own uniforms that have a place in the uniform block.
@@ -525,6 +608,109 @@ mod tests {
         assert_eq!(properties.flips, flips);
         assert_eq!(properties.entries["clouds"], "off");
         Ok(())
+    }
+
+    fn overrides<'a>(properties: &'a Properties, program: &str) -> Vec<(u32, &'a str)> {
+        let program = Program::parse(program).into_iter();
+        program
+            .flat_map(|program| properties.textures_for(program))
+            .collect()
+    }
+
+    #[test]
+    fn custom_textures() -> Result<(), String> {
+        let properties = Properties::parse(&lines(
+            "texture.gbuffers.noisetex=textures/noise.png\ntexture.deferred.gaux2 = /textures/../LUT.PNG\n\
+             #ifdef FANCY\ntexture.final.colortex3=fancy.png\n#else\ntexture.final.colortex3=plain.png\n#endif\n\
+             #if MC_VERSION < 10000\ntexture.final.colortex4=old.png\n#endif\n",
+        )?);
+        let gaux2 = [(5, "LUT.PNG")];
+        let noise = [(13, "textures/noise.png")];
+        assert_eq!(overrides(&properties, "gbuffers_water"), noise);
+        assert_eq!(overrides(&properties, "shadow"), noise);
+        assert_eq!(overrides(&properties, "deferred"), gaux2);
+        assert_eq!(overrides(&properties, "deferred7"), gaux2);
+        assert_eq!(overrides(&properties, "final"), [(3, "fancy.png")]);
+        assert!(overrides(&properties, "composite").is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn specific_textures_go_first() -> Result<(), String> {
+        let properties = Properties::parse(&lines(
+            "texture.gbuffers_water.noisetex=water.png\ntexture.composite1.noisetex=composite1.png\n\
+             texture.final.noisetex=final.png\ntexture.shadowcomp2.noisetex=shadowcomp2.png\n\
+             texture.shadowcomp.noisetex=shadowcomp.png\ntexture.shadow.noisetex=shadow.png\n\
+             texture.gbuffers.noisetex=gbuffers.png\ntexture.composite.noisetex=composite.png\n\
+             texture.deferred.noisetex=deferred.png\ntexture.noise=noise.png\n\
+             texture.composite.gaux2=first.png\ntexture.composite.colortex5=second.png\n",
+        )?);
+        let noise = |program: &str| {
+            let mut found = overrides(&properties, program).into_iter();
+            found.find(|(binding, _)| *binding == 13)
+        };
+        for (program, path) in [
+            ("gbuffers_water", "water.png"),
+            ("gbuffers_terrain", "gbuffers.png"),
+            ("shadow", "shadow.png"),
+            ("shadowcomp", "shadowcomp.png"),
+            ("shadowcomp2", "shadowcomp2.png"),
+            ("prepare", "noise.png"),
+            ("prepare3", "noise.png"),
+            ("deferred", "deferred.png"),
+            ("deferred15", "deferred.png"),
+            ("composite", "composite.png"),
+            ("composite1", "composite1.png"),
+            ("composite2", "composite.png"),
+            ("final", "final.png"),
+        ] {
+            assert_eq!(noise(program), Some((13, path)), "{program}");
+        }
+        // Two names of one sampler, so the last line counts.
+        let composite = [(5, "second.png"), (13, "composite.png")];
+        assert_eq!(overrides(&properties, "composite"), composite);
+
+        // Without lines of their own, these have those of the stages that cover them too.
+        let line = |stage: &str| format!("texture.{stage}.normals={stage}.png");
+        let only = |stage: &str| Properties::parse(&[line(stage)]);
+        assert_eq!(
+            overrides(&only("shadow"), "shadowcomp4"),
+            [(31, "shadow.png")]
+        );
+        assert_eq!(
+            overrides(&only("gbuffers"), "shadow"),
+            [(31, "gbuffers.png")]
+        );
+        assert_eq!(
+            overrides(&only("prepare"), "prepare1"),
+            [(31, "prepare.png")]
+        );
+        assert!(overrides(&only("shadowcomp"), "shadow").is_empty());
+        assert!(overrides(&only("gbuffers"), "shadowcomp").is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn textures_nobody_can_read_are_left_out() {
+        for line in [
+            "texture.composite.colortex1=lut.bin TEXTURE_3D RGBA8 32 32 32 RGBA UNSIGNED_BYTE",
+            "texture.composite.colortex1=lut.png TEXTURE_2D RGBA8 32 32 RGBA lut.png",
+            "texture.composite.colortex1=minecraft:textures/atlas/blocks.png",
+            "texture.composite.colortex1=lut.jpg",
+            "texture.composite.colortex1=png",
+            "texture.composite.colortex1=../lut.png",
+            "texture.composite.colortex1=/textures/../../lut.png",
+            "texture.composite.colortex1=",
+            "texture.composite.colortex16=lut.png",
+            "texture.composite.mystery=lut.png",
+            "texture.composite16.colortex1=lut.png",
+            "texture.gbuffers_mystery.colortex1=lut.png",
+            "texture.composite=lut.png",
+            "texture.noise=noise",
+        ] {
+            let properties = Properties::parse(&[line.to_owned()]);
+            assert!(properties.textures.is_empty(), "{line}");
+        }
     }
 
     #[test]

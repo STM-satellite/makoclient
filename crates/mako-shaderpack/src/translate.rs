@@ -6,6 +6,7 @@
 //! Render targets are stored with their first row at the top, but OpenGL has it at the bottom. So reads of
 //! `colortexN` and `depthtexN` flip v, and `gl_FragCoord.y` and `dFdy` are flipped too. Vertices need nothing:
 //! a pack's (0, 0) is the bottom left of the screen as it expects. The shadow map is a render target as well.
+//! Pictures of the pack that take the place of a target are not flipped.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
@@ -295,7 +296,11 @@ impl Texture {
     fn is_target(self) -> bool {
         !matches!(
             self.binding,
-            layout::TEXTURE_BINDING | layout::LIGHTMAP_BINDING | layout::NOISETEX_BINDING
+            layout::TEXTURE_BINDING
+                | layout::LIGHTMAP_BINDING
+                | layout::NOISETEX_BINDING
+                | layout::NORMALS_BINDING
+                | layout::SPECULAR_BINDING
         )
     }
 }
@@ -333,6 +338,8 @@ fn texture(name: &str, watershadow: bool) -> Option<Texture> {
         "texture" | "gtexture" | "tex" => ("texture", layout::TEXTURE_BINDING),
         "lightmap" => ("lightmap", layout::LIGHTMAP_BINDING),
         "noisetex" => ("noisetex", layout::NOISETEX_BINDING),
+        "normals" => ("normals", layout::NORMALS_BINDING),
+        "specular" => ("specular", layout::SPECULAR_BINDING),
         "shadow" if watershadow => ("shadowtex1", layout::SHADOWTEX0_BINDING + 1),
         "shadowtex0" | "watershadow" | "shadow" => ("shadowtex0", layout::SHADOWTEX0_BINDING),
         "shadowtex1" => ("shadowtex1", layout::SHADOWTEX0_BINDING + 1),
@@ -341,6 +348,11 @@ fn texture(name: &str, watershadow: bool) -> Option<Texture> {
         _ => return None,
     };
     Some(Texture { name, binding })
+}
+
+/// The binding of a sampler that `shaders.properties` names.
+pub(crate) fn texture_binding(name: &str) -> Option<u32> {
+    texture(name, false).map(|texture| texture.binding)
 }
 
 /// How the program, so both of its stages, reads the shadow maps.
@@ -984,6 +996,8 @@ struct Rewriter<'a> {
     fullscreen: bool,
     /// [`TranslateOptions::custom`]
     custom: &'a [CustomUniformSlot],
+    /// [`TranslateOptions::overridden`]
+    overridden: &'a BTreeSet<u32>,
     /// The pack has a function called `dot` itself.
     own_dot: bool,
     globals: HashMap<Rc<str>, Global>,
@@ -1492,15 +1506,12 @@ impl Rewriter<'_> {
         } else {
             "linear_sampler"
         };
+        let picture = !compared && self.overridden.contains(&texture.binding);
+        let target = texture.is_target() || self.fullscreen && texture.is_source();
         Sampled {
             texture: format!("mako_tex_{}", texture.name),
             sampler: format!("mako_{sampler}"),
-            flip: if texture.is_target() || self.fullscreen && texture.is_source() {
-                "1.0"
-            } else {
-                "0.0"
-            }
-            .to_owned(),
+            flip: if target && !picture { "1.0" } else { "0.0" }.to_owned(),
             compare: compared.then_some(Compare {
                 texture: Some(texture.name),
                 scalar,
@@ -1970,6 +1981,7 @@ fn rewrite_stage(
         attachments,
         fullscreen: options.fullscreen,
         custom: options.custom,
+        overridden: options.overridden,
         own_dot,
         globals: HashMap::new(),
         scopes: vec![HashMap::new()],
@@ -2372,6 +2384,19 @@ pub(crate) fn read_shadow(source: &Preprocessed, into: &mut ShadowConfig) {
     read_shadow_constants(&source.tokens, into);
 }
 
+/// `noiseTextureResolution` in one stage of a program. As with the shadow settings, the last one decides.
+pub(crate) fn read_noise_resolution(source: &Preprocessed, into: &mut u32) {
+    for (name, value) in constants(&source.tokens) {
+        if name == "noiseTextureResolution"
+            && let Some(value) = number(value)
+        {
+            // The cast turns what is below 0 into 0.
+            let (least, most) = layout::NOISE_RESOLUTIONS.into_inner();
+            *into = (value as u32).clamp(least, most);
+        }
+    }
+}
+
 pub(crate) struct Directives {
     pub draw_buffers: Vec<u8>,
     /// See [`TranslateOptions::attachments`].
@@ -2469,6 +2494,9 @@ pub(crate) struct TranslateOptions<'a> {
     pub fullscreen: bool,
     /// The uniforms the pack defines itself in `shaders.properties`.
     pub custom: &'a [CustomUniformSlot],
+    /// The bindings that read a picture of the pack instead, unless the program compares with them. The first row
+    /// of a picture is at v = 0.
+    pub overridden: &'a BTreeSet<u32>,
 }
 
 /// `dump` gets each stage's name and code as soon as it exists, so also when the next step fails.
@@ -2585,6 +2613,7 @@ mod tests {
                 shadow: &shadow,
                 fullscreen: false,
                 custom,
+                overridden: &BTreeSet::new(),
             };
             let mut dump = |name: &str, text: &str| {
                 if name.ends_with("glsl") {
@@ -2695,7 +2724,7 @@ void main() {
             depthtex0 depthtex1 depthtex2 gtexture lightmap noisetex gcolor gdepth gnormal composite \
             gaux1 gaux2 gaux3 gaux4 texture colortex8 colortex9 colortex10 colortex11 colortex12 \
             colortex13 colortex14 colortex15 shadowtex0 shadowtex1 watershadow shadow shadowcolor \
-            shadowcolor0 shadowcolor1";
+            shadowcolor0 shadowcolor1 normals specular";
         for name in names.split_whitespace() {
             declared += &format!("uniform sampler2D {name};\n");
             used += &format!("x += texture2D({name}, vec2(x)).x;\n");
@@ -2704,10 +2733,57 @@ void main() {
             "{declared}void main() {{ float x = 0.0;\n{used}gl_FragColor = vec4(x); }}"
         ))?;
         // The rest are samplers.
-        let textures: Vec<u32> = (0..14).chain(18..30).collect();
+        let textures: Vec<u32> = (0..14).chain(18..30).chain(31..33).collect();
         assert_eq!(built.translated.textures, textures);
         assert!(built.translated.comparisons.is_empty());
         assert!(built.translated.warnings.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn normals_and_specular_translate() -> Result<(), String> {
+        let source = "#version 120
+#define nMap 1 // [0 1 2]
+uniform sampler2D texture; uniform sampler2D specular;
+#if nMap > 0
+uniform sampler2D normals;
+#endif
+varying vec2 texcoord;
+void main() {
+/* DRAWBUFFERS:01 */
+    vec3 bump = vec3(0.0, 0.0, 1.0);
+#if nMap == 1
+    bump = texture2D(normals, texcoord).xyz * 2.0 - 1.0;
+#elif nMap == 2
+    bump = texture2DLod(normals, texcoord, 0.0).xyz * 2.0 - 1.0;
+#endif
+    gl_FragData[0] = texture2D(texture, texcoord) + texture2D(specular, texcoord);
+    gl_FragData[1] = vec4(bump, 1.0);
+}";
+        let (own, normals) = (layout::TEXTURE_BINDING, layout::NORMALS_BINDING);
+        let specular = layout::SPECULAR_BINDING;
+        for (level, call, bindings) in [
+            ("0", None, &[own, specular][..]),
+            ("1", Some("textureSample("), &[own, normals, specular]),
+            ("2", Some("textureSampleLevel("), &[own, normals, specular]),
+        ] {
+            let source = source.replace("nMap 1 ", &format!("nMap {level} "));
+            let built = fragment(&source)?;
+            assert_eq!(built.translated.textures, bindings, "{level}");
+            let warnings = &built.translated.warnings;
+            assert!(warnings.is_empty(), "{level}: {warnings:?}");
+            // None of them is a render target.
+            assert!(!built.glsl.contains("mako_uv"), "{}", built.glsl);
+            let wgsl = &built.translated.fragment_wgsl;
+            for binding in bindings {
+                let text = format!("@group(1) @binding({binding})");
+                assert!(wgsl.contains(&text), "{text}: {wgsl}");
+            }
+            if let Some(call) = call {
+                let text = format!("{call}mako_tex_normals, mako_linear_sampler");
+                assert!(wgsl.contains(&text), "{text}: {wgsl}");
+            }
+        }
         Ok(())
     }
 
@@ -2966,7 +3042,7 @@ void main() { gl_FragColor = vec4(sum(), fixed_one); }",
     fn errors_point_at_the_packs_own_line() {
         let main = |code: &str| {
             failure(fragment(&format!(
-                "uniform float far;\nuniform sampler2D specular;\nvoid main() {{\n{code}\n}}"
+                "uniform float far;\nuniform sampler2D mystery;\nvoid main() {{\n{code}\n}}"
             )))
         };
         for code in [
@@ -2974,7 +3050,7 @@ void main() { gl_FragColor = vec4(sum(), fixed_one); }",
             "float x = 1.0 float y;",
             "vec3 x = vec4(1.0) * mat3(far);",
             "float x = far + vec3(1.0).w;",
-            "gl_FragColor = texture2D(specular, vec2(0.0));",
+            "gl_FragColor = texture2D(mystery, vec2(0.0));",
             "gl_FragColor = texture2D(far, vec2(0.0));",
         ] {
             let error = main(code);
