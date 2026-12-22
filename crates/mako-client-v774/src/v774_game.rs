@@ -5450,10 +5450,11 @@ impl Game {
             let held = held_stack(&self.world.inventory, &self.local);
             let (lookups, items, lang) =
                 (&self.world.registries, &self.assets.items, self.chat.lang());
+            // Advance first: the tick that changes the item shows its name for the whole time.
+            self.hud.advance(tick_dt, &input);
             self.hud.set_held(held, || {
                 v774_item_name::display_name(held, lookups, items, lang)
             });
-            self.hud.advance(tick_dt, &input);
             self.titles.advance(tick_dt);
             self.death.advance(dt);
             let (width, height) = gfx.renderer.size();

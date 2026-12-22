@@ -669,7 +669,16 @@ public final class Oracle {
 				log("cannot restore option " + entry.getKey() + ": " + e);
 			}
 		}
+		boolean mainHand = savedOptions.containsKey("mainHand");
 		savedOptions.clear();
+		if (mainHand) {
+			// The server holds the main hand the next scenario is drawn with.
+			try {
+				Options.class.getMethod("broadcastOptions").invoke(mc.options);
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				log("cannot broadcast the options: " + e);
+			}
+		}
 		if (!hiddenParts.isEmpty()) {
 			hiddenParts.forEach(part -> mc.options.setModelPart(part, true));
 			hiddenParts.clear();

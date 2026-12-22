@@ -55,6 +55,13 @@ jobs:
             curl -fsSL "https://resources.download.minecraft.net/${hash:0:2}/$hash" -o "$assets/objects/${hash:0:2}/$hash"
             echo "$hash  $assets/objects/${hash:0:2}/$hash" | sha1sum -c -
           done
+          # The languages the scenarios ask for.
+          for name in cs_cz; do
+            hash="$(jq -r --arg n "minecraft/lang/$name.json" '.objects[$n].hash' "$assets/indexes/$id.json")"
+            mkdir -p "$assets/objects/${hash:0:2}"
+            curl -fsSL "https://resources.download.minecraft.net/${hash:0:2}/$hash" -o "$assets/objects/${hash:0:2}/$hash"
+            echo "$hash  $assets/objects/${hash:0:2}/$hash" | sha1sum -c -
+          done
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
