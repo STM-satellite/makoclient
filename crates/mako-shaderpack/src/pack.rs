@@ -5,8 +5,9 @@ use std::sync::Arc;
 use crate::error::{Fault, ShaderPackError};
 use crate::files::{PackFiles, valid_pack_name};
 use crate::layout::{
-    COLORTEX_TOTAL, CustomTexture, CustomUniformSlot, DEFAULT_NOISE_RESOLUTION, OptionValues,
-    SHADOWCOLOR_COUNT, SHADOWCOLOR0_BINDING, SHADOWTEX0_BINDING, ShadowConfig,
+    BufferFormat, COLORTEX_TOTAL, CustomTexture, CustomUniformSlot, DEFAULT_NOISE_RESOLUTION,
+    OptionValues, OutputClamp, SHADOWCOLOR_COUNT, SHADOWCOLOR0_BINDING, SHADOWTEX0_BINDING,
+    ShadowConfig,
 };
 use crate::lex::lex;
 use crate::options::{Language, OptionDef, scan_options};
@@ -223,10 +224,33 @@ struct Source {
 
 /// What the translation of one program needs to know about the whole pack.
 struct Shared<'a> {
+    buffers: &'a BTreeMap<u8, BufferSettings>,
     shadow: &'a ShadowConfig,
     custom: &'a [CustomUniformSlot],
     /// [`TranslateOptions::overridden`], for this program.
     overridden: &'a BTreeSet<u32>,
+}
+
+impl Shared<'_> {
+    /// [`TranslateOptions::clamps`], from the formats of the buffers.
+    fn clamps(&self, program: Program, draw_buffers: &[u8]) -> Vec<OutputClamp> {
+        // It draws to the screen, whatever its draw buffers say.
+        if program == Program::Final {
+            return Vec::new();
+        }
+        let format = |buffer: &u8| {
+            if program.draws_shadow_colors() {
+                let formats = &self.shadow.color_format;
+                formats.get(usize::from(*buffer)).copied().flatten()
+            } else {
+                self.buffers.get(buffer)?.buffer_format()
+            }
+        };
+        let formats = draw_buffers.iter().map(format);
+        formats
+            .map(|format| format.unwrap_or(BufferFormat::DEFAULT).output_clamp())
+            .collect()
+    }
 }
 
 /// The program that a fragment shader's path is for, and its folder's dimension.
@@ -353,6 +377,7 @@ impl ShaderPack {
             overrides.retain(|_, path| pictures.contains_key(*path));
             let overridden: BTreeSet<u32> = overrides.keys().copied().collect();
             let shared = Shared {
+                buffers: &buffers,
                 shadow: &shadow,
                 custom: &custom,
                 overridden: &overridden,
@@ -484,8 +509,10 @@ impl ShaderPack {
         options: &CompileOptions,
     ) -> Result<CompiledProgram, Fault> {
         let name = source.program.name();
+        let clamps = shared.clamps(source.program, &source.found.draw_buffers);
         let settings = TranslateOptions {
             attachments: &source.found.attachments,
+            clamps: &clamps,
             shadow: shared.shadow,
             fullscreen: source.program.is_fullscreen(),
             custom: shared.custom,
@@ -579,7 +606,7 @@ impl CompiledPack {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::{BlendOverride, BufferFormat};
+    use crate::layout::BlendOverride;
 
     const MAIN: &str = "void main() { gl_FragColor = vec4(1.0); }";
 
@@ -976,6 +1003,101 @@ void main() {
         assert_eq!(depth_only.programs[0].warnings.len(), 1);
         let bad = compile(&[("shadowcomp.fsh", source)], &CompileOptions::default());
         assert!(bad.is_err());
+        Ok(())
+    }
+
+    /// What the fragment shader does after the pack's own `main`.
+    fn ending(pack: &CompiledPack, program: Program) -> Result<&str, String> {
+        let found = pack.program(program).ok_or("no program")?;
+        let wgsl = &found.fragment_wgsl;
+        let (_, after) = wgsl
+            .rsplit_once("mako_user_main();")
+            .ok_or("no call of main")?;
+        // Nothing is clamped where a `return` could skip it.
+        assert_eq!(
+            wgsl.matches("clamp(").count(),
+            after.matches("clamp(").count()
+        );
+        Ok(after)
+    }
+
+    const UNORM: &str = ", vec4(0f), vec4(1f))";
+    const SNORM: &str = ", vec4(-1f), vec4(1f))";
+
+    #[test]
+    fn colors_are_clamped_like_their_buffers() -> Result<(), String> {
+        let composite = "#version 120
+const int compositeFormat = RGBA16F;
+const int gaux1Format = RGBA16;
+const int gaux2Format = RGBA8_SNORM;
+uniform sampler2D gcolor; uniform vec3 sunPosition; varying vec2 texcoord;
+/* DRAWBUFFERS:345 */
+void main() {
+    vec4 color = texture2D(gcolor, texcoord);
+    if (color.a < 0.1) discard;
+    float rays = -118000.0 * sunPosition.z;
+    gl_FragData[0] = color * 4.0;
+    gl_FragData[1] = vec4(color.rgb, rays);
+    gl_FragData[2] = vec4(rays);
+    if (texcoord.x > 0.5) return;
+    gl_FragData[1] = vec4(0.0, 0.0, 0.0, -rays);
+}";
+        let pack = compile(&[("composite.fsh", composite)], &CompileOptions::default())
+            .map_err(|error| error.to_string())?;
+        let after = ending(&pack, Program::Composite(0))?;
+        let clamps = |name: &str, range: &str| {
+            let lines = after.lines().map(str::trim);
+            let mut lines = lines.filter(|line| line.starts_with(&format!("{name} = clamp(")));
+            lines.next().is_some_and(|line| line.contains(range)) && lines.next().is_none()
+        };
+        assert!(clamps("mako_out1_", UNORM), "{after}");
+        assert!(clamps("mako_out2_", SNORM), "{after}");
+        assert!(!after.contains("mako_out0_ = "), "{after}");
+        assert_eq!(after.matches("clamp(").count(), 2, "{after}");
+        Ok(())
+    }
+
+    #[test]
+    fn every_kind_of_output_is_clamped() -> Result<(), String> {
+        let files = [
+            // colortex1 is set by a later program, and colortex0 by none.
+            (
+                "gbuffers_basic.fsh",
+                "/* DRAWBUFFERS:210 */\nvoid main() { gl_FragColor = vec4(-1.0); }",
+            ),
+            (
+                "deferred.fsh",
+                "#version 330 core
+/* RENDERTARGETS: 2,9 */
+layout(location = 1) out float fog; layout(location = 0) out vec3 light;
+void main() { fog = -1.0; light = vec3(-1.0); }",
+            ),
+            (
+                "composite.fsh",
+                "const int colortex1Format = RGBA32F; const int colortex2Format = R11F_G11F_B10F;
+const int shadowcolor0Format = RGB16F; const int shadowcolor1Format = RG16_SNORM;
+void main() { gl_FragColor = vec4(-1.0); }",
+            ),
+            (
+                "shadow.fsh",
+                "/* DRAWBUFFERS:10 */\nvoid main() { gl_FragColor = vec4(-1.0); }",
+            ),
+            ("final.fsh", MAIN),
+        ];
+        let pack = compile(&files, &CompileOptions::default()).map_err(|e| e.to_string())?;
+        // How many outputs are clamped from 0 to 1, from -1 to 1 and only from below.
+        for (program, expected) in [
+            (Program::Gbuffers("gbuffers_basic"), (1, 0, 1)),
+            (Program::Deferred(0), (1, 0, 1)),
+            (Program::Composite(0), (1, 0, 0)),
+            (Program::Shadow, (0, 1, 0)),
+            (Program::Final, (0, 0, 0)),
+        ] {
+            let after = ending(&pack, program)?;
+            let count = |text| after.matches(text).count();
+            let found = (count(UNORM), count(SNORM), count("max("));
+            assert_eq!(found, expected, "{}: {after}", program.name());
+        }
         Ok(())
     }
 

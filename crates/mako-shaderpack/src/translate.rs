@@ -15,7 +15,9 @@ use std::rc::Rc;
 use naga::ShaderStage;
 
 use crate::error::{Fault, SourceErrorKind};
-use crate::layout::{self, BufferFormat, CustomUniformSlot, CustomUniformType, ShadowConfig};
+use crate::layout::{
+    self, BufferFormat, CustomUniformSlot, CustomUniformType, OutputClamp, ShadowConfig,
+};
 use crate::lex::{Kind, Token, lex, render};
 use crate::preprocess::{Preprocessed, integer};
 use crate::properties::color_target;
@@ -1974,6 +1976,16 @@ fn item_order<'a>(reader: &Reader, items: &'a [Item]) -> Vec<&'a Item> {
     order
 }
 
+/// `value` in the range of its buffer, if that has one.
+fn clamped(clamp: OutputClamp, value: &str) -> Option<String> {
+    match clamp {
+        OutputClamp::None => None,
+        OutputClamp::Unorm => Some(format!("clamp({value}, 0.0, 1.0)")),
+        OutputClamp::Snorm => Some(format!("clamp({value}, -1.0, 1.0)")),
+        OutputClamp::NonNegative => Some(format!("max({value}, 0.0)")),
+    }
+}
+
 fn rewrite_stage(
     reader: Reader,
     items: &[Item],
@@ -2029,6 +2041,16 @@ fn rewrite_stage(
             if this.outputs.insert(output) {
                 this.epilogue += &format!("    mako_out{output} = mako_out0;\n");
             }
+        }
+    }
+    // The pack's own main has returned by now, wherever it did.
+    for output in &this.outputs {
+        let clamp = this.attachment(*output).and_then(|location| {
+            let clamp = options.clamps.get(usize::from(location))?;
+            clamped(*clamp, &format!("mako_out{output}"))
+        });
+        if let Some(clamp) = clamp {
+            this.epilogue += &format!("    mako_out{output} = {clamp};\n");
         }
     }
     if !this.initial.is_empty() {
@@ -2500,6 +2522,8 @@ pub(crate) struct Translated {
 pub(crate) struct TranslateOptions<'a> {
     /// The attachment that each `gl_FragData` goes to. `None` is for buffers that do not exist.
     pub attachments: &'a [Option<u8>],
+    /// What each attachment does to the colors it gets. Those without an entry keep them.
+    pub clamps: &'a [OutputClamp],
     /// The settings of the whole pack.
     pub shadow: &'a ShadowConfig,
     /// Whether the program draws over the whole screen, so that `texture` is `colortex0`.
@@ -2622,6 +2646,7 @@ mod tests {
             read_shadow(&fragment, &mut shadow);
             let options = TranslateOptions {
                 attachments: &found.attachments,
+                clamps: &[],
                 shadow: &shadow,
                 fullscreen: false,
                 custom,

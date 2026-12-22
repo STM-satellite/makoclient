@@ -421,7 +421,33 @@ buffer_formats! {
     Rgb9E5 "RGB9_E5";
 }
 
+/// What OpenGL does to a color when it writes it to a buffer. The renderer's own format can hold more than the one
+/// the pack asked for (half floats instead of `RGBA16`), so the translated programs do it themselves.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum OutputClamp {
+    None,
+    /// From 0 to 1.
+    Unorm,
+    /// From -1 to 1.
+    Snorm,
+    /// At least 0.
+    NonNegative,
+}
+
 impl BufferFormat {
+    /// What a buffer has if the pack does not say.
+    pub const DEFAULT: Self = Self::Rgba8;
+
+    /// The range of what a program writes to this format.
+    pub fn output_clamp(self) -> OutputClamp {
+        match self {
+            Self::R11fG11fB10f | Self::Rgb9E5 => OutputClamp::NonNegative,
+            _ if self.is_integer() || self.name().ends_with('F') => OutputClamp::None,
+            _ if self.name().ends_with("_SNORM") => OutputClamp::Snorm,
+            _ => OutputClamp::Unorm,
+        }
+    }
+
     /// Also takes `RGBA` and `RGB`, which mean 8 bits.
     pub fn parse(name: &str) -> Option<Self> {
         match name {
@@ -713,6 +739,20 @@ mod tests {
         assert_eq!(BufferFormat::parse("RGBA7"), None);
         assert!(BufferFormat::Rgb10A2.has_alpha() && !BufferFormat::R11fG11fB10f.has_alpha());
         assert!(BufferFormat::R32Ui.is_integer() && !BufferFormat::R32F.is_integer());
+        for (format, expected) in [
+            (BufferFormat::DEFAULT, OutputClamp::Unorm),
+            (BufferFormat::R3G3B2, OutputClamp::Unorm),
+            (BufferFormat::Rgb565, OutputClamp::Unorm),
+            (BufferFormat::Rgb5A1, OutputClamp::Unorm),
+            (BufferFormat::Rgb10A2, OutputClamp::Unorm),
+            (BufferFormat::R16, OutputClamp::Unorm),
+            (BufferFormat::Rg16Snorm, OutputClamp::Snorm),
+            (BufferFormat::Rgb9E5, OutputClamp::NonNegative),
+            (BufferFormat::Rgb32F, OutputClamp::None),
+            (BufferFormat::Rgb10A2Ui, OutputClamp::None),
+        ] {
+            assert_eq!(format.output_clamp(), expected, "{format:?}");
+        }
         for (value, (name, stage)) in (0..).zip(RENDER_STAGES) {
             assert_eq!(*stage as u32, value, "{name}");
         }

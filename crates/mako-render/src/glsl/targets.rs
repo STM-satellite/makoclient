@@ -66,7 +66,8 @@ fn channels(format: BufferFormat) -> wgpu::ColorWrites {
 
 /// The texture format that comes closest to one of OpenGL's, if a program can draw to it and read it with the
 /// linear sampler on this device; `Rgba16Float` where it cannot, which every device has. Also for the integer
-/// formats, as translated programs only know floats.
+/// formats, as translated programs only know floats. What OpenGL's format cannot hold but this one can, the
+/// programs clamp: see [`BufferFormat::output_clamp`].
 fn texture_format(format: BufferFormat, features: wgpu::Features) -> wgpu::TextureFormat {
     use BufferFormat as B;
     use wgpu::TextureFormat as F;
@@ -376,7 +377,7 @@ impl Plan {
         let composites = copies.turns(pack, &composites)?;
         let colors = std::array::from_fn(|n| {
             exists[n].then(|| {
-                let format = pack.shadow.color_format[n].unwrap_or(BufferFormat::Rgba8);
+                let format = pack.shadow.color_format[n].unwrap_or(BufferFormat::DEFAULT);
                 ShadowColor {
                     format: texture_format(format, features),
                     alpha: channels(format).contains(wgpu::ColorWrites::ALPHA),
@@ -404,7 +405,7 @@ impl Plan {
         let settings = pack.buffers.get(&(number as u8));
         let asked = settings
             .and_then(|settings| settings.buffer_format())
-            .unwrap_or(BufferFormat::Rgba8);
+            .unwrap_or(BufferFormat::DEFAULT);
         if asked.is_integer() {
             log::warn!(
                 "shader pack {}: colortex{number} holds half floats and not {}",
@@ -635,6 +636,40 @@ mod tests {
             F::Rgba32Float,
             wide | wgpu::Features::FLOAT32_BLENDABLE
         ));
+    }
+
+    #[test]
+    fn wider_formats_are_clamped_to_what_the_pack_asked_for() {
+        use mako_shaderpack::layout::OutputClamp as C;
+        use wgpu::TextureFormat as F;
+        let none = wgpu::Features::empty();
+        for (asked, made, clamp) in [
+            (BufferFormat::Rgba16, F::Rgba16Float, C::Unorm),
+            (BufferFormat::R16, F::R16Float, C::Unorm),
+            (BufferFormat::Rgba16F, F::Rgba16Float, C::None),
+            (BufferFormat::Rgba32F, F::Rgba16Float, C::None),
+            (BufferFormat::Rgba8Snorm, F::Rgba16Float, C::Snorm),
+            (BufferFormat::Rg16Snorm, F::Rg16Float, C::Snorm),
+            (BufferFormat::R11fG11fB10f, F::Rgba16Float, C::NonNegative),
+            (BufferFormat::Rgb9E5, F::Rgba16Float, C::NonNegative),
+            (BufferFormat::Rgba8I, F::Rgba16Float, C::None),
+            (BufferFormat::R32Ui, F::Rgba16Float, C::None),
+            (BufferFormat::Rgb10A2Ui, F::Rgba16Float, C::None),
+        ] {
+            assert_eq!(texture_format(asked, none), made, "{asked:?}");
+            assert_eq!(asked.output_clamp(), clamp, "{asked:?}");
+        }
+        // Only signed floats and integers may reach a float texture as they are.
+        let normalized = [F::Rgba8Unorm, F::R8Unorm, F::Rg8Unorm, F::Rgb10a2Unorm];
+        for asked in BufferFormat::ALL {
+            let made = texture_format(*asked, none);
+            let free = asked.output_clamp() == C::None;
+            let any_value = asked.is_integer()
+                || asked.name().ends_with("16F")
+                || asked.name().ends_with("32F");
+            assert_eq!(free, any_value, "{asked:?}");
+            assert!(!normalized.contains(&made) || asked.output_clamp() == C::Unorm);
+        }
     }
 
     #[test]
