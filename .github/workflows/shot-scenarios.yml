@@ -17,7 +17,7 @@ on:
         description: Oracle run id whose screenshots hold a state.json (gives the player name)
         required: true
       packs:
-        description: Optional zips (separated by spaces) under crates/mako-difftest/fixtures, copied into the resourcepacks folder; a scenario enables them with harness_packs
+        description: Optional zips (separated by spaces) under crates/mako-difftest/fixtures, copied into the resourcepacks folder and enabled for every scenario, the last on top
         required: false
         default: ''
       env:
@@ -64,14 +64,19 @@ jobs:
           PACKS: ${{ inputs.packs }}
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.minecraft/resourcepacks"
+          [ -n "$PACKS" ] || exit 0
+          mkdir -p "$HOME/.minecraft/resourcepacks" "$RUNNER_TEMP/config"
+          enabled=''
           for pack in $PACKS; do
             case "$pack" in
               *..*) echo "no .. in the path"; exit 1 ;;
               crates/mako-difftest/fixtures/*.zip) cp "$pack" "$HOME/.minecraft/resourcepacks/" ;;
               *) echo "packs must be zips under crates/mako-difftest/fixtures"; exit 1 ;;
             esac
+            enabled="$enabled${enabled:+,}\"$(basename "$pack")\""
           done
+          printf 'resourcePacks:[%s]\n' "$enabled" > "$RUNNER_TEMP/config/options.txt"
+          echo "MAKO_CONFIG_DIR=$RUNNER_TEMP/config" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

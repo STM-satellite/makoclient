@@ -81,14 +81,6 @@
    "screenshot": "packs"
   }
  ],
- "harness_packs": [
-  "mako-filler-1.zip",
-  "mako-filler-2.zip",
-  "mako-filler-3.zip",
-  "mako-filler-4.zip",
-  "mako-filler-5.zip",
-  "mako-look-pack.zip"
- ],
  "events": [
   {
    "tick": 30,
@@ -102,7 +94,7 @@
     "mouse": "press",
     "centered": true,
     "x": -80,
-    "y": 145
+    "y": 169
    }
   }
  ]

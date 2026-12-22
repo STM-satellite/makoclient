@@ -81,9 +81,6 @@
    "screenshot": "pause"
   }
  ],
- "harness_packs": [
-  "mako-look-pack.zip"
- ],
  "events": [
   {
    "tick": 40,

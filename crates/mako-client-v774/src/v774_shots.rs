@@ -1128,9 +1128,6 @@ impl Shots {
                         text.push_str(&format!("{key}:{number}\n"));
                     }
                 }
-                if let Some(packs) = json["harness_packs"].as_array() {
-                    text.push_str(&format!("resourcePacks:{}\n", serde_json::json!(packs)));
-                }
                 if let Some(yaw) = json["harness_vex_wing_yaw"].as_f64() {
                     mako_render::v774::mob_models::VEX_WING_YAW_PIN
                         .store((yaw as f32).to_bits(), std::sync::atomic::Ordering::Relaxed);
