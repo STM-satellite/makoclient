@@ -115,6 +115,7 @@ const FLAG_AMBIENT: u8 = 0x01;
 const FLAG_PARTICLES: u8 = 0x02;
 const FLAG_ICON: u8 = 0x04;
 const METADATA_AIR: u8 = 1;
+const METADATA_SLEEPING_POS: u8 = 14;
 const METADATA_FROZEN_TICKS: u8 = 7;
 const METADATA_ABSORPTION: u8 = 17;
 const METADATA_LIVING_HEALTH: u8 = 9;
@@ -568,6 +569,7 @@ pub struct Shots {
     mount_id: Option<i32>,
     jump_scale: Option<f32>,
     bob: Option<[f32; 4]>,
+    asleep: bool,
     jump_cooldown: i64,
     game_time: Option<f64>,
     real_time: Option<f64>,
@@ -1372,6 +1374,7 @@ impl Shots {
             mount_id: None,
             jump_scale: None,
             bob: None,
+            asleep: false,
             jump_cooldown: 0,
             game_time: None,
             real_time: None,
@@ -2256,6 +2259,23 @@ impl Shots {
             .as_ref()
             .and_then(|(name, ..)| mako_physics_v774::MountKind::of(name))
             .is_some_and(mako_physics_v774::MountKind::jumps);
+        // The real player lay down in a bed: ours does too, and gets up with it.
+        let asleep = state["pose"].as_str() == Some("SLEEPING");
+        if asleep != self.asleep {
+            self.asleep = asleep;
+            let block = |key: &str| number(key).floor() as i32;
+            out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                entity_id,
+                entries: vec![EntityDataEntry {
+                    index: METADATA_SLEEPING_POS,
+                    value: EntityDataValue::OptionalBlockPos(asleep.then(|| BlockPos {
+                        x: block("x"),
+                        y: block("y") + Y_SHIFT,
+                        z: block("z"),
+                    })),
+                }],
+            }));
+        }
         // Banners wave by block height, and ours sit 64 lower than the oracle's.
         self.real_time = state["game_time"].as_f64();
         self.glint_millis = state["nano_millis"].as_f64();
