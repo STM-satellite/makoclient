@@ -2,9 +2,14 @@
 
 use std::collections::BTreeMap;
 
-use crate::layout::COLORTEX_COUNT;
+use crate::layout::{
+    BlendFactor, BlendOverride, COLORTEX_TOTAL, OptionValues, PackProperties, Screen, ScreenEntry,
+};
+use crate::options::{OptionDef, OptionKind};
 
-const MAX_PROFILE_DEPTH: usize = 16;
+/// How many profiles one profile can bring in, counting repeats.
+const MAX_PROFILE_PARTS: usize = 256;
+const MAX_NESTING: usize = 64;
 
 /// `colortexN` or one of its old names.
 pub(crate) fn color_target(name: &str) -> Option<u8> {
@@ -19,10 +24,12 @@ pub(crate) fn color_target(name: &str) -> Option<u8> {
         "gaux4" => 7,
         _ => {
             let digits = name.strip_prefix("colortex")?;
-            digits.parse().ok().filter(|_| digits.len() == 1)?
+            let plain = digits.chars().all(|c| c.is_ascii_digit());
+            let plain = plain && (digits.len() == 1 || !digits.starts_with('0'));
+            digits.parse().ok().filter(|_| plain)?
         }
     };
-    (u32::from(index) < COLORTEX_COUNT).then_some(index)
+    (u32::from(index) < COLORTEX_TOTAL).then_some(index)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -37,8 +44,12 @@ pub struct Properties {
     /// Everything in the file, including what nothing here understands.
     pub entries: BTreeMap<String, String>,
     pub profiles: BTreeMap<String, Profile>,
+    /// The names of the profiles in the order of the file, which is how players go through them.
+    pub profile_order: Vec<String>,
     /// `flip.<program>.<buffer>`, by program and `colortex` number.
     pub flips: BTreeMap<(String, u8), bool>,
+    /// What else the file says about the settings screen and the renderer.
+    pub pack: PackProperties,
 }
 
 fn pairs(lines: &[String]) -> impl Iterator<Item = (&str, &str)> {
@@ -48,17 +59,52 @@ fn pairs(lines: &[String]) -> impl Iterator<Item = (&str, &str)> {
         .map(|(key, value)| (key.trim(), value.trim()))
 }
 
-fn add_profile(entries: &BTreeMap<String, String>, name: &str, into: &mut Profile, depth: usize) {
-    let Some(text) = entries.get(&format!("profile.{name}")) else {
-        return;
-    };
-    for word in text.split_whitespace() {
+/// Puts one profile together from its own words and those of the profiles it names.
+struct ProfileReader<'a> {
+    entries: &'a BTreeMap<String, String>,
+    /// The profiles we are in, so none contains itself.
+    path: Vec<&'a str>,
+    parts: usize,
+    profile: Profile,
+}
+
+impl<'a> ProfileReader<'a> {
+    fn read(entries: &'a BTreeMap<String, String>, name: &'a str) -> Profile {
+        let mut this = Self {
+            entries,
+            path: Vec::new(),
+            parts: 0,
+            profile: Profile::default(),
+        };
+        this.add(name);
+        this.profile
+    }
+
+    fn add(&mut self, name: &'a str) {
+        let Some(text) = self.entries.get(&format!("profile.{name}")) else {
+            return;
+        };
+        if self.path.contains(&name) || self.parts >= MAX_PROFILE_PARTS {
+            return;
+        }
+        self.parts += 1;
+        self.path.push(name);
+        for word in text.split_whitespace() {
+            self.word(word);
+        }
+        self.path.pop();
+    }
+
+    fn word(&mut self, word: &'a str) {
+        let disabled = &mut self.profile.disabled_programs;
         if let Some(other) = word.strip_prefix("profile.") {
-            if depth < MAX_PROFILE_DEPTH {
-                add_profile(entries, other, into, depth + 1);
-            }
+            self.add(other);
         } else if let Some(program) = word.strip_prefix("!program.") {
-            into.disabled_programs.push(program.to_owned());
+            if !disabled.iter().any(|known| known == program) {
+                disabled.push(program.to_owned());
+            }
+        } else if let Some(program) = word.strip_prefix("program.") {
+            disabled.retain(|known| known != program);
         } else {
             let (name, value) = match word.split_once(['=', ':']) {
                 Some(pair) => pair,
@@ -67,8 +113,173 @@ fn add_profile(entries: &BTreeMap<String, String>, name: &str, into: &mut Profil
                     None => (word, "true"),
                 },
             };
-            into.options.insert(name.to_owned(), value.to_owned());
+            self.profile
+                .options
+                .insert(name.to_owned(), value.to_owned());
         }
+    }
+}
+
+fn screen_entry(word: &str) -> ScreenEntry {
+    let screen = word
+        .strip_prefix('[')
+        .and_then(|word| word.strip_suffix(']'));
+    match (word, screen) {
+        (_, Some(screen)) => ScreenEntry::Screen(screen.to_owned()),
+        ("<profile>", _) => ScreenEntry::Profile,
+        ("<empty>", _) => ScreenEntry::Empty,
+        ("*", _) => ScreenEntry::Rest,
+        _ => ScreenEntry::Option(word.to_owned()),
+    }
+}
+
+/// `off`, or the factors for the color and then those for alpha, which can be left out.
+fn blend_override(text: &str) -> Option<BlendOverride> {
+    if text.eq_ignore_ascii_case("off") {
+        return Some(BlendOverride::Off);
+    }
+    let factors: Option<Vec<_>> = text.split_whitespace().map(BlendFactor::parse).collect();
+    let (src, dst, src_alpha, dst_alpha) = match *factors?.as_slice() {
+        [src, dst] => (src, dst, src, dst),
+        [src, dst, src_alpha, dst_alpha] => (src, dst, src_alpha, dst_alpha),
+        _ => return None,
+    };
+    Some(BlendOverride::Factors {
+        src,
+        dst,
+        src_alpha,
+        dst_alpha,
+    })
+}
+
+/// `<program>` or `<program>.<buffer>`
+fn blend_target(text: &str) -> Option<(String, Option<u8>)> {
+    let Some((program, buffer)) = text.split_once('.') else {
+        return Some((text.to_owned(), None));
+    };
+    Some((program.to_owned(), Some(color_target(buffer)?)))
+}
+
+fn pack_properties(entries: &BTreeMap<String, String>) -> PackProperties {
+    let mut pack = PackProperties::default();
+    let screen = |key: &str, text: &str| Screen {
+        entries: text.split_whitespace().map(screen_entry).collect(),
+        columns: entries
+            .get(&format!("{key}.columns"))
+            .and_then(|columns| columns.parse().ok()),
+    };
+    for (key, value) in entries {
+        if key == "screen" {
+            pack.main_screen = Some(screen(key, value));
+        } else if let Some(name) = key.strip_prefix("screen.") {
+            if name != "columns" && !name.ends_with(".columns") {
+                pack.screens.insert(name.to_owned(), screen(key, value));
+            }
+        } else if key == "sliders" {
+            pack.sliders = value.split_whitespace().map(str::to_owned).collect();
+        } else if let Some(rest) = key.strip_prefix("program.") {
+            if let Some(name) = rest.strip_suffix(".enabled") {
+                pack.program_enabled.insert(name.to_owned(), value.clone());
+            }
+        } else if let Some(rest) = key.strip_prefix("blend.") {
+            match blend_target(rest).zip(blend_override(value)) {
+                Some((target, blend)) => {
+                    pack.blend.insert(target, blend);
+                }
+                None => log::warn!("shaders.properties: cannot understand {key}={value}"),
+            }
+        } else {
+            let field = match key.as_str() {
+                "vignette" => &mut pack.vignette,
+                "underwaterOverlay" => &mut pack.underwater_overlay,
+                "weather" => &mut pack.weather,
+                "oldLighting" => &mut pack.old_lighting,
+                "oldHandLight" => &mut pack.old_hand_light,
+                "separateAo" => &mut pack.separate_ao,
+                "shadowTerrain" => &mut pack.shadow_terrain,
+                "shadowTranslucent" => &mut pack.shadow_translucent,
+                "shadowEntities" => &mut pack.shadow_entities,
+                "shadowBlockEntities" => &mut pack.shadow_block_entities,
+                _ => continue,
+            };
+            *field = value.parse().ok();
+        }
+    }
+    pack
+}
+
+fn current<'a>(def: &'a OptionDef, values: &'a OptionValues) -> &'a str {
+    values.get(&def.name).unwrap_or(&def.default)
+}
+
+/// The conditions of `program.<name>.enabled`.
+struct Condition<'a> {
+    rest: &'a str,
+    depth: usize,
+    defs: &'a BTreeMap<String, OptionDef>,
+    values: &'a OptionValues,
+}
+
+impl Condition<'_> {
+    fn eat(&mut self, text: &str) -> bool {
+        let rest = self.rest.trim_start().strip_prefix(text);
+        self.rest = rest.unwrap_or(self.rest);
+        rest.is_some()
+    }
+
+    fn any(&mut self) -> Result<bool, String> {
+        let mut value = self.all()?;
+        while self.eat("||") {
+            value |= self.all()?;
+        }
+        Ok(value)
+    }
+
+    fn all(&mut self) -> Result<bool, String> {
+        let mut value = self.one()?;
+        while self.eat("&&") {
+            value &= self.one()?;
+        }
+        Ok(value)
+    }
+
+    fn one(&mut self) -> Result<bool, String> {
+        self.depth += 1;
+        if self.depth > MAX_NESTING {
+            return Err("it is nested too deeply".to_owned());
+        }
+        let value = if self.eat("!") {
+            !self.one()?
+        } else if self.eat("(") {
+            let value = self.any()?;
+            if !self.eat(")") {
+                return Err("a \")\" is missing".to_owned());
+            }
+            value
+        } else {
+            self.name()?
+        };
+        self.depth -= 1;
+        Ok(value)
+    }
+
+    fn name(&mut self) -> Result<bool, String> {
+        let text = self.rest.trim_start();
+        let Some((name, rest)) = crate::options::word(text) else {
+            return Err(format!("expected an option at \"{text}\""));
+        };
+        self.rest = rest;
+        if let Ok(value) = name.parse() {
+            return Ok(value);
+        }
+        let Some(def) = self.defs.get(name) else {
+            return Err(format!("there is no option {name}"));
+        };
+        let value = current(def, self.values);
+        Ok(match def.kind {
+            OptionKind::Toggle => value == "true",
+            OptionKind::Value | OptionKind::Const => !matches!(value, "false" | "0"),
+        })
     }
 }
 
@@ -76,7 +287,12 @@ impl Properties {
     pub(crate) fn parse(lines: &[String]) -> Self {
         let mut this = Self::default();
         for (key, value) in pairs(lines) {
-            this.entries.insert(key.to_owned(), value.to_owned());
+            let known = this.entries.insert(key.to_owned(), value.to_owned());
+            if let Some(name) = key.strip_prefix("profile.")
+                && known.is_none()
+            {
+                this.profile_order.push(name.to_owned());
+            }
             let flip = key
                 .strip_prefix("flip.")
                 .and_then(|rest| rest.split_once('.'))
@@ -88,12 +304,64 @@ impl Properties {
         }
         for key in this.entries.keys() {
             if let Some(name) = key.strip_prefix("profile.") {
-                let mut profile = Profile::default();
-                add_profile(&this.entries, name, &mut profile, 0);
+                let profile = ProfileReader::read(&this.entries, name);
                 this.profiles.insert(name.to_owned(), profile);
             }
         }
+        this.pack = pack_properties(&this.entries);
         this
+    }
+
+    /// What `program.<program>.enabled` comes to; `None` if the pack does not have it. A condition nobody
+    /// understands counts as true.
+    pub fn program_enabled(
+        &self,
+        program: &str,
+        defs: &BTreeMap<String, OptionDef>,
+        values: &OptionValues,
+    ) -> Option<bool> {
+        let text = self.pack.program_enabled.get(program)?;
+        let mut condition = Condition {
+            rest: text,
+            depth: 0,
+            defs,
+            values,
+        };
+        let result = condition.any().and_then(|value| {
+            let rest = condition.rest.trim();
+            if rest.is_empty() {
+                Ok(value)
+            } else {
+                Err(format!("did not expect \"{rest}\""))
+            }
+        });
+        Some(result.unwrap_or_else(|error| {
+            log::warn!("shaders.properties: program.{program}.enabled={text}: {error}");
+            true
+        }))
+    }
+
+    /// The profile the values amount to. If there are several, the one that sets the most options the pack has.
+    pub fn current_profile(
+        &self,
+        defs: &BTreeMap<String, OptionDef>,
+        values: &OptionValues,
+    ) -> Option<&str> {
+        let mut best: Option<(usize, &str)> = None;
+        for (name, profile) in &self.profiles {
+            let known = profile.options.iter();
+            let known = known.filter_map(|(option, value)| Some((defs.get(option)?, value)));
+            let mut count = 0;
+            let mut matches = true;
+            for (def, value) in known {
+                count += 1;
+                matches &= current(def, values) == value;
+            }
+            if matches && count > best.map_or(0, |(most, _)| most) {
+                best = Some((count, name.as_str()));
+            }
+        }
+        best.map(|(_, name)| name)
     }
 }
 
@@ -146,7 +414,8 @@ impl BlockIds {
 mod tests {
     use super::*;
     use crate::files::PackFiles;
-    use crate::preprocess::{property_lines, scan_options};
+    use crate::options::scan_options;
+    use crate::preprocess::property_lines;
 
     fn lines(text: &str) -> Result<Vec<String>, String> {
         let files = PackFiles::from_texts(&[("x.properties", text), ("a.glsl", "#define FANCY")]);
@@ -165,6 +434,7 @@ mod tests {
              flip.composite1.colortex2=false\nflip.composite.gaux1=true\nflip.composite.nothing=true\n\
              #ifdef FANCY\nclouds=off\n#else\nclouds=fast\n#endif\n",
         )?);
+        assert_eq!(properties.profile_order, ["LOW", "HIGH", "LOOP"]);
         let options = |name: &str| -> Vec<(&str, &str)> {
             let profile = properties.profiles.get(name).into_iter();
             profile
@@ -183,6 +453,194 @@ mod tests {
         ]);
         assert_eq!(properties.flips, flips);
         assert_eq!(properties.entries["clouds"], "off");
+        Ok(())
+    }
+
+    #[test]
+    fn color_targets() {
+        let known = [
+            ("gcolor", 0),
+            ("gaux4", 7),
+            ("colortex9", 9),
+            ("colortex15", 15),
+        ];
+        for (name, index) in known {
+            assert_eq!(color_target(name), Some(index), "{name}");
+        }
+        for name in [
+            "colortex16",
+            "colortex01",
+            "colortex+1",
+            "colortex",
+            "depthtex0",
+        ] {
+            assert_eq!(color_target(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn profiles_build_on_each_other() -> Result<(), String> {
+        let mut text =
+            "profile.LOW=!program.composite1 !program.composite2 !program.composite1 A:1\n\
+             profile.HIGH=profile.LOW program.composite1 A:2\nprofile.BACK=A:2 profile.LOW\n"
+                .to_owned();
+        for n in 0..40 {
+            text += &format!(
+                "profile.P{n}=profile.P{0} profile.P{0} profile.P{n} P{n}\n",
+                n + 1
+            );
+        }
+        let properties = Properties::parse(&lines(&text)?);
+        let profile = |name: &str| &properties.profiles[name];
+        assert_eq!(
+            profile("LOW").disabled_programs,
+            ["composite1", "composite2"]
+        );
+        assert_eq!(profile("HIGH").disabled_programs, ["composite2"]);
+        assert_eq!(profile("HIGH").options["A"], "2");
+        assert_eq!(profile("BACK").options["A"], "1");
+        assert_eq!(profile("P0").options["P39"], "true");
+        Ok(())
+    }
+
+    #[test]
+    fn pack_settings() -> Result<(), String> {
+        let pack = Properties::parse(&lines(
+            "screen=<profile> SIZE [SHADOWS] <empty> *\nscreen.columns=3\n\
+             screen.SHADOWS=DISTANCE\nscreen.SHADOWS.columns=1\nscreen.OTHER=\nsliders=SIZE DISTANCE\n\
+             program.world-1/composite.enabled=FANCY\n\
+             blend.gbuffers_water=ONE ZERO\nblend.gbuffers_water.gaux1=off\n\
+             blend.world-1/composite.colortex9=SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE DST_ALPHA\n\
+             blend.composite1=ONE\nblend.composite2.nothing=off\n\
+             vignette=false\nunderwaterOverlay=true\nweather=false\noldLighting=true\noldHandLight=false\n\
+             separateAo=true\nshadowTerrain=true\nshadowTranslucent=false\nshadowEntities=true\n\
+             shadowBlockEntities=maybe\n",
+        )?)
+        .pack;
+        let option = |name: &str| ScreenEntry::Option(name.to_owned());
+        let main = Screen {
+            entries: vec![
+                ScreenEntry::Profile,
+                option("SIZE"),
+                ScreenEntry::Screen("SHADOWS".to_owned()),
+                ScreenEntry::Empty,
+                ScreenEntry::Rest,
+            ],
+            columns: Some(3),
+        };
+        assert_eq!(pack.main_screen, Some(main));
+        assert_eq!(pack.screens.len(), 2);
+        let shadows = Screen {
+            entries: vec![option("DISTANCE")],
+            columns: Some(1),
+        };
+        assert_eq!(pack.screens["SHADOWS"], shadows);
+        assert_eq!(pack.screens["OTHER"], Screen::default());
+        assert_eq!(pack.sliders, ["SIZE", "DISTANCE"]);
+        assert_eq!(pack.program_enabled["world-1/composite"], "FANCY");
+        assert_eq!(pack.blend.len(), 3);
+        let factors = |src, dst, src_alpha, dst_alpha| {
+            Some(BlendOverride::Factors {
+                src,
+                dst,
+                src_alpha,
+                dst_alpha,
+            })
+        };
+        use BlendFactor::{DstAlpha, One, OneMinusSrcAlpha, SrcAlpha, Zero};
+        assert_eq!(pack.blend("gbuffers_water", 4), Some(BlendOverride::Off));
+        assert_eq!(
+            pack.blend("gbuffers_water", 0),
+            factors(One, Zero, One, Zero)
+        );
+        assert_eq!(
+            pack.blend("world-1/composite", 9),
+            factors(SrcAlpha, OneMinusSrcAlpha, One, DstAlpha)
+        );
+        assert_eq!(pack.blend("composite1", 0), None);
+        let read = [
+            pack.vignette,
+            pack.underwater_overlay,
+            pack.weather,
+            pack.old_lighting,
+            pack.old_hand_light,
+            pack.separate_ao,
+            pack.shadow_terrain,
+            pack.shadow_translucent,
+            pack.shadow_entities,
+            pack.shadow_block_entities,
+        ];
+        let (on, off) = (Some(true), Some(false));
+        assert_eq!(read, [off, on, off, on, off, on, on, off, on, None]);
+        assert_eq!(Properties::parse(&[]).pack, PackProperties::default());
+        Ok(())
+    }
+
+    fn defs() -> BTreeMap<String, OptionDef> {
+        scan_options(&PackFiles::from_texts(&[(
+            "a.glsl",
+            "#define ON\n//#define OFF\n#define SIZE 0 // [0 1 2]",
+        )]))
+    }
+
+    fn choose(pairs: &[(&str, &str)]) -> OptionValues {
+        let pairs = pairs.iter();
+        pairs
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn programs_can_be_off() {
+        let chosen = choose(&[("OFF", "true"), ("SIZE", "2")]);
+        let enabled = |text: &str, values: &OptionValues| {
+            let line = format!("program.composite1.enabled={text}");
+            Properties::parse(&[line]).program_enabled("composite1", &defs(), values)
+        };
+        // With the defaults, and with the options chosen above.
+        for (text, default, changed) in [
+            ("ON", true, true),
+            ("OFF", false, true),
+            ("SIZE", false, true),
+            ("true", true, true),
+            ("false", false, false),
+            ("!ON", false, false),
+            ("ON && OFF", false, true),
+            ("OFF||ON", true, true),
+            // `&&` binds more tightly.
+            ("ON || ON && OFF", true, true),
+            ("(ON || ON) && !(OFF || SIZE)", true, false),
+            // Not understood, so on.
+            ("GONE", true, true),
+            ("!GONE", true, true),
+            ("OFF &&", true, true),
+            ("(false", true, true),
+            ("false false", true, true),
+            ("", true, true),
+        ] {
+            assert_eq!(enabled(text, &choose(&[])), Some(default), "{text}");
+            assert_eq!(enabled(text, &chosen), Some(changed), "{text}");
+        }
+        let deep = format!("{}false", "(".repeat(100_000));
+        assert_eq!(enabled(&deep, &chosen), Some(true));
+        let none = Properties::default().program_enabled("composite1", &defs(), &chosen);
+        assert_eq!(none, None);
+    }
+
+    #[test]
+    fn values_have_a_profile() -> Result<(), String> {
+        let properties = Properties::parse(&lines(
+            "profile.LOW=!ON SIZE=0\nprofile.MEDIUM=ON\nprofile.NORMAL=ON SIZE=0 GONE=1\n\
+             profile.SAME=ON SIZE=0\nprofile.EMPTY=GONE\n",
+        )?);
+        let profile = |pairs: &[(&str, &str)]| {
+            let found = properties.current_profile(&defs(), &choose(pairs));
+            found.map(str::to_owned)
+        };
+        assert_eq!(profile(&[]).as_deref(), Some("NORMAL"));
+        assert_eq!(profile(&[("ON", "false")]).as_deref(), Some("LOW"));
+        assert_eq!(profile(&[("SIZE", "2")]).as_deref(), Some("MEDIUM"));
+        assert_eq!(profile(&[("ON", "false"), ("SIZE", "2")]), None);
         Ok(())
     }
 

@@ -1,4 +1,7 @@
 //! What a translated program expects from the renderer: the uniform block, the bindings and the vertex inputs.
+//! Also the types for what a pack asks of the renderer: buffer formats, blending, shadows and its properties.
+
+use std::collections::BTreeMap;
 
 /// `@group` of the uniform block.
 pub const GLOBALS_GROUP: u32 = 0;
@@ -6,8 +9,9 @@ pub const GLOBALS_BINDING: u32 = 0;
 
 /// `@group` of the textures and samplers.
 pub const TEXTURES_GROUP: u32 = 1;
-/// `colortexN` is `COLORTEX0_BINDING + N`, for N up to 7.
+/// `colortexN` is `COLORTEX0_BINDING + N`, for N up to 7. [`colortex_binding`] knows all of them.
 pub const COLORTEX0_BINDING: u32 = 0;
+/// How many `colortex` have their bindings from [`COLORTEX0_BINDING`] on. There are [`COLORTEX_TOTAL`].
 pub const COLORTEX_COUNT: u32 = 8;
 /// `depthtexN` is `DEPTHTEX0_BINDING + N`, for N up to 2. Bound as unfilterable float, not as a depth texture.
 pub const DEPTHTEX0_BINDING: u32 = 8;
@@ -20,6 +24,40 @@ pub const NOISETEX_BINDING: u32 = 13;
 pub const LINEAR_SAMPLER_BINDING: u32 = 14;
 /// Reads `depthtexN`; non-filtering.
 pub const NEAREST_SAMPLER_BINDING: u32 = 15;
+// The renderer has samplers of its own at 16 and 17.
+/// `colortexN` is `COLORTEX8_BINDING + N - 8`, for N from 8 to 15.
+pub const COLORTEX8_BINDING: u32 = 18;
+pub const COLORTEX_TOTAL: u32 = 16;
+/// `shadowtexN` is `SHADOWTEX0_BINDING + N`. A depth texture for the programs that list it in
+/// [`crate::CompiledProgram::comparisons`], unfilterable float for the others.
+pub const SHADOWTEX0_BINDING: u32 = 26;
+pub const SHADOWTEX_COUNT: u32 = 2;
+/// `shadowcolorN` is `SHADOWCOLOR0_BINDING + N`.
+pub const SHADOWCOLOR0_BINDING: u32 = 28;
+pub const SHADOWCOLOR_COUNT: u32 = 2;
+/// Compares with `shadowtexN`: 1 where the reference is less than or equal to the depth.
+pub const SHADOW_CMP_SAMPLER_BINDING: u32 = 30;
+
+/// All textures of [`TEXTURES_GROUP`]. A program only reads those in [`crate::CompiledProgram::textures`].
+pub const SAMPLED_TEXTURE_COUNT: u32 =
+    COLORTEX_TOTAL + DEPTHTEX_COUNT + SHADOWTEX_COUNT + SHADOWCOLOR_COUNT + 3;
+/// The `max_sampled_textures_per_shader_stage` the layout has to fit in.
+pub const MAX_SAMPLED_TEXTURES: u32 = 32;
+const _: () = assert!(SAMPLED_TEXTURE_COUNT <= MAX_SAMPLED_TEXTURES);
+
+/// The most attachments a program can draw to.
+pub const MAX_DRAW_BUFFERS: usize = 8;
+
+/// The binding of `colortex{index}`.
+pub const fn colortex_binding(index: u32) -> Option<u32> {
+    if index < COLORTEX_COUNT {
+        Some(COLORTEX0_BINDING + index)
+    } else if index < COLORTEX_TOTAL {
+        Some(COLORTEX8_BINDING + index - COLORTEX_COUNT)
+    } else {
+        None
+    }
+}
 
 /// The entry points of the translated modules.
 pub const VERTEX_ENTRY: &str = "vs_main";
@@ -86,6 +124,16 @@ pub struct MakoPackGlobals {
     pub normal_mat: [[f32; 4]; 4],
     /// `gl_TextureMatrix[0]`.
     pub texture_mat: [[f32; 4]; 4],
+    /// From positions relative to `camera_pos` to the light's view space.
+    pub shadow_model_view: [[f32; 4]; 4],
+    pub shadow_model_view_inv: [[f32; 4]; 4],
+    /// Depth from 0 to 1, like `proj`.
+    pub shadow_proj: [[f32; 4]; 4],
+    pub shadow_proj_inv: [[f32; 4]; 4],
+    /// `shadowMapResolution`, `shadowDistance`, `shadowMapFov`, `sunPathRotation`: [`ShadowConfig::params`].
+    pub shadow_params: [f32; 4],
+    /// `shadowIntervalSize`, `renderStage` (a [`RenderStage`]), `fogMode` (a [`FogMode`]), 0.
+    pub shadow_extra: [f32; 4],
 }
 
 pub const GLOBALS_SIZE: u64 = size_of::<MakoPackGlobals>() as u64;
@@ -118,8 +166,346 @@ layout(set = 0, binding = 0, std140) uniform MakoPackGlobals {
     mat4 model_view_proj;
     mat4 normal_mat;
     mat4 texture_mat;
+    mat4 shadow_model_view;
+    mat4 shadow_model_view_inv;
+    mat4 shadow_proj;
+    mat4 shadow_proj_inv;
+    vec4 shadow_params;
+    vec4 shadow_extra;
 } mako;
 ";
+
+macro_rules! render_stages {
+    ($none:ident, $none_define:literal; $($stage:ident = $value:literal, $define:literal;)*) => {
+        /// What is being drawn, for the uniform `renderStage`.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+        #[repr(u32)]
+        pub enum RenderStage {
+            #[default]
+            $none = 0,
+            $($stage = $value,)*
+        }
+
+        /// The macros packs compare `renderStage` with.
+        pub const RENDER_STAGES: &[(&str, RenderStage)] = &[
+            ($none_define, RenderStage::$none),
+            $(($define, RenderStage::$stage),)*
+        ];
+    };
+}
+
+render_stages! {
+    None, "MC_RENDER_STAGE_NONE";
+    Sky = 1, "MC_RENDER_STAGE_SKY";
+    Sunset = 2, "MC_RENDER_STAGE_SUNSET";
+    Sun = 3, "MC_RENDER_STAGE_SUN";
+    Moon = 4, "MC_RENDER_STAGE_MOON";
+    Stars = 5, "MC_RENDER_STAGE_STARS";
+    Void = 6, "MC_RENDER_STAGE_VOID";
+    TerrainSolid = 7, "MC_RENDER_STAGE_TERRAIN_SOLID";
+    TerrainCutoutMipped = 8, "MC_RENDER_STAGE_TERRAIN_CUTOUT_MIPPED";
+    TerrainCutout = 9, "MC_RENDER_STAGE_TERRAIN_CUTOUT";
+    Entities = 10, "MC_RENDER_STAGE_ENTITIES";
+    BlockEntities = 11, "MC_RENDER_STAGE_BLOCK_ENTITIES";
+    Destroy = 12, "MC_RENDER_STAGE_DESTROY";
+    Outline = 13, "MC_RENDER_STAGE_OUTLINE";
+    Debug = 14, "MC_RENDER_STAGE_DEBUG";
+    HandSolid = 15, "MC_RENDER_STAGE_HAND_SOLID";
+    TerrainTranslucent = 16, "MC_RENDER_STAGE_TERRAIN_TRANSLUCENT";
+    Tripwire = 17, "MC_RENDER_STAGE_TRIPWIRE";
+    Particles = 18, "MC_RENDER_STAGE_PARTICLES";
+    Clouds = 19, "MC_RENDER_STAGE_CLOUDS";
+    RainSnow = 20, "MC_RENDER_STAGE_RAIN_SNOW";
+    WorldBorder = 21, "MC_RENDER_STAGE_WORLD_BORDER";
+    HandTranslucent = 22, "MC_RENDER_STAGE_HAND_TRANSLUCENT";
+}
+
+/// The kind of fog, for the uniform `fogMode`: OpenGL's own numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(u32)]
+pub enum FogMode {
+    /// `GL_LINEAR`
+    #[default]
+    Linear = 9729,
+    /// `GL_EXP`
+    Exp = 2048,
+    /// `GL_EXP2`
+    Exp2 = 2049,
+}
+
+macro_rules! buffer_formats {
+    ($($format:ident $name:literal;)*) => {
+        /// The formats a pack can ask for with `const int colortexNFormat = ...`.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum BufferFormat {
+            $($format,)*
+        }
+
+        impl BufferFormat {
+            pub const ALL: &[Self] = &[$(Self::$format,)*];
+
+            /// The OpenGL name, like `RGBA16F`.
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $(Self::$format => $name,)*
+                }
+            }
+        }
+    };
+}
+
+buffer_formats! {
+    R8 "R8";
+    Rg8 "RG8";
+    Rgb8 "RGB8";
+    Rgba8 "RGBA8";
+    R8Snorm "R8_SNORM";
+    Rg8Snorm "RG8_SNORM";
+    Rgb8Snorm "RGB8_SNORM";
+    Rgba8Snorm "RGBA8_SNORM";
+    R8I "R8I";
+    Rg8I "RG8I";
+    Rgb8I "RGB8I";
+    Rgba8I "RGBA8I";
+    R8Ui "R8UI";
+    Rg8Ui "RG8UI";
+    Rgb8Ui "RGB8UI";
+    Rgba8Ui "RGBA8UI";
+    R16 "R16";
+    Rg16 "RG16";
+    Rgb16 "RGB16";
+    Rgba16 "RGBA16";
+    R16Snorm "R16_SNORM";
+    Rg16Snorm "RG16_SNORM";
+    Rgb16Snorm "RGB16_SNORM";
+    Rgba16Snorm "RGBA16_SNORM";
+    R16F "R16F";
+    Rg16F "RG16F";
+    Rgb16F "RGB16F";
+    Rgba16F "RGBA16F";
+    R16I "R16I";
+    Rg16I "RG16I";
+    Rgb16I "RGB16I";
+    Rgba16I "RGBA16I";
+    R16Ui "R16UI";
+    Rg16Ui "RG16UI";
+    Rgb16Ui "RGB16UI";
+    Rgba16Ui "RGBA16UI";
+    R32F "R32F";
+    Rg32F "RG32F";
+    Rgb32F "RGB32F";
+    Rgba32F "RGBA32F";
+    R32I "R32I";
+    Rg32I "RG32I";
+    Rgb32I "RGB32I";
+    Rgba32I "RGBA32I";
+    R32Ui "R32UI";
+    Rg32Ui "RG32UI";
+    Rgb32Ui "RGB32UI";
+    Rgba32Ui "RGBA32UI";
+    Rgba2 "RGBA2";
+    Rgba4 "RGBA4";
+    R3G3B2 "R3_G3_B2";
+    Rgb565 "RGB565";
+    Rgb5A1 "RGB5_A1";
+    Rgb10A2 "RGB10_A2";
+    Rgb10A2Ui "RGB10_A2UI";
+    R11fG11fB10f "R11F_G11F_B10F";
+    Rgb9E5 "RGB9_E5";
+}
+
+impl BufferFormat {
+    /// Also takes `RGBA` and `RGB`, which mean 8 bits.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "RGBA" => Some(Self::Rgba8),
+            "RGB" => Some(Self::Rgb8),
+            _ => Self::ALL.iter().copied().find(|known| known.name() == name),
+        }
+    }
+
+    /// Integer formats cannot be filtered or blended.
+    pub fn is_integer(self) -> bool {
+        self.name().ends_with('I')
+    }
+
+    pub fn has_alpha(self) -> bool {
+        let name = self.name();
+        name.starts_with("RGBA") || name.contains("_A")
+    }
+}
+
+macro_rules! blend_factors {
+    ($($factor:ident $name:literal;)*) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum BlendFactor {
+            $($factor,)*
+        }
+
+        impl BlendFactor {
+            pub fn parse(name: &str) -> Option<Self> {
+                match name {
+                    $($name => Some(Self::$factor),)*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+blend_factors! {
+    Zero "ZERO";
+    One "ONE";
+    SrcColor "SRC_COLOR";
+    OneMinusSrcColor "ONE_MINUS_SRC_COLOR";
+    DstColor "DST_COLOR";
+    OneMinusDstColor "ONE_MINUS_DST_COLOR";
+    SrcAlpha "SRC_ALPHA";
+    OneMinusSrcAlpha "ONE_MINUS_SRC_ALPHA";
+    DstAlpha "DST_ALPHA";
+    OneMinusDstAlpha "ONE_MINUS_DST_ALPHA";
+    SrcAlphaSaturate "SRC_ALPHA_SATURATE";
+}
+
+/// `blend.<program>` or `blend.<program>.<buffer>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BlendOverride {
+    Off,
+    Factors {
+        src: BlendFactor,
+        dst: BlendFactor,
+        src_alpha: BlendFactor,
+        dst_alpha: BlendFactor,
+    },
+}
+
+/// The shadow map, from the `const` lines of a pack.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShadowConfig {
+    /// `shadowMapResolution`: width and height.
+    pub resolution: u32,
+    /// `shadowDistance`: half the size of the orthographic box, in blocks.
+    pub distance: f32,
+    /// `shadowDistanceRenderMul`: what is further away than this many `distance` casts no shadow. Negative
+    /// means no limit.
+    pub distance_render_mul: f32,
+    /// `shadowMapFov`: a perspective projection with this angle in degrees. `None` is orthographic.
+    pub fov: Option<f32>,
+    /// `shadowIntervalSize`: the light's view moves in steps of this many blocks.
+    pub interval_size: f32,
+    /// `sunPathRotation` in degrees.
+    pub sun_path_rotation: f32,
+    /// `shadowHardwareFiltering`, `shadowHardwareFiltering0` and `shadowHardwareFiltering1`, by `shadowtex`.
+    pub hardware_filtering: [bool; 2],
+    /// `generateShadowMipmap`, `shadowtexMipmap`, `shadowtex0Mipmap`, `shadowtex1Mipmap`.
+    pub mipmap: [bool; 2],
+    /// `shadowtexNearest`, `shadowtex0Nearest`, `shadow0MinMagNearest`, and the same for 1.
+    pub nearest: [bool; 2],
+    /// `generateShadowColorMipmap`, `shadowcolor0Mipmap`, `shadowcolor1Mipmap`.
+    pub color_mipmap: [bool; 2],
+    /// `shadowcolor0Nearest`, `shadowColor0MinMagNearest`, and the same for 1.
+    pub color_nearest: [bool; 2],
+    /// `shadowcolor0Format`, `shadowcolor1Format`.
+    pub color_format: [Option<BufferFormat>; 2],
+    /// `shadowcolor0Clear`, `shadowcolor1Clear`.
+    pub color_clear: [bool; 2],
+    /// `shadowcolor0ClearColor`, `shadowcolor1ClearColor`.
+    pub color_clear_color: [Option<[f32; 4]>; 2],
+}
+
+impl Default for ShadowConfig {
+    fn default() -> Self {
+        Self {
+            resolution: 1024,
+            distance: 160.0,
+            distance_render_mul: -1.0,
+            fov: None,
+            interval_size: 2.0,
+            sun_path_rotation: 0.0,
+            hardware_filtering: [false; 2],
+            mipmap: [false; 2],
+            nearest: [false; 2],
+            color_mipmap: [false; 2],
+            color_nearest: [false; 2],
+            color_format: [None; 2],
+            color_clear: [true; 2],
+            color_clear_color: [None; 2],
+        }
+    }
+}
+
+impl ShadowConfig {
+    /// [`MakoPackGlobals::shadow_params`]. An orthographic shadow map has 0 as its angle.
+    pub fn params(&self) -> [f32; 4] {
+        [
+            self.resolution as f32,
+            self.distance,
+            self.fov.unwrap_or(0.0),
+            self.sun_path_rotation,
+        ]
+    }
+
+    /// [`MakoPackGlobals::shadow_extra`].
+    pub fn extra(&self, stage: RenderStage, fog: FogMode) -> [f32; 4] {
+        let (stage, fog) = (stage as u32 as f32, fog as u32 as f32);
+        [self.interval_size, stage, fog, 0.0]
+    }
+}
+
+/// Chosen option values by name; toggles have `true` and `false`.
+pub type OptionValues = BTreeMap<String, String>;
+
+/// One place in a settings screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScreenEntry {
+    Option(String),
+    /// `[NAME]`: opens `screen.NAME`.
+    Screen(String),
+    /// `<profile>`
+    Profile,
+    /// `<empty>`
+    Empty,
+    /// `*`: all options that are on no screen.
+    Rest,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Screen {
+    pub entries: Vec<ScreenEntry>,
+    pub columns: Option<u32>,
+}
+
+/// What `shaders.properties` says about the settings screen and the renderer. `None` is the game's default.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PackProperties {
+    /// `screen`
+    pub main_screen: Option<Screen>,
+    /// `screen.<NAME>`
+    pub screens: BTreeMap<String, Screen>,
+    pub sliders: Vec<String>,
+    /// `program.<name>.enabled`, by name (which can have a folder, `world-1/composite`), as written.
+    pub program_enabled: BTreeMap<String, String>,
+    /// By program and `colortex` number; `None` is for all buffers of the program.
+    pub blend: BTreeMap<(String, Option<u8>), BlendOverride>,
+    pub vignette: Option<bool>,
+    pub underwater_overlay: Option<bool>,
+    pub weather: Option<bool>,
+    pub old_lighting: Option<bool>,
+    pub old_hand_light: Option<bool>,
+    pub separate_ao: Option<bool>,
+    pub shadow_terrain: Option<bool>,
+    pub shadow_translucent: Option<bool>,
+    pub shadow_entities: Option<bool>,
+    pub shadow_block_entities: Option<bool>,
+}
+
+impl PackProperties {
+    /// How `program` blends into `colortex{buffer}`, if the pack says so.
+    pub fn blend(&self, program: &str, buffer: u8) -> Option<BlendOverride> {
+        let get = |buffer| self.blend.get(&(program.to_owned(), buffer)).copied();
+        get(Some(buffer)).or_else(|| get(None))
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -136,7 +522,8 @@ mod tests {
         }
         let rust = offsets!(view view_inv proj proj_inv camera_pos render_origin screen_size time
             fog_color env prev_camera_pos sun_pos moon_pos shadow_light_pos up_pos sky_color fog_params
-            eye_params vision_params misc_params model_view projection model_view_proj normal_mat texture_mat);
+            eye_params vision_params misc_params model_view projection model_view_proj normal_mat texture_mat
+            shadow_model_view shadow_model_view_inv shadow_proj shadow_proj_inv shadow_params shadow_extra);
         let source = format!(
             "#version 450 core\n{GLOBALS_GLSL}void main() {{ gl_Position = mako.camera_pos; }}"
         );
@@ -161,11 +548,48 @@ mod tests {
             .collect();
         assert_eq!(glsl, rust);
         assert_eq!(u64::from(block.1), GLOBALS_SIZE);
-        assert_eq!(GLOBALS_SIZE, 832);
+        assert_eq!(GLOBALS_SIZE, 1120);
         // The part WGSL packs already use.
         assert_eq!(offset_of!(MakoPackGlobals, camera_pos), 256);
         assert_eq!(offset_of!(MakoPackGlobals, env), 336);
         assert_eq!(offset_of!(MakoPackGlobals, prev_camera_pos), 352);
+        // And what came with the first GLSL packs.
+        assert_eq!(offset_of!(MakoPackGlobals, model_view), 512);
+        assert_eq!(offset_of!(MakoPackGlobals, shadow_model_view), 832);
+        assert_eq!(offset_of!(MakoPackGlobals, shadow_extra), 1104);
         Ok(())
+    }
+
+    #[test]
+    fn bindings_do_not_overlap() {
+        let mut bindings: Vec<u32> = (0..COLORTEX_TOTAL).filter_map(colortex_binding).collect();
+        bindings.extend(DEPTHTEX0_BINDING..DEPTHTEX0_BINDING + DEPTHTEX_COUNT);
+        bindings.extend([TEXTURE_BINDING, LIGHTMAP_BINDING, NOISETEX_BINDING]);
+        bindings.extend(SHADOWTEX0_BINDING..SHADOWTEX0_BINDING + SHADOWTEX_COUNT);
+        bindings.extend(SHADOWCOLOR0_BINDING..SHADOWCOLOR0_BINDING + SHADOWCOLOR_COUNT);
+        assert_eq!(bindings.len(), SAMPLED_TEXTURE_COUNT as usize);
+        bindings.extend([
+            LINEAR_SAMPLER_BINDING,
+            NEAREST_SAMPLER_BINDING,
+            SHADOW_CMP_SAMPLER_BINDING,
+        ]);
+        // The renderer's own.
+        bindings.extend([16, 17]);
+        bindings.sort_unstable();
+        assert_eq!(bindings, (0..=30).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn formats_and_stages_have_names() {
+        for format in BufferFormat::ALL {
+            assert_eq!(BufferFormat::parse(format.name()), Some(*format));
+        }
+        assert_eq!(BufferFormat::parse("RGBA"), Some(BufferFormat::Rgba8));
+        assert_eq!(BufferFormat::parse("RGBA7"), None);
+        assert!(BufferFormat::Rgb10A2.has_alpha() && !BufferFormat::R11fG11fB10f.has_alpha());
+        assert!(BufferFormat::R32Ui.is_integer() && !BufferFormat::R32F.is_integer());
+        for (value, (name, stage)) in (0..).zip(RENDER_STAGES) {
+            assert_eq!(*stage as u32, value, "{name}");
+        }
     }
 }

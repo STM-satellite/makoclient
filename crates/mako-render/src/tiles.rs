@@ -18,6 +18,14 @@ struct FrameUniform {
     origin: [f32; 4],
 }
 
+pub(crate) const TILE_VERTICES: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: VERTEX_SIZE,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![
+        0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2
+    ],
+};
+
 struct Stream {
     buffer: Option<wgpu::Buffer>,
     capacity: u64,
@@ -73,8 +81,10 @@ impl Stream {
 pub struct TileRenderer {
     opaque_pipeline: wgpu::RenderPipeline,
     beam_pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     sheet: wgpu::Texture,
+    sheet_view: wgpu::TextureView,
     fog: wgpu::Buffer,
     statics: Stream,
     dynamics: Stream,
@@ -187,13 +197,7 @@ impl TileRenderer {
                     module: &shader,
                     entry_point: Some(vertex),
                     compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_SIZE,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2
-                        ],
-                    })],
+                    buffers: &[Some(TILE_VERTICES)],
                 },
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
@@ -229,8 +233,10 @@ impl TileRenderer {
         Self {
             opaque_pipeline,
             beam_pipeline,
+            layout,
             bind_group,
             sheet,
+            sheet_view: view,
             fog,
             statics: Stream::new(),
             dynamics: Stream::new(),
@@ -350,12 +356,30 @@ impl TileRenderer {
         uniforms.set(Slot::Tiles, bytemuck::bytes_of(&uniform));
     }
 
+    pub(crate) fn layout(&self) -> &wgpu::BindGroupLayout {
+        &self.layout
+    }
+
+    pub(crate) fn sheet_view(&self) -> &wgpu::TextureView {
+        &self.sheet_view
+    }
+
     pub fn draw_opaque(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_opaque_with(pass, &self.opaque_pipeline, 0);
+    }
+
+    /// Draws with the pipeline of a shader pack, which has the tiles' own bind group at `group`.
+    pub(crate) fn draw_opaque_with(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipeline: &wgpu::RenderPipeline,
+        group: u32,
+    ) {
         if self.statics.count == 0 && self.dynamics.count == 0 {
             return;
         }
-        pass.set_pipeline(&self.opaque_pipeline);
-        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(group, &self.bind_group, &[]);
         self.statics.draw(pass);
         self.dynamics.draw(pass);
     }

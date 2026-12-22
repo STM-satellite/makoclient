@@ -1,8 +1,9 @@
 //! Runs OptiFine shader packs that `mako-shaderpack` translated.
 //!
 //! The pack's `gbuffers_*` programs draw Mako's own vertices into the `colortex` textures; what a pack has no
-//! program for is drawn as always, to `colortex0`. Then come its `composite` programs and `final`. The bind
-//! groups here have nothing in common with those of WGSL packs, which `shader_pipeline.rs` runs.
+//! program for is drawn as always, to `colortex0`. A frame is `shadow`, `shadowcomp`, `prepare`, the solid world,
+//! `deferred`, the translucent world and the hand, `composite` and `final`. The bind groups here have nothing in
+//! common with those of WGSL packs, which `shader_pipeline.rs` runs.
 
 mod targets;
 mod uniforms;
@@ -12,12 +13,14 @@ use std::borrow::Cow;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
+use glam::Mat4;
 use mako_mods::shader_pack::{GlslPack, ProgramSet};
 use mako_shaderpack::layout::{
-    COLORTEX_COUNT, COLORTEX0_BINDING, DEPTHTEX_COUNT, DEPTHTEX0_BINDING, FRAGMENT_ENTRY,
-    GLOBALS_BINDING, GLOBALS_GROUP, GLOBALS_SIZE, LIGHTMAP_BINDING, LINEAR_SAMPLER_BINDING,
-    MakoPackGlobals, NEAREST_SAMPLER_BINDING, NOISETEX_BINDING, TEXTURE_BINDING, TEXTURES_GROUP,
-    VERTEX_ENTRY, vertex,
+    DEPTHTEX_COUNT, DEPTHTEX0_BINDING, FRAGMENT_ENTRY, GLOBALS_BINDING, GLOBALS_GROUP,
+    GLOBALS_SIZE, LIGHTMAP_BINDING, LINEAR_SAMPLER_BINDING, MakoPackGlobals,
+    NEAREST_SAMPLER_BINDING, NOISETEX_BINDING, PackProperties, SHADOW_CMP_SAMPLER_BINDING,
+    SHADOWCOLOR_COUNT, SHADOWCOLOR0_BINDING, SHADOWTEX_COUNT, SHADOWTEX0_BINDING, ShadowConfig,
+    TEXTURE_BINDING, TEXTURES_GROUP, VERTEX_ENTRY, colortex_binding, vertex,
 };
 use mako_shaderpack::{BlockIds, CompiledProgram, Program};
 
@@ -27,33 +30,38 @@ use crate::crack::CrackRenderer;
 use crate::daylight::Lighting;
 use crate::entities::{ENTITY_NORMALS, ENTITY_VERTICES, EntityRenderer, PackEntities};
 use crate::gpu_timing::{GpuTimer, Readback, Section};
+use crate::lightmap::Lightmap;
 use crate::outline::OutlineRenderer;
 use crate::particles::ParticleRenderer;
 use crate::queue_gate::GatedQueue;
 use crate::screen_overlay::ScreenOverlay;
+use crate::shadow_pass::{SHADOW_DEPTH_FORMAT, ShadowMap, ShadowSetup, compare_sampler};
 use crate::shadows::ShadowRenderer;
 use crate::sky::{SKY_VERTICES, SkyPart, SkyRenderer};
-use crate::tiles::TileRenderer;
+use crate::tiles::{TILE_VERTICES, TileRenderer};
 use crate::v774::EntitiesV774;
 use crate::vertex::PackedVertex;
 use crate::water_overlay::WaterOverlay;
 use crate::weather::WeatherRenderer;
 use crate::world_renderer::{EntityTable, PackTerrain, SECTION_ID_LAYOUT, WorldRenderer};
 
-use targets::{Buffer, DEPTH_FORMAT, Plan, Targets, Work, attachments, copy, texture};
+use targets::{
+    Buffer, COLORS, DEPTH_FORMAT, DEPTHS, Fronts, Plan, Targets, Turn, Work, attachments,
+    blend_state, copy, shadow_buffer, texture,
+};
 pub(crate) use uniforms::GlslFrame;
 pub use uniforms::ShaderPlayer;
-use uniforms::{History, SPACES, Space};
-use wgsl::{Adapter, Extras};
+use uniforms::{History, SLOTS, Slot};
+use wgsl::{Adapter, Extras, Light};
 
 /// For `lightmap` and `noisetex`; see `wgsl.rs`. Not part of the layout translated programs know.
 const SMOOTH_SAMPLER_BINDING: u32 = 16;
 const REPEAT_SAMPLER_BINDING: u32 = 17;
 /// Where the pipelines have the bind group of the renderer whose vertices they draw.
 const STOCK_GROUP: u32 = 2;
-const GLOBALS_STRIDE: u64 = 1024;
-const _: () = assert!(GLOBALS_SIZE <= GLOBALS_STRIDE);
-const LIGHTMAP_SIZE: usize = 16;
+/// Uniform buffers have to start at multiples of 256.
+const GLOBALS_STRIDE: u64 = 1280;
+const _: () = assert!(GLOBALS_SIZE <= GLOBALS_STRIDE && GLOBALS_STRIDE.is_multiple_of(256));
 const NOISE_SIZE: u32 = 256;
 const BLOCK_STATES: usize = 1 << 16;
 /// The second layer of a face lies on the first one.
@@ -133,6 +141,7 @@ pub(crate) struct StockLayouts<'a> {
     pub entities: &'a wgpu::BindGroupLayout,
     pub sky: &'a wgpu::BindGroupLayout,
     pub clouds: &'a wgpu::BindGroupLayout,
+    pub tiles: &'a wgpu::BindGroupLayout,
 }
 
 /// What `texture` can be.
@@ -140,6 +149,7 @@ pub(crate) struct StockLayouts<'a> {
 pub(crate) struct Sources {
     pub atlas: wgpu::TextureView,
     pub sheet: wgpu::TextureView,
+    pub tiles: wgpu::TextureView,
     pub sun: wgpu::TextureView,
     pub moon: wgpu::TextureView,
 }
@@ -149,85 +159,90 @@ enum Source {
     White,
     Atlas,
     Sheet,
+    Tiles,
     Sun,
     Moon,
 }
 
-struct Layouts {
-    globals: wgpu::BindGroupLayout,
-    textures: wgpu::BindGroupLayout,
+/// When something is drawn, which decides the copies of the buffers it reads and draws to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    ShadowMap,
+    /// Before `deferred`.
+    Early,
+    Late,
 }
 
-impl Layouts {
-    fn new(device: &wgpu::Device) -> Self {
+/// The textures a program reads, and the layout of a bind group with just those. A layout with all there are would
+/// need more than what every GPU has, and `shadowtex` is not the same kind of texture for every program.
+struct Textures {
+    layout: wgpu::BindGroupLayout,
+    reads: Vec<u32>,
+}
+
+impl Textures {
+    fn new(device: &wgpu::Device, program: &CompiledProgram) -> Self {
         let visibility = wgpu::ShaderStages::VERTEX_FRAGMENT;
-        let globals = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("glsl pack globals"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: GLOBALS_BINDING,
+        let depths = DEPTHTEX0_BINDING..DEPTHTEX0_BINDING + DEPTHTEX_COUNT;
+        let shadows = SHADOWTEX0_BINDING..SHADOWTEX0_BINDING + SHADOWTEX_COUNT;
+        let textures = program.textures.iter().map(|binding| {
+            // Depth is read as an unfilterable float, except where the program compares with it.
+            let sample_type = if program.comparisons.contains(binding) {
+                wgpu::TextureSampleType::Depth
+            } else {
+                let depth = depths.contains(binding) || shadows.contains(binding);
+                wgpu::TextureSampleType::Float { filterable: !depth }
+            };
+            wgpu::BindGroupLayoutEntry {
+                binding: *binding,
                 visibility,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: NonZeroU64::new(GLOBALS_SIZE),
+                ty: wgpu::BindingType::Texture {
+                    sample_type,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
                 },
                 count: None,
-            }],
+            }
         });
-        let texture = |binding, filterable| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        };
-        let sampler = |binding, kind| wgpu::BindGroupLayoutEntry {
+        use wgpu::SamplerBindingType::{Comparison, Filtering, NonFiltering};
+        let samplers = [
+            (LINEAR_SAMPLER_BINDING, Filtering),
+            (NEAREST_SAMPLER_BINDING, NonFiltering),
+            (SMOOTH_SAMPLER_BINDING, Filtering),
+            (REPEAT_SAMPLER_BINDING, Filtering),
+            (SHADOW_CMP_SAMPLER_BINDING, Comparison),
+        ];
+        let samplers = samplers.map(|(binding, kind)| wgpu::BindGroupLayoutEntry {
             binding,
             visibility,
             ty: wgpu::BindingType::Sampler(kind),
             count: None,
-        };
-        let mut entries: Vec<_> = (COLORTEX0_BINDING..COLORTEX0_BINDING + COLORTEX_COUNT)
-            .map(|binding| texture(binding, true))
-            .collect();
-        // Depth is read as an unfilterable float, not as a depth texture.
-        let depths = DEPTHTEX0_BINDING..DEPTHTEX0_BINDING + DEPTHTEX_COUNT;
-        entries.extend(depths.map(|binding| texture(binding, false)));
-        entries.extend([
-            texture(TEXTURE_BINDING, true),
-            texture(LIGHTMAP_BINDING, true),
-            texture(NOISETEX_BINDING, true),
-            sampler(LINEAR_SAMPLER_BINDING, wgpu::SamplerBindingType::Filtering),
-            sampler(
-                NEAREST_SAMPLER_BINDING,
-                wgpu::SamplerBindingType::NonFiltering,
-            ),
-            sampler(SMOOTH_SAMPLER_BINDING, wgpu::SamplerBindingType::Filtering),
-            sampler(REPEAT_SAMPLER_BINDING, wgpu::SamplerBindingType::Filtering),
-        ]);
-        let textures = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("glsl pack textures"),
-            entries: &entries,
         });
-        Self { globals, textures }
+        let entries: Vec<_> = textures.chain(samplers).collect();
+        Self {
+            layout: device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("glsl pack textures"),
+                entries: &entries,
+            }),
+            reads: program.textures.clone(),
+        }
     }
+}
 
-    fn pipeline(
-        &self,
-        device: &wgpu::Device,
-        stock: Option<&wgpu::BindGroupLayout>,
-    ) -> wgpu::PipelineLayout {
-        let groups = [Some(&self.globals), Some(&self.textures), stock];
-        let used = if stock.is_some() { 3 } else { 2 };
-        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("glsl pack"),
-            bind_group_layouts: &groups[..used],
-            immediate_size: 0,
-        })
-    }
+fn globals_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("glsl pack globals"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: GLOBALS_BINDING,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: NonZeroU64::new(GLOBALS_SIZE),
+            },
+            count: None,
+        }],
+    })
 }
 
 struct Samplers {
@@ -236,10 +251,12 @@ struct Samplers {
     linear: wgpu::Sampler,
     nearest: wgpu::Sampler,
     repeat: wgpu::Sampler,
+    /// Compares with the shadow map.
+    compare: wgpu::Sampler,
 }
 
 impl Samplers {
-    fn new(device: &wgpu::Device) -> Self {
+    fn new(device: &wgpu::Device, shadow: &ShadowConfig) -> Self {
         use wgpu::{AddressMode, FilterMode, MipmapFilterMode};
         let make = |filter, mipmap_filter, address| {
             device.create_sampler(&wgpu::SamplerDescriptor {
@@ -259,15 +276,18 @@ impl Samplers {
             linear: make(FilterMode::Linear, far, edge),
             nearest: make(near, far, edge),
             repeat: make(FilterMode::Linear, far, AddressMode::Repeat),
+            compare: compare_sampler(device, shadow),
         }
     }
 }
 
-/// A `gbuffers_*` program with everything it needs to draw.
+/// A `gbuffers_*` program or `shadow`, with everything it needs to draw.
 struct Look {
     pipelines: Vec<wgpu::RenderPipeline>,
-    /// The `colortex` of each attachment.
+    /// The `colortex` (or `shadowcolor`) of each attachment.
     buffers: Vec<usize>,
+    stage: Stage,
+    textures: Textures,
     entities: bool,
     sources: &'static [Source],
     /// One for each of `sources`.
@@ -290,8 +310,9 @@ struct Shape<'a> {
 
 struct Builder<'a> {
     device: &'a wgpu::Device,
-    layouts: &'a Layouts,
+    globals: &'a wgpu::BindGroupLayout,
     plan: &'a Plan,
+    properties: &'a PackProperties,
     scene_format: wgpu::TextureFormat,
 }
 
@@ -304,6 +325,21 @@ impl Builder<'_> {
             })
     }
 
+    fn textures(&self, program: &CompiledProgram) -> Result<Textures, String> {
+        catch(self.device, program.program.name(), || {
+            Textures::new(self.device, program)
+        })
+    }
+
+    fn buffer(&self, program: Program, number: usize) -> Option<Buffer> {
+        if program.draws_shadow_colors() {
+            let color = self.plan.shadow.as_ref()?.colors[number].as_ref()?;
+            Some(shadow_buffer(color, self.device.features()))
+        } else {
+            self.plan.buffers[number]
+        }
+    }
+
     /// The attachments of `program`. What it does not write has to have an empty write mask.
     fn attachments(
         &self,
@@ -312,14 +348,15 @@ impl Builder<'_> {
         color: bool,
     ) -> Result<Vec<Option<wgpu::ColorTargetState>>, String> {
         let buffers = attachments(program)?;
-        let states = buffers.into_iter().enumerate().map(|(at, buffer)| {
-            let buffer: Buffer = self.plan.buffers[buffer]?;
+        let states = buffers.into_iter().enumerate().map(|(at, number)| {
+            let buffer = self.buffer(program.program, number)?;
+            let blend = blend_state(self.properties, program.program, number, blend);
             let written = program.outputs.iter().any(|out| usize::from(*out) == at);
             Some(wgpu::ColorTargetState {
                 format: buffer.format,
-                blend: blend.filter(|_| written),
+                blend: blend.filter(|_| written && buffer.blends),
                 write_mask: if written && color {
-                    buffer.write_mask()
+                    buffer.channels
                 } else {
                     wgpu::ColorWrites::empty()
                 },
@@ -331,16 +368,20 @@ impl Builder<'_> {
     fn gbuffers(
         &self,
         program: &CompiledProgram,
+        stage: Stage,
         sources: &'static [Source],
         shapes: &[Shape<'_>],
     ) -> Result<Look, String> {
+        let textures = self.textures(program)?;
         let mut pipelines = Vec::with_capacity(shapes.len());
         for shape in shapes {
-            pipelines.push(self.shape(program, shape)?);
+            pipelines.push(self.shape(program, &textures, shape)?);
         }
         Ok(Look {
             pipelines,
             buffers: attachments(program)?,
+            stage,
+            textures,
             entities: wgsl::reads_entity(program),
             sources,
             groups: Vec::new(),
@@ -350,11 +391,12 @@ impl Builder<'_> {
     fn shape(
         &self,
         program: &CompiledProgram,
+        textures: &Textures,
         shape: &Shape<'_>,
     ) -> Result<wgpu::RenderPipeline, String> {
         let targets = self.attachments(program, shape.blend, shape.color)?;
         self.pipeline(
-            program,
+            (program, textures),
             shape.extras,
             &targets,
             Some(shape),
@@ -365,22 +407,46 @@ impl Builder<'_> {
         )
     }
 
+    /// A program that draws one triangle over all of `targets`; by default over its own buffers.
     fn fullscreen(
         &self,
         program: &CompiledProgram,
-        targets: &[Option<wgpu::ColorTargetState>],
-    ) -> Result<wgpu::RenderPipeline, String> {
+        targets: Option<wgpu::ColorTargetState>,
+    ) -> Result<Fullscreen, String> {
         let extras = Extras {
             adapter: Adapter::Fullscreen,
             alpha_test: false,
             one_sided: false,
+            light: Light::new(self.properties),
         };
-        self.pipeline(program, extras, targets, None, Default::default())
+        let targets = match targets {
+            Some(target) => vec![Some(target)],
+            None => self.attachments(program, None, true)?,
+        };
+        let textures = self.textures(program)?;
+        let read = (program, &textures);
+        Ok(Fullscreen {
+            pipeline: self.pipeline(read, extras, &targets, None, Default::default())?,
+            textures,
+            group: None,
+        })
+    }
+
+    /// All programs of one kind, in the order they run.
+    fn fullscreens(
+        &self,
+        pack: &GlslPack,
+        kind: impl Fn(Program) -> bool,
+    ) -> Result<Vec<Fullscreen>, String> {
+        let programs = targets::programs(pack, kind).into_iter();
+        programs
+            .map(|program| self.fullscreen(program, None))
+            .collect()
     }
 
     fn pipeline(
         &self,
-        program: &CompiledProgram,
+        (program, textures): (&CompiledProgram, &Textures),
         extras: Extras,
         targets: &[Option<wgpu::ColorTargetState>],
         shape: Option<&Shape<'_>>,
@@ -392,9 +458,16 @@ impl Builder<'_> {
         catch(self.device, name, || {
             let vertex = self.module(name, vertex);
             let fragment = self.module(name, fragment);
+            let stock = shape.map(|shape| shape.stock);
+            let groups = [Some(self.globals), Some(&textures.layout), stock];
+            let used = if stock.is_some() { 3 } else { 2 };
             let layout = self
-                .layouts
-                .pipeline(self.device, shape.map(|shape| shape.stock));
+                .device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("glsl pack"),
+                    bind_group_layouts: &groups[..used],
+                    immediate_size: 0,
+                });
             self.device
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(name),
@@ -407,7 +480,11 @@ impl Builder<'_> {
                     },
                     primitive,
                     depth_stencil: shape.map(|shape| wgpu::DepthStencilState {
-                        format: DEPTH_FORMAT,
+                        format: if program.program == Program::Shadow {
+                            SHADOW_DEPTH_FORMAT
+                        } else {
+                            DEPTH_FORMAT
+                        },
                         depth_write_enabled: Some(shape.depth_write),
                         depth_compare: Some(wgpu::CompareFunction::LessEqual),
                         stencil: Default::default(),
@@ -483,7 +560,7 @@ impl Builder<'_> {
             let back = self.plan.buffers[0].filter(|buffer| buffer.format != self.scene_format);
             Bridge {
                 show: make("fs_copy", self.scene_format, wgpu::ColorWrites::COLOR),
-                back: back.map(|buffer| make("fs_return", buffer.format, buffer.write_mask())),
+                back: back.map(|buffer| make("fs_return", buffer.format, buffer.channels)),
                 layout,
                 show_group: None,
                 back_group: None,
@@ -507,9 +584,8 @@ struct Images {
     white: wgpu::TextureView,
     /// Stands in for a `colortex` that is not there or is being drawn to.
     blank: wgpu::TextureView,
-    /// Stands in for a `depthtex` nothing reads: nothing there up to the far plane.
+    /// Stands in for a `depthtex` or `shadowtex` that is not there: nothing up to the far plane.
     far: wgpu::TextureView,
-    lightmap: wgpu::TextureView,
     noise: Option<wgpu::TextureView>,
 }
 
@@ -544,19 +620,6 @@ fn noise() -> Vec<u8> {
     out
 }
 
-/// Block light goes to the right and sky light down, 0 to 15.
-fn lightmap(lighting: &Lighting) -> Vec<u8> {
-    let mut out = Vec::with_capacity(LIGHTMAP_SIZE * LIGHTMAP_SIZE * 4);
-    for sky in 0..LIGHTMAP_SIZE as u8 {
-        for block in 0..LIGHTMAP_SIZE as u8 {
-            let color = lighting.light(sky, block);
-            out.extend(color.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8));
-            out.push(255);
-        }
-    }
-    out
-}
-
 impl Images {
     fn new(device: &wgpu::Device, queue: &GatedQueue, with_noise: bool) -> Self {
         let rgba = wgpu::TextureFormat::Rgba8Unorm;
@@ -576,7 +639,6 @@ impl Images {
             white,
             blank,
             far: texture(device, "far depth", (1, 1), DEPTH_FORMAT, drawn),
-            lightmap: make("lightmap", LIGHTMAP_SIZE as u32),
             noise,
         }
     }
@@ -607,6 +669,8 @@ pub(crate) struct Parts<'a> {
 enum Step {
     /// The kind of terrain, and whether it is the second half of two-phase culling.
     Terrain(usize, bool),
+    /// The depth of the water, which Mako's own pipeline for it leaves out.
+    WaterDepth,
     /// The second layer of grass sides, which only packs get on its own.
     Overlay(bool),
     Sky(SkyPart),
@@ -624,23 +688,60 @@ enum Step {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Target<'a> {
     buffers: &'a [usize],
+    stage: Stage,
     /// Not `colortex0` itself, but the stand-in for it in the format of the scene.
     work: bool,
 }
 
 struct Fullscreen {
     pipeline: wgpu::RenderPipeline,
+    textures: Textures,
     group: Option<wgpu::BindGroup>,
+}
+
+/// The shadow map and what draws to it.
+struct Shadow {
+    setup: ShadowSetup,
+    map: ShadowMap,
+    /// Its pipelines are in the order of [`Caster`].
+    look: Look,
+    composites: Vec<Fullscreen>,
+    /// Nothing was drawn to the map yet.
+    fresh: bool,
+}
+
+/// What casts shadows: the pipelines of the shadow program.
+#[derive(Debug, Clone, Copy)]
+enum Caster {
+    Solid,
+    Cutout,
+    Translucent,
+    Entities,
+    /// The one after `Entities`.
+    TranslucentEntities,
+    BlockEntities,
+}
+
+/// What a program can read while it draws.
+struct Reading<'a> {
+    fronts: &'a Fronts,
+    /// The `colortex` it draws to.
+    attached: &'a [usize],
+    shadow_fronts: [usize; SHADOWCOLOR_COUNT as usize],
+    /// The `shadowcolor` it draws to, if it draws the shadow map.
+    shadow_attached: Option<&'a [usize]>,
+    source: &'a wgpu::TextureView,
+    sampler: &'a wgpu::Sampler,
 }
 
 pub(crate) struct GlslPipeline {
     programs: Arc<ProgramSet>,
     scene_format: wgpu::TextureFormat,
-    layouts: Layouts,
     samplers: Samplers,
     images: Images,
+    lightmap: Lightmap,
     globals: wgpu::Buffer,
-    /// One for each of [`SPACES`].
+    /// One for each of [`SLOTS`].
     globals_groups: Vec<wgpu::BindGroup>,
     plan: Plan,
     targets: Targets,
@@ -653,10 +754,16 @@ pub(crate) struct GlslPipeline {
     clouds: Option<(Look, [[wgpu::RenderPipeline; 2]; 2])>,
     entities: Option<(Look, [wgpu::RenderPipeline; 2])>,
     hand: Option<(Look, [wgpu::RenderPipeline; 2])>,
+    /// What the uniforms say about it, also if there is no shadow map.
+    shadow_config: ShadowConfig,
+    shadow: Option<Shadow>,
+    prepares: Vec<Fullscreen>,
+    deferred: Vec<Fullscreen>,
     composites: Vec<Fullscreen>,
     last: Option<Fullscreen>,
+    /// Whether something reads the depth of the solid world before the frame is complete.
+    early_depth: bool,
     sources: Option<Sources>,
-    light: Vec<u8>,
     history: History,
     /// Nothing was drawn to the targets yet.
     fresh: bool,
@@ -680,33 +787,39 @@ impl GlslPipeline {
         let water = pack.gbuffers("gbuffers_water");
         let sky_basic = pack.gbuffers("gbuffers_skybasic");
         let sky_textured = pack.gbuffers("gbuffers_skytextured");
-        let clouds = pack.gbuffers("gbuffers_clouds");
+        let clouds_program = pack.gbuffers("gbuffers_clouds");
         let entities = pack.gbuffers("gbuffers_entities");
-        let hand = pack.gbuffers("gbuffers_hand");
+        let hand_program = pack.gbuffers("gbuffers_hand");
+        let limits = device.limits();
+        let setup = ShadowSetup::new(pack, limits.max_texture_dimension_2d);
+        let shadow_config = setup.as_ref().map_or(&pack.shadow, |setup| &setup.config);
+        let shadow_config = shadow_config.clone();
         let used: Vec<&CompiledProgram> = [
             solid,
             cutout,
             water,
             sky_basic,
             sky_textured,
-            clouds,
+            clouds_program,
             entities,
-            hand,
+            hand_program,
         ]
         .into_iter()
         .flatten()
         .collect();
-        let packed_float = device
-            .features()
-            .contains(wgpu::Features::RG11B10UFLOAT_RENDERABLE);
-        let plan = Plan::new(pack, &used, scene_format, packed_float)?;
-        let (layouts, samplers) = catch(device, "layout", || {
-            (Layouts::new(device), Samplers::new(device))
+        let plan = Plan::new(pack, &used, scene_format, device.features())?;
+        let (globals_layout, samplers) = catch(device, "layout", || {
+            (
+                globals_layout(device),
+                Samplers::new(device, &shadow_config),
+            )
         })?;
+        let properties = &pack.properties.pack;
         let builder = Builder {
             device,
-            layouts: &layouts,
+            globals: &globals_layout,
             plan: &plan,
+            properties,
             scene_format,
         };
 
@@ -716,6 +829,7 @@ impl GlslPipeline {
                 adapter,
                 alpha_test: true,
                 one_sided: false,
+                light: Light::new(properties),
             },
             stock,
             vertices,
@@ -758,8 +872,13 @@ impl GlslPipeline {
                 }
                 _ => vec![Shape { blend, ..base }],
             };
+            let stage = if kind == TRANSLUCENT {
+                Stage::Late
+            } else {
+                Stage::Early
+            };
             builder
-                .gbuffers(program, &[Source::Atlas], &shapes)
+                .gbuffers(program, stage, &[Source::Atlas], &shapes)
                 .map(Some)
         };
         let terrain = [
@@ -784,7 +903,7 @@ impl GlslPipeline {
                     sky(Adapter::SkyGlow, blend),
                     sky(Adapter::SkyStar, blend),
                 ];
-                builder.gbuffers(program, &[Source::White], &shapes)
+                builder.gbuffers(program, Stage::Early, &[Source::White], &shapes)
             })
             .transpose()?;
         let additive = wgpu::BlendState {
@@ -798,12 +917,12 @@ impl GlslPipeline {
         let sky_textured = sky_textured
             .map(|program| {
                 let shapes = [sky(Adapter::SkyBody, Some(additive))];
-                builder.gbuffers(program, &[Source::Sun, Source::Moon], &shapes)
+                builder.gbuffers(program, Stage::Early, &[Source::Sun, Source::Moon], &shapes)
             })
             .transpose()?;
 
         let cloud_vertices = [Some(CLOUD_VERTICES)];
-        let clouds = clouds
+        let clouds = clouds_program
             .map(|program| {
                 let cloud = |cull, color| Shape {
                     cull,
@@ -818,7 +937,7 @@ impl GlslPipeline {
                     cloud(true, false),
                     cloud(true, true),
                 ];
-                let look = builder.gbuffers(program, &[Source::White], &shapes)?;
+                let look = builder.gbuffers(program, Stage::Late, &[Source::White], &shapes)?;
                 let [depth, color, culled_depth, culled_color] =
                     pipelines(&look).ok_or("clouds: a pipeline is missing")?;
                 Ok::<_, String>((look, [[depth, color], [culled_depth, culled_color]]))
@@ -826,7 +945,7 @@ impl GlslPipeline {
             .transpose()?;
 
         let entity_vertices = [Some(ENTITY_VERTICES), Some(ENTITY_NORMALS)];
-        let entity = |program: Option<&CompiledProgram>| {
+        let entity = |program: Option<&CompiledProgram>, stage| {
             let Some(program) = program else {
                 return Ok(None);
             };
@@ -837,27 +956,63 @@ impl GlslPipeline {
                 depth_write: false,
                 ..solid
             };
-            let look = builder.gbuffers(program, &[Source::Sheet], &[solid, translucent])?;
+            let shapes = [solid, translucent];
+            let look = builder.gbuffers(program, stage, &[Source::Sheet], &shapes)?;
             let made = pipelines(&look).ok_or("entities: a pipeline is missing")?;
             Ok::<_, String>(Some((look, made)))
         };
-        let entities = entity(entities)?;
-        let hand = entity(hand)?;
+        let entities = entity(entities, Stage::Early)?;
+        let hand = entity(hand_program, Stage::Late)?;
 
-        let mut composites = Vec::new();
-        for program in &pack.programs {
-            if matches!(program.program, Program::Composite(_)) {
-                let targets = builder.attachments(program, None, true)?;
-                // Without attachments there is nothing a pass could draw.
-                if targets.is_empty() {
-                    return Err(format!("{}: draws to nothing", program.program.name()));
-                }
-                composites.push(Fullscreen {
-                    pipeline: builder.fullscreen(program, &targets)?,
-                    group: None,
-                });
+        let tile_vertices = [Some(TILE_VERTICES)];
+        let shadow_look = |program: &CompiledProgram| {
+            let streams = if wgsl::reads_entity(program) { 3 } else { 2 };
+            // The backs of faces cast shadows as well, so that light does not come in at the edge of the world.
+            let caster = |adapter, stock, vertices| Shape {
+                cull: false,
+                ..shape(adapter, stock, vertices)
+            };
+            let terrain = caster(Adapter::Terrain, stock.world, &sections[..streams]);
+            let mut solid = terrain;
+            solid.extras.alpha_test = false;
+            let entity = caster(Adapter::Entity, stock.entities, &entity_vertices);
+            let tile = caster(Adapter::Tile, stock.tiles, &tile_vertices);
+            // In the order of `Caster`.
+            let shapes = [solid, terrain, terrain, entity, entity, tile];
+            let sources = &[Source::Atlas, Source::Sheet, Source::Tiles];
+            builder.gbuffers(program, Stage::ShadowMap, sources, &shapes)
+        };
+        let shadow = match (setup, &plan.shadow, pack.program(Program::Shadow)) {
+            (Some(setup), Some(shadow), Some(program)) => {
+                let look = shadow_look(program)?;
+                let composites = builder.fullscreens(pack, |program| {
+                    matches!(program, Program::ShadowComposite(_))
+                })?;
+                let map = catch(device, "shadow map", || {
+                    ShadowMap::new(device, &setup.config, shadow.colors)
+                })?;
+                Some(Shadow {
+                    setup,
+                    map,
+                    look,
+                    composites,
+                    fresh: true,
+                })
             }
-        }
+            _ => None,
+        };
+
+        let prepares =
+            builder.fullscreens(pack, |program| matches!(program, Program::Prepare(_)))?;
+        let deferred =
+            builder.fullscreens(pack, |program| matches!(program, Program::Deferred(_)))?;
+        let composites =
+            builder.fullscreens(pack, |program| matches!(program, Program::Composite(_)))?;
+        let early_depth = !deferred.is_empty()
+            || [water, clouds_program, hand_program]
+                .into_iter()
+                .flatten()
+                .any(|program| program.textures.contains(&DEPTHTEX0_BINDING));
         let last = pack
             .program(Program::Final)
             .map(|program| {
@@ -870,11 +1025,7 @@ impl GlslPipeline {
                         wgpu::ColorWrites::empty()
                     },
                 };
-                let pipeline = builder.fullscreen(program, &[Some(screen)])?;
-                Ok::<_, String>(Fullscreen {
-                    pipeline,
-                    group: None,
-                })
+                builder.fullscreen(program, Some(screen))
             })
             .transpose()?;
         let bridge = builder.bridge()?;
@@ -884,38 +1035,39 @@ impl GlslPipeline {
             .copied()
             .chain(&pack.programs)
             .any(|program| program.textures.contains(&NOISETEX_BINDING));
-        let (images, globals, globals_groups, targets) = catch(device, "targets", || {
-            let globals = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("glsl pack globals"),
-                size: SPACES.len() as u64 * GLOBALS_STRIDE,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            let groups = (0..SPACES.len() as u64).map(|space| {
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let (images, lightmap, globals, globals_groups, targets) =
+            catch(device, "targets", || {
+                let globals = device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("glsl pack globals"),
-                    layout: &layouts.globals,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: GLOBALS_BINDING,
-                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                            buffer: &globals,
-                            offset: space * GLOBALS_STRIDE,
-                            size: NonZeroU64::new(GLOBALS_SIZE),
-                        }),
-                    }],
-                })
-            });
-            let groups: Vec<_> = groups.collect();
-            let images = Images::new(device, queue, reads_noise);
-            let targets = Targets::new(device, &plan, scene_format, size);
-            (images, globals, groups, targets)
-        })?;
+                    size: SLOTS.len() as u64 * GLOBALS_STRIDE,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                let groups = (0..SLOTS.len() as u64).map(|slot| {
+                    device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("glsl pack globals"),
+                        layout: &globals_layout,
+                        entries: &[wgpu::BindGroupEntry {
+                            binding: GLOBALS_BINDING,
+                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer: &globals,
+                                offset: slot * GLOBALS_STRIDE,
+                                size: NonZeroU64::new(GLOBALS_SIZE),
+                            }),
+                        }],
+                    })
+                });
+                let groups: Vec<_> = groups.collect();
+                let images = Images::new(device, queue, reads_noise);
+                let targets = Targets::new(device, &plan, scene_format, size);
+                (images, Lightmap::new(device), globals, groups, targets)
+            })?;
         Ok(Self {
             programs: programs.clone(),
             scene_format,
-            layouts,
             samplers,
             images,
+            lightmap,
             globals,
             globals_groups,
             plan,
@@ -927,10 +1079,14 @@ impl GlslPipeline {
             clouds,
             entities,
             hand,
+            shadow_config,
+            shadow,
+            prepares,
+            deferred,
             composites,
             last,
+            early_depth,
             sources: None,
-            light: Vec::new(),
             history: History::default(),
             fresh: true,
         })
@@ -953,20 +1109,26 @@ impl GlslPipeline {
 
     /// What `mc_Entity` is per block, if a terrain program reads it.
     pub fn entity_table(&self) -> Option<EntityTable> {
-        let read = self.terrain.iter().flatten().any(|look| look.entities);
+        let shadow = self.shadow.iter().map(|shadow| &shadow.look);
+        let mut looks = self.terrain.iter().flatten().chain(shadow);
+        let read = looks.any(|look| look.entities);
         let ids = self.programs.glsl.as_ref().filter(|_| read)?;
         Some(entity_table(&ids.block_ids))
     }
 
-    /// Whether the pack draws entities or the hand.
+    /// Whether the pack draws entities, their shadows or the hand.
     pub fn draws_entities(&self) -> bool {
-        self.entities.is_some() || self.hand.is_some()
+        let shadow = self.shadow.as_ref();
+        self.entities.is_some()
+            || self.hand.is_some()
+            || shadow.is_some_and(|shadow| shadow.setup.parts.entities)
     }
 
     pub fn draws_sky(&self) -> bool {
         self.sky_basic.is_some()
     }
 
+    /// Returns what `WorldRenderer::prepare_shadow` needs if the light sees any terrain.
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
@@ -974,95 +1136,158 @@ impl GlslPipeline {
         frame: &GlslFrame<'_>,
         lighting: &Lighting,
         sources: Sources,
-    ) {
-        let globals = frame.globals(self.targets.size, &mut self.history);
+    ) -> Option<(Mat4, Option<f32>)> {
+        let globals = frame.globals(self.targets.size, &self.shadow_config, &mut self.history);
         let mut bytes = vec![0; globals.len() * GLOBALS_STRIDE as usize];
         for (slot, globals) in bytes.chunks_mut(GLOBALS_STRIDE as usize).zip(&globals) {
             slot[..size_of::<MakoPackGlobals>()].copy_from_slice(bytemuck::bytes_of(globals));
         }
         queue.write_buffer(&self.globals, 0, &bytes);
-        let light = lightmap(lighting);
-        if light != self.light {
-            write_image(queue, &self.images.lightmap, LIGHTMAP_SIZE as u32, &light);
-            self.light = light;
-        }
+        self.lightmap.update(queue, lighting);
         if self.sources.as_ref() != Some(&sources) {
             self.bind_textures(device, &sources);
             self.sources = Some(sources);
         }
+        let setup = &self.shadow.as_ref()?.setup;
+        (setup.parts.terrain || setup.parts.translucent)
+            .then(|| (frame.shadow_view_proj(&setup.config), setup.reach()))
     }
 
-    /// Group 1 for a program that reads the copies `fronts` and draws to `attached`.
+    /// The texture a program gets for `binding`.
+    fn view<'a>(&'a self, binding: u32, reading: &Reading<'a>) -> &'a wgpu::TextureView {
+        let images = &self.images;
+        let map = self.shadow.as_ref().map(|shadow| &shadow.map);
+        let index = |first: u32, count: u32| {
+            let index = binding.checked_sub(first).filter(|index| *index < count);
+            index.map(|index| index as usize)
+        };
+        if let Some(n) = index(DEPTHTEX0_BINDING, DEPTHTEX_COUNT) {
+            return self.targets.depths[n].as_ref().unwrap_or(&images.far);
+        }
+        if let Some(n) = index(SHADOWTEX0_BINDING, SHADOWTEX_COUNT) {
+            let map = map.filter(|_| reading.shadow_attached.is_none());
+            return map.map_or(
+                &images.far,
+                |map| {
+                    if n == 0 { &map.depth } else { &map.opaque }
+                },
+            );
+        }
+        if let Some(n) = index(SHADOWCOLOR0_BINDING, SHADOWCOLOR_COUNT) {
+            let attached = reading.shadow_attached.unwrap_or(&[]);
+            let copies = map.and_then(|map| map.colors[n].as_ref());
+            let copies = copies.filter(|_| !attached.contains(&n));
+            return copies.map_or(&images.blank, |copies| &copies[reading.shadow_fronts[n]]);
+        }
+        match binding {
+            TEXTURE_BINDING => reading.source,
+            LIGHTMAP_BINDING => self.lightmap.view(),
+            NOISETEX_BINDING => images.noise.as_ref().unwrap_or(&images.blank),
+            _ => {
+                let buffer = (0..COLORS).find(|n| colortex_binding(*n as u32) == Some(binding));
+                let buffer = buffer.filter(|n| !reading.attached.contains(n));
+                buffer
+                    .and_then(|n| Some(&self.targets.colors[n].as_ref()?[reading.fronts[n]]))
+                    .unwrap_or(&images.blank)
+            }
+        }
+    }
+
+    /// Group 1 for a program.
     fn textures(
         &self,
         device: &wgpu::Device,
-        fronts: &[usize],
-        attached: &[usize],
-        source: &wgpu::TextureView,
-        sampler: &wgpu::Sampler,
+        textures: &Textures,
+        reading: &Reading<'_>,
     ) -> wgpu::BindGroup {
-        let images = &self.images;
-        let view = |binding, view| wgpu::BindGroupEntry {
-            binding,
-            resource: wgpu::BindingResource::TextureView(view),
-        };
-        let sampled = |binding, sampler| wgpu::BindGroupEntry {
+        let views = textures.reads.iter().map(|binding| wgpu::BindGroupEntry {
+            binding: *binding,
+            resource: wgpu::BindingResource::TextureView(self.view(*binding, reading)),
+        });
+        let samplers = [
+            (LINEAR_SAMPLER_BINDING, reading.sampler),
+            (NEAREST_SAMPLER_BINDING, &self.samplers.nearest),
+            (SMOOTH_SAMPLER_BINDING, &self.samplers.linear),
+            (REPEAT_SAMPLER_BINDING, &self.samplers.repeat),
+            (SHADOW_CMP_SAMPLER_BINDING, &self.samplers.compare),
+        ];
+        let samplers = samplers.map(|(binding, sampler)| wgpu::BindGroupEntry {
             binding,
             resource: wgpu::BindingResource::Sampler(sampler),
-        };
-        let mut entries = Vec::new();
-        for (n, (copies, front)) in self.targets.colors.iter().zip(fronts).enumerate() {
-            let copies = copies.as_ref().filter(|_| !attached.contains(&n));
-            let color = copies.map_or(&images.blank, |copies| &copies[*front]);
-            entries.push(view(COLORTEX0_BINDING + n as u32, color));
-        }
-        for (n, depth) in self.targets.depths.iter().enumerate() {
-            let depth = depth.as_ref().unwrap_or(&images.far);
-            entries.push(view(DEPTHTEX0_BINDING + n as u32, depth));
-        }
-        entries.extend([
-            view(TEXTURE_BINDING, source),
-            view(LIGHTMAP_BINDING, &images.lightmap),
-            view(
-                NOISETEX_BINDING,
-                images.noise.as_ref().unwrap_or(&images.blank),
-            ),
-            sampled(LINEAR_SAMPLER_BINDING, sampler),
-            sampled(NEAREST_SAMPLER_BINDING, &self.samplers.nearest),
-            sampled(SMOOTH_SAMPLER_BINDING, &self.samplers.linear),
-            sampled(REPEAT_SAMPLER_BINDING, &self.samplers.repeat),
-        ]);
+        });
+        let entries: Vec<_> = views.chain(samplers).collect();
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("glsl pack textures"),
-            layout: &self.layouts.textures,
+            layout: &textures.layout,
             entries: &entries,
         })
     }
 
+    fn fronts(&self, stage: Stage) -> &Fronts {
+        match stage {
+            Stage::ShadowMap | Stage::Early => &self.plan.early,
+            Stage::Late => &self.plan.late,
+        }
+    }
+
     fn bind_textures(&mut self, device: &wgpu::Device, sources: &Sources) {
+        // What everything but the shadow programs themselves reads.
+        let shadow_fronts = self.plan.shadow.as_ref().map(|shadow| shadow.fronts);
+        let shadow_fronts = shadow_fronts.unwrap_or_default();
         let groups = |look: &Look| -> Vec<_> {
+            let on_map = look.stage == Stage::ShadowMap;
             let made = look.sources.iter().map(|source| {
-                let source = match source {
-                    Source::White => &self.images.white,
-                    Source::Atlas => &sources.atlas,
-                    Source::Sheet => &sources.sheet,
-                    Source::Sun => &sources.sun,
-                    Source::Moon => &sources.moon,
+                let reading = Reading {
+                    fronts: self.fronts(look.stage),
+                    attached: if on_map { &[] } else { &look.buffers },
+                    shadow_fronts,
+                    shadow_attached: on_map.then_some(&look.buffers),
+                    source: match source {
+                        Source::White => &self.images.white,
+                        Source::Atlas => &sources.atlas,
+                        Source::Sheet => &sources.sheet,
+                        Source::Tiles => &sources.tiles,
+                        Source::Sun => &sources.sun,
+                        Source::Moon => &sources.moon,
+                    },
+                    sampler: &self.samplers.atlas,
                 };
-                let fronts = [0; targets::COLORS];
-                let sampler = &self.samplers.atlas;
-                self.textures(device, &fronts, &look.buffers, source, sampler)
+                self.textures(device, &look.textures, &reading)
             });
             made.collect()
         };
         let made: Vec<_> = self.looks().map(|look| look.map(groups)).collect();
-        let fullscreen = |fronts: &[usize]| {
-            let sampler = &self.samplers.linear;
-            self.textures(device, fronts, &[], &self.images.white, sampler)
+        let fullscreen = |program: &Fullscreen, fronts: &Fronts, shadow_fronts| {
+            let reading = Reading {
+                fronts,
+                attached: &[],
+                shadow_fronts,
+                shadow_attached: None,
+                source: &self.images.white,
+                sampler: &self.samplers.linear,
+            };
+            self.textures(device, &program.textures, &reading)
         };
-        let turns = self.plan.composites.iter();
-        let composites: Vec<_> = turns.map(|turn| fullscreen(&turn.fronts)).collect();
-        let last = fullscreen(&self.plan.last.fronts);
+        let all = |programs: &[Fullscreen], turns: &[Turn<COLORS>]| -> Vec<_> {
+            let programs = programs.iter().zip(turns);
+            programs
+                .map(|(program, turn)| fullscreen(program, &turn.fronts, shadow_fronts))
+                .collect()
+        };
+        let prepares = all(&self.prepares, &self.plan.prepares);
+        let deferred = all(&self.deferred, &self.plan.deferred);
+        let composites = all(&self.composites, &self.plan.composites);
+        let shadow_composites: Vec<_> = match (&self.shadow, &self.plan.shadow) {
+            (Some(shadow), Some(plan)) => {
+                let programs = shadow.composites.iter().zip(&plan.composites);
+                programs
+                    .map(|(program, turn)| fullscreen(program, &self.plan.early, turn.fronts))
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        let last = self.last.as_ref();
+        let last = last.map(|program| fullscreen(program, &self.plan.last, shadow_fronts));
         let bridge = |before: &wgpu::TextureView, after: &wgpu::TextureView| {
             let entry = |binding, view| wgpu::BindGroupEntry {
                 binding,
@@ -1080,18 +1305,28 @@ impl GlslPipeline {
         let back_group = work.map(|work| bridge(&work.before, &work.view));
         let last_group = self.targets.colors[0]
             .as_ref()
-            .map(|copies| bridge(&copies[self.plan.last.fronts[0]], blank));
+            .map(|copies| bridge(&copies[self.plan.last[0]], blank));
 
         for (look, groups) in self.looks_mut().into_iter().zip(made) {
             if let (Some(look), Some(groups)) = (look, groups) {
                 look.groups = groups;
             }
         }
-        for (composite, group) in self.composites.iter_mut().zip(composites) {
-            composite.group = Some(group);
+        let shadow = self.shadow.iter_mut().flat_map(|s| &mut s.composites);
+        for (programs, groups) in [
+            (&mut self.prepares, prepares),
+            (&mut self.deferred, deferred),
+            (&mut self.composites, composites),
+        ] {
+            for (program, group) in programs.iter_mut().zip(groups) {
+                program.group = Some(group);
+            }
+        }
+        for (program, group) in shadow.zip(shadow_composites) {
+            program.group = Some(group);
         }
         if let Some(program) = &mut self.last {
-            program.group = Some(last);
+            program.group = last;
         }
         self.bridge.show_group = show_group;
         self.bridge.back_group = back_group;
@@ -1110,11 +1345,12 @@ impl GlslPipeline {
             self.clouds.as_ref().map(|(look, _)| look),
             self.entities.as_ref().map(|(look, _)| look),
             self.hand.as_ref().map(|(look, _)| look),
+            self.shadow.as_ref().map(|shadow| &shadow.look),
         ]
         .into_iter()
     }
 
-    fn looks_mut(&mut self) -> [Option<&mut Look>; 8] {
+    fn looks_mut(&mut self) -> [Option<&mut Look>; 9] {
         let [opaque, cutout, translucent] = &mut self.terrain;
         [
             opaque.as_mut(),
@@ -1125,6 +1361,7 @@ impl GlslPipeline {
             self.clouds.as_mut().map(|(look, _)| look),
             self.entities.as_mut().map(|(look, _)| look),
             self.hand.as_mut().map(|(look, _)| look),
+            self.shadow.as_mut().map(|shadow| &mut shadow.look),
         ]
     }
 
@@ -1139,6 +1376,7 @@ impl GlslPipeline {
             Step::Clouds => self.clouds.as_ref().map(|(look, _)| look),
             Step::Hand => self.hand.as_ref().map(|(look, _)| look),
             Step::Sky(SkyPart::Layers)
+            | Step::WaterDepth
             | Step::Things
             | Step::Weather
             | Step::Particles
@@ -1150,10 +1388,16 @@ impl GlslPipeline {
         match self.look(step) {
             Some(look) => Target {
                 buffers: &look.buffers,
+                stage: look.stage,
                 work: false,
             },
             None => Target {
                 buffers: SCENE,
+                stage: match step {
+                    Step::Terrain(kind, _) if kind != TRANSLUCENT => Stage::Early,
+                    Step::Overlay(_) | Step::Sky(_) | Step::Entities | Step::Things => Stage::Early,
+                    _ => Stage::Late,
+                },
                 work: self.targets.work.is_some(),
             },
         }
@@ -1168,6 +1412,9 @@ impl GlslPipeline {
         fog: [f32; 3],
     ) -> Option<Readback> {
         self.clear(encoder, depth, fog);
+        self.draw_shadow_map(encoder, parts);
+        self.fullscreen(encoder, &self.prepares, &self.plan.prepares);
+        parts.timer.mark_encoder(encoder, Section::Post);
         let mut readback = None;
         let culls = parts.world.culls_this_frame();
         let late = parts.world.culls_on_gpu();
@@ -1193,14 +1440,18 @@ impl GlslPipeline {
         steps.extend(sky.filter(|part| parts.sky.shows(*part)).map(Step::Sky));
         steps.extend([Step::Entities, Step::Things]);
         self.run(encoder, parts, depth, &steps, false);
-        self.keep_depth(encoder, depth, 1);
-        self.run(
-            encoder,
-            parts,
-            depth,
-            &[Step::Terrain(TRANSLUCENT, false)],
-            false,
-        );
+        for kept in (0..DEPTHS).filter(|kept| *kept == 1 || self.early_depth) {
+            self.keep_depth(encoder, depth, kept);
+        }
+        if !self.deferred.is_empty() {
+            self.fullscreen(encoder, &self.deferred, &self.plan.deferred);
+            parts.timer.mark_encoder(encoder, Section::Post);
+        }
+        let mut steps = vec![Step::Terrain(TRANSLUCENT, false)];
+        if self.terrain[TRANSLUCENT].is_none() {
+            steps.push(Step::WaterDepth);
+        }
+        self.run(encoder, parts, depth, &steps, false);
         self.keep_depth(encoder, depth, 2);
         let mut steps = vec![Step::Weather];
         if parts.clouds.is_active() {
@@ -1222,6 +1473,97 @@ impl GlslPipeline {
         }
         self.run(encoder, parts, depth, &steps, true);
         readback
+    }
+
+    fn draw_shadow_map(&mut self, encoder: &mut wgpu::CommandEncoder, parts: &Parts<'_>) {
+        let Some(shadow) = &self.shadow else {
+            return;
+        };
+        let casts = shadow.setup.parts;
+        shadow.map.clear(encoder, shadow.fresh);
+        let views: Vec<_> = shadow
+            .look
+            .buffers
+            .iter()
+            .map(|n| shadow.map.colors[*n].as_ref())
+            .map(|copies| copies.map(|copies| color_attachment(&copies[0], wgpu::LoadOp::Load)))
+            .collect();
+        let descriptor = wgpu::RenderPassDescriptor {
+            label: Some("glsl pack shadow"),
+            color_attachments: &views,
+            depth_stencil_attachment: Some(depth_attachment(&shadow.map.depth, false)),
+            ..Default::default()
+        };
+        let terrain = |pass: &mut wgpu::RenderPass<'_>, kind, caster: Caster, slot| {
+            self.bind(pass, slot, shadow.look.groups.first());
+            let look = PackTerrain {
+                pipeline: &shadow.look.pipelines[caster as usize],
+                group: STOCK_GROUP,
+                entities: shadow.look.entities,
+            };
+            parts.world.draw_shadow(pass, kind, &look);
+        };
+        {
+            let mut pass = encoder.begin_render_pass(&descriptor);
+            if casts.terrain {
+                terrain(&mut pass, OPAQUE, Caster::Solid, Slot::ShadowSolid);
+                terrain(&mut pass, CUTOUT, Caster::Cutout, Slot::ShadowCutout);
+            }
+            let (first, last) = (Caster::Entities, Caster::TranslucentEntities);
+            let pipelines = &shadow.look.pipelines[first as usize..=last as usize];
+            if let (true, Ok(pipelines)) = (casts.entities, pipelines.try_into()) {
+                self.bind(&mut pass, Slot::ShadowEntities, shadow.look.groups.get(1));
+                let group = STOCK_GROUP;
+                let look = PackEntities { pipelines, group };
+                parts.entities.draw_pack(&mut pass, &look);
+            }
+            if casts.block_entities {
+                let group = shadow.look.groups.get(2);
+                self.bind(&mut pass, Slot::ShadowBlockEntities, group);
+                let pipeline = &shadow.look.pipelines[Caster::BlockEntities as usize];
+                parts
+                    .tiles
+                    .draw_opaque_with(&mut pass, pipeline, STOCK_GROUP);
+            }
+        }
+        shadow.map.keep_opaque(encoder);
+        if casts.translucent {
+            let mut pass = encoder.begin_render_pass(&descriptor);
+            let (caster, slot) = (Caster::Translucent, Slot::ShadowTranslucent);
+            terrain(&mut pass, TRANSLUCENT, caster, slot);
+        }
+        if let Some(plan) = &self.plan.shadow {
+            let colors = &shadow.map.colors;
+            let screen = &self.globals_groups[Slot::ShadowScreen as usize];
+            run_fullscreen(
+                encoder,
+                &shadow.composites,
+                &plan.composites,
+                colors,
+                screen,
+            );
+            let size = (shadow.map.resolution, shadow.map.resolution);
+            // The next frame starts with the first copy; this one goes on with the second, which stays as it is.
+            for n in &plan.carry {
+                if let Some([main, alt]) = &colors[*n] {
+                    copy(encoder, alt, main, size);
+                }
+            }
+        }
+        if let Some(shadow) = &mut self.shadow {
+            shadow.fresh = false;
+        }
+    }
+
+    /// Runs programs over the whole screen.
+    fn fullscreen(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        programs: &[Fullscreen],
+        turns: &[Turn<COLORS>],
+    ) {
+        let screen = &self.globals_groups[Slot::Screen as usize];
+        run_fullscreen(encoder, programs, turns, &self.targets.colors, screen);
     }
 
     fn clear(
@@ -1295,9 +1637,10 @@ impl GlslPipeline {
                 continue;
             };
             let target = self.target(*first);
+            let fronts = self.fronts(target.stage);
             let work = self.targets.work.as_ref().filter(|_| target.work);
             if let Some(work) = work {
-                self.lend(encoder, work);
+                self.lend(encoder, work, fronts[0]);
             }
             let load = wgpu::LoadOp::Load;
             let views: Vec<_> = match work {
@@ -1305,8 +1648,10 @@ impl GlslPipeline {
                 None => target
                     .buffers
                     .iter()
-                    .map(|n| self.targets.colors[*n].as_ref())
-                    .map(|copies| copies.map(|copies| color_attachment(&copies[0], load)))
+                    .map(|n| {
+                        let copies = self.targets.colors[*n].as_ref()?;
+                        Some(color_attachment(&copies[fronts[*n]], load))
+                    })
                     .collect(),
             };
             {
@@ -1323,18 +1668,17 @@ impl GlslPipeline {
                 }
             }
             if work.is_some() {
-                self.take_back(encoder);
+                self.take_back(encoder, fronts[0]);
             }
         }
     }
 
     /// Gives Mako's own pipelines a `colortex0` they can draw to.
-    fn lend(&self, encoder: &mut wgpu::CommandEncoder, work: &Work) {
-        let (Some([color, _]), Some(group)) = (&self.targets.colors[0], &self.bridge.show_group)
-        else {
+    fn lend(&self, encoder: &mut wgpu::CommandEncoder, work: &Work, front: usize) {
+        let (Some(copies), Some(group)) = (&self.targets.colors[0], &self.bridge.show_group) else {
             return;
         };
-        copy(encoder, color, &work.before, self.targets.size);
+        copy(encoder, &copies[front], &work.before, self.targets.size);
         fill(
             encoder,
             &work.view,
@@ -1344,18 +1688,19 @@ impl GlslPipeline {
         );
     }
 
-    fn take_back(&self, encoder: &mut wgpu::CommandEncoder) {
-        if let (Some([color, _]), Some(pipeline), Some(group)) = (
+    fn take_back(&self, encoder: &mut wgpu::CommandEncoder, front: usize) {
+        if let (Some(copies), Some(pipeline), Some(group)) = (
             &self.targets.colors[0],
             &self.bridge.back,
             &self.bridge.back_group,
         ) {
-            fill(encoder, color, pipeline, &[group], wgpu::LoadOp::Load);
+            let load = wgpu::LoadOp::Load;
+            fill(encoder, &copies[front], pipeline, &[group], load);
         }
     }
 
-    fn bind(&self, pass: &mut wgpu::RenderPass<'_>, space: Space, group: Option<&wgpu::BindGroup>) {
-        pass.set_bind_group(GLOBALS_GROUP, &self.globals_groups[space as usize], &[]);
+    fn bind(&self, pass: &mut wgpu::RenderPass<'_>, slot: Slot, group: Option<&wgpu::BindGroup>) {
+        pass.set_bind_group(GLOBALS_GROUP, &self.globals_groups[slot as usize], &[]);
         pass.set_bind_group(TEXTURES_GROUP, group, &[]);
     }
 
@@ -1364,8 +1709,13 @@ impl GlslPipeline {
         let first = look.and_then(|look| look.groups.first());
         let section = match step {
             Step::Terrain(kind, late) => {
+                let slot = match kind {
+                    OPAQUE => Slot::Solid,
+                    CUTOUT => Slot::Cutout,
+                    _ => Slot::Translucent,
+                };
                 let look = look.map(|look| {
-                    self.bind(pass, Space::World, first);
+                    self.bind(pass, slot, first);
                     PackTerrain {
                         pipeline: &look.pipelines[0],
                         group: STOCK_GROUP,
@@ -1379,9 +1729,13 @@ impl GlslPipeline {
                     _ => Section::Translucent,
                 }
             }
+            Step::WaterDepth => {
+                parts.world.draw_translucent_depth(pass);
+                Section::Translucent
+            }
             Step::Overlay(late) => {
                 if let Some(look) = look {
-                    self.bind(pass, Space::World, first);
+                    self.bind(pass, Slot::Solid, first);
                     let look = PackTerrain {
                         pipeline: &look.pipelines[1],
                         group: STOCK_GROUP,
@@ -1400,7 +1754,7 @@ impl GlslPipeline {
             }
             Step::Entities => {
                 if let Some((_, pipelines)) = &self.entities {
-                    self.bind(pass, Space::World, first);
+                    self.bind(pass, Slot::Entities, first);
                     let group = STOCK_GROUP;
                     let look = PackEntities { pipelines, group };
                     parts.entities.draw_pack(pass, &look);
@@ -1433,7 +1787,7 @@ impl GlslPipeline {
             Step::Clouds => {
                 match &self.clouds {
                     Some((_, pipelines)) => {
-                        self.bind(pass, Space::Clouds, first);
+                        self.bind(pass, Slot::Clouds, first);
                         let group = STOCK_GROUP;
                         parts
                             .clouds
@@ -1450,7 +1804,7 @@ impl GlslPipeline {
             }
             Step::Hand => {
                 if let Some((_, pipelines)) = &self.hand {
-                    self.bind(pass, Space::Hand, first);
+                    self.bind(pass, Slot::Hand, first);
                     let group = STOCK_GROUP;
                     let look = PackEntities { pipelines, group };
                     parts.entities.draw_pack_hand(pass, &look);
@@ -1473,13 +1827,20 @@ impl GlslPipeline {
     }
 
     fn sky(&self, pass: &mut wgpu::RenderPass<'_>, sky: &SkyRenderer, part: SkyPart, look: &Look) {
-        let group = usize::from(part == SkyPart::Moon);
-        self.bind(pass, Space::Sky, look.groups.get(group));
+        let group = look.groups.get(usize::from(part == SkyPart::Moon));
+        let slot = match part {
+            SkyPart::Base | SkyPart::Layers => Slot::Sky,
+            SkyPart::Stars => Slot::Stars,
+            SkyPart::Sun => Slot::Sun,
+            SkyPart::Moon => Slot::Moon,
+        };
+        self.bind(pass, slot, group);
         sky.bind_pack(pass, STOCK_GROUP);
         match part {
             SkyPart::Base => {
                 pass.set_pipeline(&look.pipelines[0]);
                 sky.draw_pack_planes(pass);
+                self.bind(pass, Slot::Sunset, group);
                 // The planes have vertices of their own.
                 sky.bind_pack(pass, STOCK_GROUP);
                 pass.set_pipeline(&look.pipelines[1]);
@@ -1499,29 +1860,8 @@ impl GlslPipeline {
 
     /// The composites and `final`.
     pub fn draw(&self, encoder: &mut wgpu::CommandEncoder, output: &wgpu::TextureView) {
-        let screen = &self.globals_groups[Space::Screen as usize];
-        for (composite, turn) in self.composites.iter().zip(&self.plan.composites) {
-            let Some(group) = &composite.group else {
-                continue;
-            };
-            let views: Vec<_> = turn
-                .writes
-                .iter()
-                .map(|(n, copy)| {
-                    let copies = self.targets.colors[*n].as_ref();
-                    copies.map(|copies| color_attachment(&copies[*copy], wgpu::LoadOp::Load))
-                })
-                .collect();
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("glsl pack composite"),
-                color_attachments: &views,
-                ..Default::default()
-            });
-            pass.set_pipeline(&composite.pipeline);
-            pass.set_bind_group(GLOBALS_GROUP, screen, &[]);
-            pass.set_bind_group(TEXTURES_GROUP, group, &[]);
-            pass.draw(0..3, 0..1);
-        }
+        let screen = &self.globals_groups[Slot::Screen as usize];
+        self.fullscreen(encoder, &self.composites, &self.plan.composites);
         match (&self.last, &self.bridge.last_group) {
             (Some(last), _) => {
                 if let Some(group) = &last.group {
@@ -1544,6 +1884,35 @@ impl GlslPipeline {
                 copy(encoder, alt, main, self.targets.size);
             }
         }
+    }
+}
+
+/// Runs fullscreen programs that take turns with the copies in `targets`.
+fn run_fullscreen<const N: usize>(
+    encoder: &mut wgpu::CommandEncoder,
+    programs: &[Fullscreen],
+    turns: &[Turn<N>],
+    targets: &[Option<[wgpu::TextureView; 2]>; N],
+    globals: &wgpu::BindGroup,
+) {
+    for (program, turn) in programs.iter().zip(turns) {
+        let Some(group) = &program.group else {
+            continue;
+        };
+        let writes = turn.writes.iter().map(|(n, copy)| {
+            let copies = targets[*n].as_ref()?;
+            Some(color_attachment(&copies[*copy], wgpu::LoadOp::Load))
+        });
+        let views: Vec<_> = writes.collect();
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("glsl pack fullscreen"),
+            color_attachments: &views,
+            ..Default::default()
+        });
+        pass.set_pipeline(&program.pipeline);
+        pass.set_bind_group(GLOBALS_GROUP, globals, &[]);
+        pass.set_bind_group(TEXTURES_GROUP, group, &[]);
+        pass.draw(0..3, 0..1);
     }
 }
 
@@ -1620,6 +1989,7 @@ pub(crate) mod fixtures {
             outputs: (0..draws.len() as u8).collect(),
             vertex_inputs: Vec::new(),
             textures: textures.to_vec(),
+            comparisons: Vec::new(),
             warnings: Vec::new(),
         }
     }
@@ -1629,6 +1999,7 @@ pub(crate) mod fixtures {
             name: "test".into(),
             programs,
             buffers: Default::default(),
+            shadow: ShadowConfig::default(),
             properties: Properties::default(),
             block_ids: BlockIds::default(),
         }
@@ -1682,13 +2053,7 @@ mod tests {
     }
 
     #[test]
-    fn the_lightmap_has_block_light_to_the_right_and_sky_light_down() {
-        let light = lightmap(&Lighting::FULL);
-        let at = |block: usize, sky: usize| &light[(sky * LIGHTMAP_SIZE + block) * 4..][..4];
-        assert_eq!(light.len(), 1024);
-        assert!(at(0, 15)[0] > 240 && at(0, 15)[3] == 255);
-        assert!(at(8, 0)[0] > at(8, 0)[2], "torches are warm");
-        assert!(at(0, 0)[0] < 20);
+    fn the_noise_is_not_all_the_same() {
         assert_ne!(noise()[..4], noise()[4..8]);
     }
 }

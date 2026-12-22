@@ -1,10 +1,15 @@
 //! The `colortex` and `depthtex` textures of a pack: their formats, and which of the two copies of each
-//! `colortex` a program reads and writes.
+//! `colortex` (and `shadowcolor`) a program reads and writes.
 
-use mako_shaderpack::layout::{COLORTEX_COUNT, DEPTHTEX_COUNT, DEPTHTEX0_BINDING};
+use mako_shaderpack::layout::{
+    BlendFactor, BlendOverride, BufferFormat, COLORTEX_TOTAL, DEPTHTEX_COUNT, DEPTHTEX0_BINDING,
+    PackProperties, SHADOWCOLOR0_BINDING, colortex_binding,
+};
 use mako_shaderpack::{CompiledPack, CompiledProgram, Program};
 
-pub(super) const COLORS: usize = COLORTEX_COUNT as usize;
+use crate::shadow_pass::{SHADOW_COLORS, ShadowColor};
+
+pub(super) const COLORS: usize = COLORTEX_TOTAL as usize;
 pub(super) const DEPTHS: usize = DEPTHTEX_COUNT as usize;
 pub(super) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
@@ -12,8 +17,10 @@ pub(super) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth3
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Buffer {
     pub format: wgpu::TextureFormat,
-    /// Formats without alpha read as 1 there, so nothing may write it.
-    pub alpha: bool,
+    /// Those the pack's own format has. The others read as 0, or 1 for alpha, so nothing may write them.
+    pub channels: wgpu::ColorWrites,
+    /// Whether the GPU can blend into this format.
+    pub blends: bool,
     pub clear: bool,
     /// Without one, `colortex0` is cleared to the fog, `colortex1` to white and the others to nothing.
     pub clear_color: Option<[f32; 4]>,
@@ -26,50 +33,141 @@ impl Buffer {
             1 => [1.0; 4],
             _ => [0.0; 4],
         });
+        let channel = |channel, value: f32, missing| {
+            if self.channels.contains(channel) {
+                f64::from(value)
+            } else {
+                missing
+            }
+        };
         wgpu::Color {
-            r: f64::from(r),
-            g: f64::from(g),
-            b: f64::from(b),
-            a: if self.alpha { f64::from(a) } else { 1.0 },
-        }
-    }
-
-    pub fn write_mask(&self) -> wgpu::ColorWrites {
-        if self.alpha {
-            wgpu::ColorWrites::ALL
-        } else {
-            wgpu::ColorWrites::COLOR
+            r: channel(wgpu::ColorWrites::RED, r, 0.0),
+            g: channel(wgpu::ColorWrites::GREEN, g, 0.0),
+            b: channel(wgpu::ColorWrites::BLUE, b, 0.0),
+            a: channel(wgpu::ColorWrites::ALPHA, a, 1.0),
         }
     }
 }
 
-/// The texture format for one of OpenGL's, and whether it has alpha. 32 bit floats become 16 bit ones, as those
-/// can be filtered and blended everywhere. `None` for what is not known.
-fn texture_format(name: &str, packed_float: bool) -> Option<(wgpu::TextureFormat, bool)> {
+/// The channels an OpenGL format has.
+fn channels(format: BufferFormat) -> wgpu::ColorWrites {
+    let name = format.name();
+    if format.has_alpha() {
+        wgpu::ColorWrites::ALL
+    } else if name.starts_with("RGB") || name.contains("_B") {
+        wgpu::ColorWrites::COLOR
+    } else if name.starts_with("RG") {
+        wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN
+    } else {
+        wgpu::ColorWrites::RED
+    }
+}
+
+/// The texture format that comes closest to one of OpenGL's, if a program can draw to it and read it with the
+/// linear sampler on this device; `Rgba16Float` where it cannot, which every device has. Also for the integer
+/// formats, as translated programs only know floats.
+fn texture_format(format: BufferFormat, features: wgpu::Features) -> wgpu::TextureFormat {
+    use BufferFormat as B;
     use wgpu::TextureFormat as F;
-    Some(match name {
-        "RGBA" | "RGBA8" | "RGBA2" | "RGBA4" | "RGB5_A1" => (F::Rgba8Unorm, true),
-        "RGB" | "RGB8" | "R3_G3_B2" | "RGB565" => (F::Rgba8Unorm, false),
-        "R8" => (F::R8Unorm, true),
-        "RG8" => (F::Rg8Unorm, true),
-        "RGB10_A2" => (F::Rgb10a2Unorm, true),
-        "R11F_G11F_B10F" if packed_float => (F::Rg11b10Ufloat, true),
-        "R11F_G11F_B10F" | "RGB9_E5" => (F::Rgba16Float, false),
-        "R16" | "R16F" | "R32F" | "R8_SNORM" | "R16_SNORM" => (F::R16Float, true),
-        "RG16" | "RG16F" | "RG32F" | "RG8_SNORM" | "RG16_SNORM" => (F::Rg16Float, true),
-        "RGB16" | "RGB16F" | "RGB32F" | "RGB8_SNORM" | "RGB16_SNORM" => (F::Rgba16Float, false),
-        "RGBA16" | "RGBA16F" | "RGBA32F" | "RGBA8_SNORM" | "RGBA16_SNORM" => (F::Rgba16Float, true),
-        _ => return None,
-    })
+    let close = match format {
+        B::Rgba8 | B::Rgba2 | B::Rgba4 | B::Rgb5A1 | B::Rgb8 | B::R3G3B2 | B::Rgb565 => {
+            F::Rgba8Unorm
+        }
+        B::R8 => F::R8Unorm,
+        B::Rg8 => F::Rg8Unorm,
+        B::Rgb10A2 => F::Rgb10a2Unorm,
+        B::R11fG11fB10f => F::Rg11b10Ufloat,
+        // No device has to be able to draw to these with 16 bits or a sign, but half floats come close.
+        B::R16 | B::R16F | B::R8Snorm | B::R16Snorm => F::R16Float,
+        B::Rg16 | B::Rg16F | B::Rg8Snorm | B::Rg16Snorm => F::Rg16Float,
+        B::R32F => F::R32Float,
+        B::Rg32F => F::Rg32Float,
+        B::Rgb32F | B::Rgba32F => F::Rgba32Float,
+        _ => F::Rgba16Float,
+    };
+    let can = close.guaranteed_format_features(features);
+    let drawn = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    let filtered = wgpu::TextureFormatFeatureFlags::FILTERABLE;
+    if can.allowed_usages.contains(drawn) && can.flags.contains(filtered) {
+        close
+    } else {
+        F::Rgba16Float
+    }
 }
 
-/// What a fullscreen program reads and writes.
+fn blends(format: wgpu::TextureFormat, features: wgpu::Features) -> bool {
+    let flags = format.guaranteed_format_features(features).flags;
+    flags.contains(wgpu::TextureFormatFeatureFlags::BLENDABLE)
+}
+
+fn blend_factor(factor: BlendFactor) -> wgpu::BlendFactor {
+    use wgpu::BlendFactor as F;
+    match factor {
+        BlendFactor::Zero => F::Zero,
+        BlendFactor::One => F::One,
+        BlendFactor::SrcColor => F::Src,
+        BlendFactor::OneMinusSrcColor => F::OneMinusSrc,
+        BlendFactor::DstColor => F::Dst,
+        BlendFactor::OneMinusDstColor => F::OneMinusDst,
+        BlendFactor::SrcAlpha => F::SrcAlpha,
+        BlendFactor::OneMinusSrcAlpha => F::OneMinusSrcAlpha,
+        BlendFactor::DstAlpha => F::DstAlpha,
+        BlendFactor::OneMinusDstAlpha => F::OneMinusDstAlpha,
+        BlendFactor::SrcAlphaSaturate => F::SrcAlphaSaturated,
+    }
+}
+
+/// How `program` blends into its buffer with this number: what the pack says, or else `usual`.
+pub(super) fn blend_state(
+    properties: &PackProperties,
+    program: Program,
+    buffer: usize,
+    usual: Option<wgpu::BlendState>,
+) -> Option<wgpu::BlendState> {
+    let set = u8::try_from(buffer).ok();
+    match set.and_then(|buffer| properties.blend(program.name(), buffer)) {
+        None => usual,
+        Some(BlendOverride::Off) => None,
+        Some(BlendOverride::Factors {
+            src,
+            dst,
+            src_alpha,
+            dst_alpha,
+        }) => {
+            let component = |src, dst| wgpu::BlendComponent {
+                src_factor: blend_factor(src),
+                dst_factor: blend_factor(dst),
+                operation: wgpu::BlendOperation::Add,
+            };
+            Some(wgpu::BlendState {
+                color: component(src, dst),
+                alpha: component(src_alpha, dst_alpha),
+            })
+        }
+    }
+}
+
+/// Which copy of each `colortex` holds what was written last.
+pub(super) type Fronts = [usize; COLORS];
+
+/// What a fullscreen program reads and writes. For `shadowcomp` the buffers are `shadowcolor`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Turn {
+pub(super) struct Turn<const N: usize> {
     /// Which copy of each buffer it reads.
-    pub fronts: [usize; COLORS],
+    pub fronts: [usize; N],
     /// The buffer and the copy of each attachment.
     pub writes: Vec<(usize, usize)>,
+}
+
+/// The `shadowcolor` textures.
+#[derive(Debug, PartialEq)]
+pub(super) struct ShadowPlan {
+    pub colors: [Option<ShadowColor>; SHADOW_COLORS],
+    pub composites: Vec<Turn<SHADOW_COLORS>>,
+    /// What everything after the shadow composites reads.
+    pub fronts: [usize; SHADOW_COLORS],
+    /// Buffers whose content stays for the next frame, but ends up in the second copy.
+    pub carry: Vec<usize>,
 }
 
 /// Everything about the targets that does not depend on their size.
@@ -78,34 +176,101 @@ pub(super) struct Plan {
     pub buffers: [Option<Buffer>; COLORS],
     /// Buffers with a second copy.
     pub doubled: [bool; COLORS],
-    /// In the order of the composites; then what `final` reads.
-    pub composites: Vec<Turn>,
-    pub last: Turn,
+    /// The fullscreen programs of each kind, in the order they run.
+    pub prepares: Vec<Turn<COLORS>>,
+    pub deferred: Vec<Turn<COLORS>>,
+    pub composites: Vec<Turn<COLORS>>,
+    /// What the solid part of the world reads and draws to, after `prepare`.
+    pub early: Fronts,
+    /// The same for what comes after `deferred`.
+    pub late: Fronts,
+    /// What `final` reads.
+    pub last: Fronts,
     /// Buffers whose content stays for the next frame, but ends up in the second copy.
     pub carry: Vec<usize>,
     /// The `depthtex` that some program reads.
     pub depths: [bool; DEPTHS],
+    /// `None` if the pack has no use for a shadow map.
+    pub shadow: Option<ShadowPlan>,
 }
 
 fn reads(program: &CompiledProgram) -> impl Iterator<Item = usize> + '_ {
-    let colors = program.textures.iter().map(|binding| *binding as usize);
-    colors.filter(|binding| *binding < COLORS)
+    (0..COLORS).filter(|n| {
+        colortex_binding(*n as u32).is_some_and(|binding| program.textures.contains(&binding))
+    })
 }
 
 /// The attachments of `program`, as buffer numbers.
 pub(super) fn attachments(program: &CompiledProgram) -> Result<Vec<usize>, String> {
     let name = program.program.name();
+    let (kind, count) = if program.program.draws_shadow_colors() {
+        ("shadowcolor", SHADOW_COLORS)
+    } else {
+        ("colortex", COLORS)
+    };
     let mut out = Vec::with_capacity(program.draw_buffers.len());
     for buffer in program.draw_buffers.iter().map(|b| usize::from(*b)) {
-        if buffer >= COLORS {
-            return Err(format!("{name}: there is no colortex{buffer}"));
+        if buffer >= count {
+            return Err(format!("{name}: there is no {kind}{buffer}"));
         }
         if out.contains(&buffer) {
-            return Err(format!("{name}: colortex{buffer} is drawn to twice"));
+            return Err(format!("{name}: {kind}{buffer} is drawn to twice"));
         }
         out.push(buffer);
     }
     Ok(out)
+}
+
+/// The copies of the buffers while the programs of a frame take their turns.
+struct Copies<const N: usize> {
+    fronts: [usize; N],
+    doubled: [bool; N],
+}
+
+impl<const N: usize> Copies<N> {
+    const NEW: Self = Self {
+        fronts: [0; N],
+        doubled: [false; N],
+    };
+
+    fn turns(
+        &mut self,
+        pack: &CompiledPack,
+        programs: &[&CompiledProgram],
+    ) -> Result<Vec<Turn<N>>, String> {
+        let mut turns = Vec::with_capacity(programs.len());
+        for program in programs {
+            let mut writes = Vec::new();
+            for buffer in attachments(program)? {
+                self.doubled[buffer] = true;
+                writes.push((buffer, 1 - self.fronts[buffer]));
+            }
+            // Without attachments there is nothing a pass could draw.
+            if writes.is_empty() {
+                return Err(format!("{}: draws to nothing", program.program.name()));
+            }
+            turns.push(Turn {
+                fronts: self.fronts,
+                writes,
+            });
+            for buffer in 0..N {
+                if pack.flips(program, buffer as u8) {
+                    self.doubled[buffer] = true;
+                    self.fronts[buffer] = 1 - self.fronts[buffer];
+                }
+            }
+        }
+        Ok(turns)
+    }
+}
+
+/// The programs of one kind, in the order they run.
+pub(super) fn programs(
+    pack: &CompiledPack,
+    kind: impl Fn(Program) -> bool,
+) -> Vec<&CompiledProgram> {
+    let programs = pack.programs.iter();
+    programs.filter(|program| kind(program.program)).collect()
 }
 
 impl Plan {
@@ -114,69 +279,108 @@ impl Plan {
         pack: &CompiledPack,
         gbuffers: &[&CompiledProgram],
         scene_format: wgpu::TextureFormat,
-        packed_float: bool,
+        features: wgpu::Features,
     ) -> Result<Self, String> {
-        let composites: Vec<&CompiledProgram> = pack
-            .programs
-            .iter()
-            .filter(|program| matches!(program.program, Program::Composite(_)))
-            .collect();
-        let last = pack.program(Program::Final);
-        let used = gbuffers.iter().chain(&composites).copied();
+        let prepares = programs(pack, |program| matches!(program, Program::Prepare(_)));
+        let deferred = programs(pack, |program| matches!(program, Program::Deferred(_)));
+        let composites = programs(pack, |program| matches!(program, Program::Composite(_)));
+        let shadow = if pack.uses_shadows() {
+            programs(pack, Program::draws_shadow_colors)
+        } else {
+            Vec::new()
+        };
+        let drawn = [gbuffers, &prepares, &deferred, &composites];
+        let drawn = drawn.into_iter().flatten().copied();
         // The world always goes to colortex0.
         let mut exists = [false; COLORS];
         exists[0] = true;
-        for program in used.clone() {
+        for program in drawn.clone() {
             for buffer in attachments(program)? {
                 exists[buffer] = true;
             }
         }
         let mut depths = [false; DEPTHS];
-        for program in used.chain(last) {
+        let mut shadow_read = [false; SHADOW_COLORS];
+        for program in drawn.chain(pack.program(Program::Final)).chain(shadow) {
             for buffer in reads(program) {
                 exists[buffer] = true;
             }
-            for (depth, read) in depths.iter_mut().enumerate() {
-                let binding = DEPTHTEX0_BINDING + depth as u32;
+            for (binding, read) in (DEPTHTEX0_BINDING..).zip(&mut depths) {
+                *read |= program.textures.contains(&binding);
+            }
+            for (binding, read) in (SHADOWCOLOR0_BINDING..).zip(&mut shadow_read) {
                 *read |= program.textures.contains(&binding);
             }
         }
 
-        let mut fronts = [0; COLORS];
-        let mut doubled = [false; COLORS];
-        let mut turns = Vec::with_capacity(composites.len());
-        for program in &composites {
-            let mut writes = Vec::new();
-            for buffer in attachments(program)? {
-                doubled[buffer] = true;
-                writes.push((buffer, 1 - fronts[buffer]));
-            }
-            turns.push(Turn { fronts, writes });
-            for buffer in (0..COLORS).filter(|buffer| exists[*buffer]) {
-                if pack.flips(program, buffer as u8) {
-                    doubled[buffer] = true;
-                    fronts[buffer] = 1 - fronts[buffer];
-                }
-            }
-        }
+        let mut copies = Copies::NEW;
+        let prepares = copies.turns(pack, &prepares)?;
+        let early = copies.fronts;
+        let deferred = copies.turns(pack, &deferred)?;
+        let late = copies.fronts;
+        let composites = copies.turns(pack, &composites)?;
+        let last = copies.fronts;
 
         let mut buffers = [None; COLORS];
         for (number, buffer) in buffers.iter_mut().enumerate().filter(|(n, _)| exists[*n]) {
-            *buffer = Some(Self::buffer(pack, number, scene_format, packed_float));
+            *buffer = Some(Self::buffer(pack, number, scene_format, features));
         }
         let carry = (0..COLORS)
-            .filter(|n| fronts[*n] == 1 && buffers[*n].is_some_and(|buffer| !buffer.clear))
+            .filter(|n| last[*n] == 1 && buffers[*n].is_some_and(|buffer| !buffer.clear))
             .collect();
+        let shadow = pack
+            .uses_shadows()
+            .then(|| Self::shadow(pack, shadow_read, features))
+            .transpose()?;
         Ok(Self {
             buffers,
-            doubled,
-            composites: turns,
-            last: Turn {
-                fronts,
-                writes: Vec::new(),
-            },
+            doubled: copies.doubled,
+            prepares,
+            deferred,
+            composites,
+            early,
+            late,
+            last,
             carry,
             depths,
+            shadow,
+        })
+    }
+
+    fn shadow(
+        pack: &CompiledPack,
+        read: [bool; SHADOW_COLORS],
+        features: wgpu::Features,
+    ) -> Result<ShadowPlan, String> {
+        let composites = programs(pack, |program| {
+            matches!(program, Program::ShadowComposite(_))
+        });
+        let mut exists = read;
+        for program in pack.program(Program::Shadow).iter().chain(&composites) {
+            for buffer in attachments(program)? {
+                exists[buffer] = true;
+            }
+        }
+        let mut copies = Copies::NEW;
+        let composites = copies.turns(pack, &composites)?;
+        let colors = std::array::from_fn(|n| {
+            exists[n].then(|| {
+                let format = pack.shadow.color_format[n].unwrap_or(BufferFormat::Rgba8);
+                ShadowColor {
+                    format: texture_format(format, features),
+                    alpha: channels(format).contains(wgpu::ColorWrites::ALPHA),
+                    doubled: copies.doubled[n],
+                }
+            })
+        });
+        let carry = (0..SHADOW_COLORS)
+            .filter(|n| copies.fronts[*n] == 1 && !pack.shadow.color_clear[*n])
+            .collect();
+        Ok(ShadowPlan {
+            colors,
+            composites,
+            fronts: copies.fronts,
+            carry,
         })
     }
 
@@ -184,28 +388,46 @@ impl Plan {
         pack: &CompiledPack,
         number: usize,
         scene_format: wgpu::TextureFormat,
-        packed_float: bool,
+        features: wgpu::Features,
     ) -> Buffer {
         let settings = pack.buffers.get(&(number as u8));
-        let name = settings.and_then(|settings| settings.format.as_deref());
-        let name = name.unwrap_or("RGBA");
-        let (mut format, alpha) = texture_format(name, packed_float).unwrap_or_else(|| {
+        let asked = settings
+            .and_then(|settings| settings.buffer_format())
+            .unwrap_or(BufferFormat::Rgba8);
+        if asked.is_integer() {
             log::warn!(
-                "shader pack {}: colortex{number} has the unknown format {name}, using RGBA8",
-                pack.name
+                "shader pack {}: colortex{number} holds half floats and not {}",
+                pack.name,
+                asked.name()
             );
-            (wgpu::TextureFormat::Rgba8Unorm, true)
-        });
+        }
+        let mut format = texture_format(asked, features);
         // With the format of the scene, Mako's own pipelines can draw to it as well.
         if number == 0 && format == wgpu::TextureFormat::Rgba8Unorm {
             format = scene_format;
         }
         Buffer {
             format,
-            alpha,
+            channels: channels(asked),
+            blends: blends(format, features),
             clear: settings.and_then(|s| s.clear).unwrap_or(true),
             clear_color: settings.and_then(|s| s.clear_color),
         }
+    }
+}
+
+/// How a `shadowcolor` is drawn to, in the same terms as a `colortex`.
+pub(super) fn shadow_buffer(color: &ShadowColor, features: wgpu::Features) -> Buffer {
+    Buffer {
+        format: color.format,
+        channels: if color.alpha {
+            wgpu::ColorWrites::ALL
+        } else {
+            wgpu::ColorWrites::COLOR
+        },
+        blends: blends(color.format, features),
+        clear: true,
+        clear_color: None,
     }
 }
 
@@ -320,21 +542,140 @@ mod tests {
     const SCENE: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 
     fn plan(pack: &CompiledPack) -> Result<Plan, String> {
-        Plan::new(pack, &[], SCENE, false)
+        Plan::new(pack, &[], SCENE, wgpu::Features::empty())
     }
 
     #[test]
     fn formats_have_a_renderable_and_filterable_match() {
         use wgpu::TextureFormat as F;
-        let float = |on| texture_format("R11F_G11F_B10F", on);
-        assert_eq!(float(true), Some((F::Rg11b10Ufloat, true)));
-        assert_eq!(float(false), Some((F::Rgba16Float, false)));
-        assert_eq!(texture_format("RGB8", true), Some((F::Rgba8Unorm, false)));
-        assert_eq!(
-            texture_format("RGBA32F", true),
-            Some((F::Rgba16Float, true))
+        let none = wgpu::Features::empty();
+        let packed = wgpu::Features::RG11B10UFLOAT_RENDERABLE;
+        let wide = wgpu::Features::FLOAT32_FILTERABLE;
+        for (asked, features, expected) in [
+            (BufferFormat::R11fG11fB10f, packed, F::Rg11b10Ufloat),
+            (BufferFormat::R11fG11fB10f, none, F::Rgba16Float),
+            (BufferFormat::Rgba32F, wide, F::Rgba32Float),
+            (BufferFormat::Rgba32F, none, F::Rgba16Float),
+            (BufferFormat::R32F, none, F::Rgba16Float),
+            (BufferFormat::Rgba32Ui, wide, F::Rgba16Float),
+            (BufferFormat::Rgb8, none, F::Rgba8Unorm),
+            (BufferFormat::Rgb10A2, none, F::Rgb10a2Unorm),
+        ] {
+            assert_eq!(texture_format(asked, features), expected, "{asked:?}");
+        }
+        let usable = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        for format in BufferFormat::ALL {
+            let made = texture_format(*format, none).guaranteed_format_features(none);
+            assert!(made.allowed_usages.contains(usable), "{format:?}");
+        }
+        assert!(!blends(F::Rgba32Float, wide));
+        assert!(blends(
+            F::Rgba32Float,
+            wide | wgpu::Features::FLOAT32_BLENDABLE
+        ));
+    }
+
+    #[test]
+    fn formats_have_the_channels_of_their_names() {
+        use wgpu::ColorWrites as W;
+        for (format, expected) in [
+            (BufferFormat::R8, W::RED),
+            (BufferFormat::R32F, W::RED),
+            (BufferFormat::Rg16F, W::RED | W::GREEN),
+            (BufferFormat::Rgb8, W::COLOR),
+            (BufferFormat::R3G3B2, W::COLOR),
+            (BufferFormat::Rgb565, W::COLOR),
+            (BufferFormat::R11fG11fB10f, W::COLOR),
+            (BufferFormat::Rgb9E5, W::COLOR),
+            (BufferFormat::Rgb5A1, W::ALL),
+            (BufferFormat::Rgb10A2, W::ALL),
+            (BufferFormat::Rgba16F, W::ALL),
+        ] {
+            assert_eq!(channels(format), expected, "{format:?}");
+        }
+    }
+
+    #[test]
+    fn packs_choose_their_blending() {
+        let mut properties = PackProperties::default();
+        let usual = Some(wgpu::BlendState::ALPHA_BLENDING);
+        let water = Program::Gbuffers("gbuffers_water");
+        properties
+            .blend
+            .insert(("gbuffers_water".into(), Some(3)), BlendOverride::Off);
+        properties.blend.insert(
+            ("composite".into(), None),
+            BlendOverride::Factors {
+                src: BlendFactor::SrcAlpha,
+                dst: BlendFactor::One,
+                src_alpha: BlendFactor::Zero,
+                dst_alpha: BlendFactor::OneMinusSrcColor,
+            },
         );
-        assert_eq!(texture_format("RGBA32UI", true), None);
+        assert_eq!(blend_state(&properties, water, 0, usual), usual);
+        assert_eq!(blend_state(&properties, water, 3, usual), None);
+        let made = blend_state(&properties, Program::Composite(0), 12, None);
+        assert_eq!(
+            made.map(|made| (made.color.dst_factor, made.alpha.dst_factor)),
+            Some((wgpu::BlendFactor::One, wgpu::BlendFactor::OneMinusSrc))
+        );
+    }
+
+    #[test]
+    fn every_stage_goes_on_with_what_the_last_one_wrote() -> Result<(), String> {
+        let made = pack(vec![
+            program(Program::Prepare(0), &[4], &[]),
+            program(Program::Deferred(0), &[0, 9], &[8]),
+            program(Program::Deferred(1), &[0], &[0]),
+            program(Program::Composite(0), &[0], &[0, 19]),
+            program(Program::Final, &[0], &[0]),
+        ]);
+        let water = program(Program::Gbuffers("gbuffers_water"), &[0, 4], &[]);
+        let plan = Plan::new(&made, &[&water], SCENE, wgpu::Features::empty())?;
+        let at = |fronts: &Fronts| (fronts[0], fronts[4], fronts[9]);
+        assert_eq!(at(&plan.early), (0, 1, 0));
+        assert_eq!(at(&plan.late), (0, 1, 1));
+        assert_eq!(at(&plan.last), (1, 1, 1));
+        assert_eq!(plan.deferred[0].writes, [(0, 1), (9, 1)]);
+        assert_eq!(plan.deferred[1].writes, [(0, 0)]);
+        assert_eq!(plan.depths, [true, false, false]);
+        let exist: Vec<usize> = (0..COLORS).filter(|n| plan.buffers[*n].is_some()).collect();
+        assert_eq!(exist, [0, 4, 9]);
+        assert!(plan.shadow.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn shadow_buffers_are_only_there_for_packs_that_read_them() -> Result<(), String> {
+        let shadow = || program(Program::Shadow, &[0], &[]);
+        let unread = pack(vec![shadow(), program(Program::Final, &[0], &[0])]);
+        assert!(plan(&unread)?.shadow.is_none());
+        let mut read = pack(vec![
+            shadow(),
+            program(Program::ShadowComposite(0), &[1], &[26, 28]),
+            program(Program::Final, &[0], &[27, 29]),
+        ]);
+        read.shadow.color_format[1] = Some(BufferFormat::Rgb16F);
+        read.shadow.color_clear[1] = false;
+        let made = plan(&read)?.shadow.ok_or("no shadow map")?;
+        assert_eq!(made.fronts, [0, 1]);
+        assert_eq!(made.carry, [1]);
+        assert_eq!(made.composites[0].writes, [(1, 1)]);
+        let color = |format, alpha, doubled| {
+            Some(ShadowColor {
+                format,
+                alpha,
+                doubled,
+            })
+        };
+        assert_eq!(
+            made.colors,
+            [
+                color(wgpu::TextureFormat::Rgba8Unorm, true, false),
+                color(wgpu::TextureFormat::Rgba16Float, false, true)
+            ]
+        );
+        Ok(())
     }
 
     #[test]
@@ -360,7 +701,7 @@ mod tests {
         // Does not flip colortex2, so the next pass reads and writes the same copies.
         assert_eq!(turn(1), (0, 1, vec![(2, 0), (0, 1)]));
         assert_eq!(turn(2), (1, 1, vec![(2, 0)]));
-        assert_eq!((plan.last.fronts[0], plan.last.fronts[2]), (1, 0));
+        assert_eq!((plan.last[0], plan.last[2]), (1, 0));
         assert_eq!(plan.carry, Vec::<usize>::new());
         assert_eq!(plan.doubled[..3], [true, false, true]);
         assert_eq!(plan.depths, [false, true, false]);
@@ -385,10 +726,10 @@ mod tests {
     #[test]
     fn a_buffer_cannot_be_drawn_to_twice() {
         let twice = pack(vec![program(Program::Composite(0), &[1, 1], &[0])]);
-        let missing = pack(vec![program(Program::Composite(0), &[9], &[0])]);
+        let missing = pack(vec![program(Program::Composite(0), &[16], &[0])]);
         for (pack, end) in [
             (twice, "colortex1 is drawn to twice"),
-            (missing, "no colortex9"),
+            (missing, "no colortex16"),
         ] {
             assert!(plan(&pack).is_err_and(|error| error.ends_with(end)));
         }
@@ -398,7 +739,8 @@ mod tests {
     fn buffers_are_cleared_like_in_optifine() {
         let mut buffer = Buffer {
             format: SCENE,
-            alpha: true,
+            channels: wgpu::ColorWrites::ALL,
+            blends: true,
             clear: true,
             clear_color: None,
         };
@@ -411,8 +753,7 @@ mod tests {
         assert_eq!(value(&buffer, 1), [1.0; 4]);
         assert_eq!(value(&buffer, 5), [0.0; 4]);
         buffer.clear_color = Some([0.5, 0.0, 0.0, 0.0]);
-        buffer.alpha = false;
+        buffer.channels = wgpu::ColorWrites::COLOR;
         assert_eq!(value(&buffer, 0), [0.5, 0.0, 0.0, 1.0]);
-        assert_eq!(buffer.write_mask(), wgpu::ColorWrites::COLOR);
     }
 }

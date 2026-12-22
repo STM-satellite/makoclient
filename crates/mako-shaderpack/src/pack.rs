@@ -1,13 +1,20 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::error::{Fault, ShaderPackError};
 use crate::files::{PackFiles, valid_pack_name};
+use crate::layout::{
+    COLORTEX_TOTAL, OptionValues, SHADOWCOLOR_COUNT, SHADOWCOLOR0_BINDING, SHADOWTEX0_BINDING,
+    ShadowConfig,
+};
 use crate::lex::lex;
-use crate::preprocess::{OptionDef, Preprocessed, preprocess, property_lines, scan_options};
+use crate::options::{Language, OptionDef, scan_options};
+use crate::preprocess::{Preprocessed, preprocess, program_enabled, program_path, property_lines};
 use crate::properties::{BlockIds, Properties};
 pub use crate::translate::BufferSettings;
-use crate::translate::{DEFAULT_VERTEX, directives, translate};
+use crate::translate::{
+    DEFAULT_VERTEX, Directives, TranslateOptions, directives, read_shadow, translate,
+};
 
 /// Set to `1` to write the translated programs to `shaderpacks/_debug/<pack>/`.
 pub const DUMP_ENV: &str = "MAKO_SHADER_DUMP";
@@ -41,33 +48,60 @@ pub const GBUFFERS: [(&str, Option<&str>); 24] = [
     ("gbuffers_particles", Some("gbuffers_textured_lit")),
 ];
 
-const COMPOSITES: [&str; 8] = [
-    "composite",
-    "composite1",
-    "composite2",
-    "composite3",
-    "composite4",
-    "composite5",
-    "composite6",
-    "composite7",
-];
+type Numbered = fn(u8) -> Program;
+
+macro_rules! numbered {
+    ($($constant:ident $name:literal;)*) => {
+        $(const $constant: [&str; 16] = [
+            $name, concat!($name, 1), concat!($name, 2), concat!($name, 3),
+            concat!($name, 4), concat!($name, 5), concat!($name, 6), concat!($name, 7),
+            concat!($name, 8), concat!($name, 9), concat!($name, 10), concat!($name, 11),
+            concat!($name, 12), concat!($name, 13), concat!($name, 14), concat!($name, 15),
+        ];)*
+    };
+}
+
+numbered! {
+    SHADOW_COMPOSITES "shadowcomp";
+    PREPARES "prepare";
+    DEFERREDS "deferred";
+    COMPOSITES "composite";
+}
 
 /// In the order they run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Program {
+    /// Draws the world from the light, to `shadowtex` and `shadowcolor`.
+    Shadow,
+    /// Fullscreen, to `shadowcolor`.
+    ShadowComposite(u8),
+    /// Fullscreen, before the world is drawn.
+    Prepare(u8),
     /// One of the names in [`GBUFFERS`].
     Gbuffers(&'static str),
+    /// Fullscreen, between the solid and the translucent part of the world.
+    Deferred(u8),
     Composite(u8),
     Final,
 }
 
 impl Program {
     pub fn parse(name: &str) -> Option<Self> {
-        if name == "final" {
-            return Some(Self::Final);
+        match name {
+            "shadow" => return Some(Self::Shadow),
+            "final" => return Some(Self::Final),
+            _ => {}
         }
-        if let Some(index) = COMPOSITES.iter().position(|known| *known == name) {
-            return u8::try_from(index).ok().map(Self::Composite);
+        let numbered: [(&[&str], Numbered); 4] = [
+            (&SHADOW_COMPOSITES, Self::ShadowComposite),
+            (&PREPARES, Self::Prepare),
+            (&DEFERREDS, Self::Deferred),
+            (&COMPOSITES, Self::Composite),
+        ];
+        for (names, program) in numbered {
+            if let Some(index) = names.iter().position(|known| *known == name) {
+                return u8::try_from(index).ok().map(program);
+            }
         }
         let (known, _) = GBUFFERS.iter().find(|(known, _)| *known == name)?;
         Some(Self::Gbuffers(known))
@@ -75,18 +109,34 @@ impl Program {
 
     /// The file name without its extension.
     pub fn name(self) -> &'static str {
+        let numbered = |names: &[&'static str; 16], index: u8| {
+            let [first, ..] = names;
+            *names.get(usize::from(index)).unwrap_or(first)
+        };
         match self {
+            Self::Shadow => "shadow",
+            Self::ShadowComposite(index) => numbered(&SHADOW_COMPOSITES, index),
+            Self::Prepare(index) => numbered(&PREPARES, index),
             Self::Gbuffers(name) => name,
-            Self::Composite(index) => COMPOSITES.get(usize::from(index)).unwrap_or(&"composite"),
+            Self::Deferred(index) => numbered(&DEFERREDS, index),
+            Self::Composite(index) => numbered(&COMPOSITES, index),
             Self::Final => "final",
         }
+    }
+
+    /// Whether its draw buffers are `shadowcolor` and not `colortex`.
+    pub fn draws_shadow_colors(self) -> bool {
+        matches!(self, Self::Shadow | Self::ShadowComposite(_))
     }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct CompileOptions {
     /// Chosen values by option name; toggles take `true` and `false`. The rest keep the pack's defaults.
-    pub options: BTreeMap<String, String>,
+    pub options: OptionValues,
+    /// The dimension's number. Its programs in `world<number>/` come before those of the root folder.
+    /// `None` takes the root folder's, and only those of `world0/` that it does not have.
+    pub dimension: Option<i32>,
     /// Write the GLSL and WGSL of each stage to `<dir>/<pack>/`.
     pub dump_dir: Option<PathBuf>,
 }
@@ -97,6 +147,7 @@ impl CompileOptions {
         let dump = std::env::var_os(DUMP_ENV).is_some_and(|value| value == "1");
         Self {
             options: BTreeMap::new(),
+            dimension: None,
             dump_dir: dump.then(|| packs_dir.join(DUMP_DIR)),
         }
     }
@@ -107,6 +158,7 @@ impl CompileOptions {
 pub struct ShaderPack {
     name: String,
     files: PackFiles,
+    /// Those a compile without a dimension takes.
     programs: Vec<Program>,
     options: BTreeMap<String, OptionDef>,
 }
@@ -117,7 +169,8 @@ pub struct CompiledProgram {
     pub program: Program,
     pub vertex_wgsl: String,
     pub fragment_wgsl: String,
-    /// Color attachment `i` is `colortex{draw_buffers[i]}`.
+    /// Color attachment `i` is `colortex{draw_buffers[i]}`, or `shadowcolor{draw_buffers[i]}` if
+    /// [`Program::draws_shadow_colors`].
     pub draw_buffers: Vec<u8>,
     /// The attachments the fragment shader writes. The others need an empty write mask.
     pub outputs: Vec<u8>,
@@ -125,6 +178,8 @@ pub struct CompiledProgram {
     pub vertex_inputs: Vec<u32>,
     /// Bindings in [`crate::layout::TEXTURES_GROUP`] that the program reads, without the samplers.
     pub textures: Vec<u32>,
+    /// Those of `textures` that are depth textures, read with the comparison sampler.
+    pub comparisons: Vec<u32>,
     /// Things that were left out, for the log.
     pub warnings: Vec<String>,
 }
@@ -136,8 +191,40 @@ pub struct CompiledPack {
     pub programs: Vec<CompiledProgram>,
     /// By `colortex` number. Buffers without settings are not in here.
     pub buffers: BTreeMap<u8, BufferSettings>,
+    /// See [`CompiledPack::uses_shadows`] for whether there is any need for it.
+    pub shadow: ShadowConfig,
     pub properties: Properties,
     pub block_ids: BlockIds,
+}
+
+/// A program before its translation, which needs the settings of all of them.
+struct Source {
+    program: Program,
+    vertex: Preprocessed,
+    fragment: Preprocessed,
+    found: Directives,
+}
+
+/// The program that a fragment shader's path is for, and its folder's dimension.
+fn program_at(path: &str) -> Option<(Program, Option<i32>)> {
+    let name = path.strip_suffix(".fsh")?;
+    let Some((folder, name)) = name.split_once('/') else {
+        return Some((Program::parse(name)?, None));
+    };
+    let number = folder.strip_prefix("world")?.parse().ok()?;
+    Some((Program::parse(name)?, Some(number)))
+}
+
+/// The programs of a dimension, in run order.
+fn programs_in(files: &PackFiles, dimension: Option<i32>) -> Vec<Program> {
+    let wanted = dimension.unwrap_or(0);
+    let programs: BTreeSet<Program> = files
+        .iter()
+        .filter_map(|(path, _)| program_at(path))
+        .filter(|(_, folder)| folder.is_none_or(|folder| folder == wanted))
+        .map(|(program, _)| program)
+        .collect();
+    programs.into_iter().collect()
 }
 
 /// Reads the pack called `name` (a folder or a `.zip`) from the packs folder.
@@ -146,23 +233,22 @@ pub fn load(packs_dir: &Path, name: &str) -> Result<ShaderPack, ShaderPackError>
         return Err(ShaderPackError::BadName(name.escape_debug().to_string()));
     }
     let files = PackFiles::open(&packs_dir.join(name), name)?;
-    let mut programs: Vec<Program> = files
-        .iter()
-        .filter_map(|(path, _)| Program::parse(path.strip_suffix(".fsh")?))
-        .collect();
-    programs.sort_unstable();
-    if programs.is_empty() {
+    if !files.iter().any(|(path, _)| program_at(path).is_some()) {
         return Err(ShaderPackError::NoPrograms(name.to_owned()));
     }
-    Ok(ShaderPack {
-        name: name.to_owned(),
-        options: scan_options(&files),
-        files,
-        programs,
-    })
+    Ok(ShaderPack::new(name, files))
 }
 
 impl ShaderPack {
+    fn new(name: &str, files: PackFiles) -> Self {
+        Self {
+            name: name.to_owned(),
+            programs: programs_in(&files, None),
+            options: scan_options(&files),
+            files,
+        }
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -175,6 +261,17 @@ impl ShaderPack {
     /// The settings the pack offers, by name.
     pub fn options(&self) -> &BTreeMap<String, OptionDef> {
         &self.options
+    }
+
+    /// The dimensions that have programs of their own.
+    pub fn dimensions(&self) -> BTreeSet<i32> {
+        let paths = self.files.iter();
+        paths.filter_map(|(path, _)| program_at(path)?.1).collect()
+    }
+
+    /// The names of settings from `lang/<code>.lang`, or from `en_US.lang` where it has none.
+    pub fn language(&self, code: &str) -> Language {
+        Language::load(&self.files, code)
     }
 
     fn lines(&self, path: &str, options: &CompileOptions) -> Result<Vec<String>, ShaderPackError> {
@@ -193,13 +290,37 @@ impl ShaderPack {
         Ok(BlockIds::parse(&self.lines("block.properties", options)?))
     }
 
-    /// Translates every program. The first error ends it.
+    /// Translates every program the options leave on. The first error ends it.
     pub fn compile(&self, options: &CompileOptions) -> Result<CompiledPack, ShaderPackError> {
+        let properties = self.properties(options)?;
         let mut buffers = BTreeMap::new();
-        let mut programs = Vec::with_capacity(self.programs.len());
-        for program in &self.programs {
+        let mut shadow = ShadowConfig::default();
+        let mut sources = Vec::new();
+        for program in programs_in(&self.files, options.dimension) {
+            let (values, dimension) = (&options.options, options.dimension);
+            if !program_enabled(
+                &properties,
+                &self.options,
+                values,
+                dimension,
+                program.name(),
+            ) {
+                continue;
+            }
+            let source = self
+                .source(program, options)
+                .map_err(|fault| fault.in_pack(&self.name))?;
+            let Some(source) = source else { continue };
+            read_shadow(&source.fragment, &mut shadow);
+            if !program.draws_shadow_colors() {
+                merge_settings(&source.found, &mut buffers);
+            }
+            sources.push(source);
+        }
+        let mut programs = Vec::with_capacity(sources.len());
+        for source in sources {
             let compiled = self
-                .program(*program, options, &mut buffers)
+                .program(source, &shadow, options)
                 .map_err(|fault| fault.in_pack(&self.name))?;
             programs.push(compiled);
         }
@@ -207,53 +328,76 @@ impl ShaderPack {
             name: self.name.clone(),
             programs,
             buffers,
-            properties: self.properties(options)?,
+            shadow,
+            properties,
             block_ids: self.block_ids(options)?,
         })
     }
 
-    fn program(
-        &self,
-        program: Program,
-        options: &CompileOptions,
-        buffers: &mut BTreeMap<u8, BufferSettings>,
-    ) -> Result<CompiledProgram, Fault> {
+    fn source(&self, program: Program, options: &CompileOptions) -> Result<Option<Source>, Fault> {
         let name = program.name();
-        let fragment = preprocess(&self.files, &format!("{name}.fsh"), &options.options)?;
-        let path = format!("{name}.vsh");
-        let vertex = if self.files.get(&path).is_some() {
-            preprocess(&self.files, &path, &options.options)?
-        } else {
-            let mut tokens = lex(DEFAULT_VERTEX, 0, 1);
-            // The version line.
-            tokens.retain(|token| token.line > 1);
-            Preprocessed {
-                tokens,
-                comments: Vec::new(),
-                files: vec![path],
+        let path = |extension| program_path(&self.files, options.dimension, name, extension);
+        let Some(fragment) = path("fsh") else {
+            return Ok(None);
+        };
+        let fragment = preprocess(&self.files, &fragment, &options.options)?;
+        let vertex = match path("vsh") {
+            Some(vertex) => preprocess(&self.files, &vertex, &options.options)?,
+            None => {
+                let mut tokens = lex(DEFAULT_VERTEX, 0, 1);
+                // The version line.
+                tokens.retain(|token| token.line > 1);
+                Preprocessed {
+                    tokens,
+                    comments: Vec::new(),
+                    files: vec![format!("{name}.vsh")],
+                }
             }
         };
-        let found = directives(&fragment)?;
+        let targets = if program.draws_shadow_colors() {
+            SHADOWCOLOR_COUNT
+        } else {
+            COLORTEX_TOTAL
+        };
+        // Only `shadow` draws depth too, so it still has a use without any color.
+        let drop_unbacked = program == Program::Shadow;
+        let found = directives(&fragment, targets, drop_unbacked)?;
+        Ok(Some(Source {
+            program,
+            vertex,
+            fragment,
+            found,
+        }))
+    }
+
+    fn program(
+        &self,
+        source: Source,
+        shadow: &ShadowConfig,
+        options: &CompileOptions,
+    ) -> Result<CompiledProgram, Fault> {
+        let name = source.program.name();
+        let settings = TranslateOptions {
+            attachments: &source.found.attachments,
+            shadow,
+        };
         let mut dump = |file: &str, text: &str| self.dump(options, name, file, text);
-        let translated = translate(vertex, fragment, found.draw_buffers.len(), &mut dump)?;
-        for warning in &translated.warnings {
+        let translated = translate(source.vertex, source.fragment, &settings, &mut dump)?;
+        let mut warnings = source.found.warnings;
+        warnings.extend(translated.warnings);
+        for warning in &warnings {
             log::warn!("shader pack {}: {name}: {warning}", self.name);
         }
-        for (buffer, settings) in found.settings {
-            let known: &mut BufferSettings = buffers.entry(buffer).or_default();
-            known.format = settings.format.or(known.format.take());
-            known.clear = settings.clear.or(known.clear);
-            known.clear_color = settings.clear_color.or(known.clear_color);
-        }
         Ok(CompiledProgram {
-            program,
+            program: source.program,
             vertex_wgsl: translated.vertex_wgsl,
             fragment_wgsl: translated.fragment_wgsl,
-            draw_buffers: found.draw_buffers,
+            draw_buffers: source.found.draw_buffers,
             outputs: translated.outputs,
             vertex_inputs: translated.vertex_inputs,
             textures: translated.textures,
-            warnings: translated.warnings,
+            comparisons: translated.comparisons,
+            warnings,
         })
     }
 
@@ -270,7 +414,28 @@ impl ShaderPack {
     }
 }
 
+/// Later programs' settings replace those of earlier ones.
+fn merge_settings(found: &Directives, buffers: &mut BTreeMap<u8, BufferSettings>) {
+    for (buffer, settings) in &found.settings {
+        let known: &mut BufferSettings = buffers.entry(*buffer).or_default();
+        known.format = settings.format.clone().or(known.format.take());
+        known.clear = settings.clear.or(known.clear);
+        known.clear_color = settings.clear_color.or(known.clear_color);
+        known.mipmap = settings.mipmap.or(known.mipmap);
+    }
+}
+
 impl CompiledPack {
+    /// Whether the renderer has to draw the shadow map: some program reads it, and `shadow` can draw it.
+    pub fn uses_shadows(&self) -> bool {
+        let shadows = SHADOWTEX0_BINDING..SHADOWCOLOR0_BINDING + SHADOWCOLOR_COUNT;
+        let reads = |program: &CompiledProgram| {
+            let mut textures = program.textures.iter();
+            textures.any(|binding| shadows.contains(binding))
+        };
+        self.program(Program::Shadow).is_some() && self.programs.iter().any(reads)
+    }
+
     pub fn program(&self, program: Program) -> Option<&CompiledProgram> {
         self.programs.iter().find(|known| known.program == program)
     }
@@ -293,5 +458,149 @@ impl CompiledPack {
         let key = (program.program.name().to_owned(), buffer);
         let set = self.properties.flips.get(&key).copied();
         set.unwrap_or_else(|| program.draw_buffers.contains(&buffer))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::{BlendOverride, BufferFormat};
+
+    const MAIN: &str = "void main() { gl_FragColor = vec4(1.0); }";
+
+    fn compile(
+        files: &[(&str, &str)],
+        options: &CompileOptions,
+    ) -> Result<CompiledPack, ShaderPackError> {
+        ShaderPack::new("test", PackFiles::from_texts(files)).compile(options)
+    }
+
+    fn names(pack: &CompiledPack) -> Vec<&str> {
+        let programs = pack.programs.iter();
+        programs.map(|program| program.program.name()).collect()
+    }
+
+    #[test]
+    fn programs_have_names_and_an_order() {
+        let order = [
+            "shadow",
+            "shadowcomp",
+            "shadowcomp15",
+            "prepare",
+            "prepare2",
+            "gbuffers_basic",
+            "deferred",
+            "deferred15",
+            "composite",
+            "composite15",
+            "final",
+        ];
+        let programs: Vec<Program> = order
+            .iter()
+            .filter_map(|name| Program::parse(name))
+            .collect();
+        assert!(programs.is_sorted());
+        let back: Vec<&str> = programs.iter().map(|program| program.name()).collect();
+        assert_eq!(back, order);
+        for bad in ["deferred16", "composite0", "shadow1", "prepare01"] {
+            assert_eq!(Program::parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_shadow_pack_compiles() -> Result<(), ShaderPackError> {
+        let read = "const int shadowMapResolution = 2048; // [1024 2048]
+const bool shadowHardwareFiltering1 = true;
+const float sunPathRotation = -40.0;
+const int colortex9Format = RGBA16F;
+uniform sampler2DShadow shadowtex1; uniform sampler2D shadowcolor0;
+uniform mat4 shadowModelView; uniform mat4 shadowProjection;
+varying vec2 texcoord;
+/* RENDERTARGETS: 9,10 */
+void main() {
+    vec4 at = shadowProjection * (shadowModelView * vec4(texcoord, 0.0, 1.0));
+    float lit = shadow2D(shadowtex1, at.xyz * 0.5 + 0.5).r;
+    gl_FragData[0] = vec4(lit) * texture2D(shadowcolor0, texcoord) / float(shadowMapResolution);
+    gl_FragData[1] = vec4(1.0);
+}";
+        let files = [
+            (
+                "shadow.fsh",
+                "/* DRAWBUFFERS:01 */\nvoid main() { gl_FragColor = vec4(1.0); }",
+            ),
+            ("shadowcomp.fsh", MAIN),
+            ("prepare.fsh", MAIN),
+            ("deferred3.fsh", read),
+            ("final.fsh", MAIN),
+            (
+                "shaders.properties",
+                "blend.deferred3.colortex9 = off\nshadowEntities=false",
+            ),
+        ];
+        let pack = compile(&files, &CompileOptions::default())?;
+        let expected = ["shadow", "shadowcomp", "prepare", "deferred3", "final"];
+        assert_eq!(names(&pack), expected);
+        assert!(pack.uses_shadows());
+        assert_eq!(pack.shadow.params(), [2048.0, 160.0, 0.0, -40.0]);
+        assert_eq!(pack.shadow.hardware_filtering, [false, true]);
+        assert_eq!(
+            pack.buffers[&9].buffer_format(),
+            Some(BufferFormat::Rgba16F)
+        );
+        let deferred = &pack.programs[3];
+        assert_eq!(deferred.draw_buffers, [9, 10]);
+        assert_eq!(deferred.comparisons, [SHADOWTEX0_BINDING + 1]);
+        assert!(deferred.fragment_wgsl.contains("textureSampleCompare"));
+        let properties = &pack.properties.pack;
+        assert_eq!(properties.blend("deferred3", 9), Some(BlendOverride::Off));
+        assert_eq!(properties.shadow_entities, Some(false));
+        // `shadow` can do without a color, but a `shadowcomp` has nothing else to draw.
+        let source = "/* DRAWBUFFERS:2 */\nvoid main() {}";
+        let depth_only = compile(&[("shadow.fsh", source)], &CompileOptions::default())?;
+        assert!(depth_only.programs[0].draw_buffers.is_empty());
+        assert_eq!(depth_only.programs[0].warnings.len(), 1);
+        let bad = compile(&[("shadowcomp.fsh", source)], &CompileOptions::default());
+        assert!(bad.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn dimensions_and_options_choose_programs() -> Result<(), ShaderPackError> {
+        let nether = "uniform float far; void main() { gl_FragColor = vec4(far); }";
+        let files = [
+            ("composite.fsh", MAIN),
+            (
+                "final.fsh",
+                "#define GLOW // glows\nvoid main() { gl_FragColor = vec4(1.0); }",
+            ),
+            ("world-1/final.fsh", nether),
+            ("world-1/deferred.fsh", MAIN),
+            (
+                "shaders.properties",
+                "program.composite.enabled=GLOW\nprogram.world-1/composite.enabled=!GLOW",
+            ),
+        ];
+        let mut options = CompileOptions::default();
+        let root = compile(&files, &options)?;
+        assert_eq!(names(&root), ["composite", "final"]);
+        options.dimension = Some(-1);
+        let nether = compile(&files, &options)?;
+        assert_eq!(names(&nether), ["deferred", "final"]);
+        assert!(nether.programs[1].fragment_wgsl != root.programs[1].fragment_wgsl);
+        options.options.insert("GLOW".into(), "false".into());
+        assert_eq!(
+            names(&compile(&files, &options)?),
+            ["deferred", "composite", "final"]
+        );
+        options.dimension = Some(1);
+        assert_eq!(names(&compile(&files, &options)?), ["final"]);
+        let only = [("world0/final.fsh", MAIN), ("world1/final.fsh", MAIN)];
+        assert_eq!(
+            names(&compile(&only, &CompileOptions::default())?),
+            ["final"]
+        );
+        let pack = ShaderPack::new("test", PackFiles::from_texts(&only));
+        assert_eq!(pack.dimensions(), BTreeSet::from([0, 1]));
+        Ok(())
     }
 }

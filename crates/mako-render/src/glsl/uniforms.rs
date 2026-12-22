@@ -1,13 +1,12 @@
 //! The uniforms of OptiFine packs.
 
-use std::f32::consts::TAU;
-
 use glam::{DVec3, IVec3, Mat3, Mat4, Vec3, Vec4};
-use mako_shaderpack::layout::MakoPackGlobals;
+use mako_shaderpack::layout::{FogMode, MakoPackGlobals, RenderStage, ShadowConfig};
 use mako_world::Medium;
 
 use crate::daylight::{Environment, FogShape, UNLIMITED_FOG_CHUNKS};
 use crate::shader_pipeline::{COUNTER_WRAP, DAY_TICKS, FRAME_WRAP, POSITION_WRAP, ease_wetness};
+use crate::shadow_pass::{ShadowCamera, light_direction, path_tilt, sun_direction};
 
 /// How long OptiFine's sun, moon and up vectors are.
 const DIRECTION_LENGTH: f32 = 100.0;
@@ -70,27 +69,65 @@ pub(crate) struct GlslFrame<'a> {
     pub player: ShaderPlayer,
 }
 
-/// What is drawn: each has its own matrices.
+/// Where the vertices of a draw are: each has its own matrices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Space {
+enum Space {
     /// Positions relative to the render origin.
     World,
     /// Positions relative to the eye, at the back of the depth range.
     Sky,
+    /// The same, turned with the path of the sun.
+    SkyPath,
     /// Positions relative to the eye.
     Clouds,
     Hand,
+    /// Positions relative to the render origin, seen from the light.
+    Shadow,
     /// Positions from (0, 0) at the bottom left to (1, 1).
     Screen,
 }
 
-pub(super) const SPACES: [Space; 5] = [
-    Space::World,
-    Space::Sky,
-    Space::Clouds,
-    Space::Hand,
-    Space::Screen,
-];
+macro_rules! slots {
+    ($($slot:ident: $space:ident $stage:ident $shadow_map:literal;)*) => {
+        /// What is drawn: each has a uniform block of its own, in this order.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub(super) enum Slot {
+            $($slot,)*
+        }
+
+        pub(super) const SLOTS: &[Slot] = &[$(Slot::$slot,)*];
+
+        impl Slot {
+            /// Its space, its `renderStage`, and whether it draws to the shadow map.
+            fn parts(self) -> (Space, RenderStage, bool) {
+                match self {
+                    $(Self::$slot => (Space::$space, RenderStage::$stage, $shadow_map),)*
+                }
+            }
+        }
+    };
+}
+
+slots! {
+    Solid: World TerrainSolid false;
+    Cutout: World TerrainCutout false;
+    Translucent: World TerrainTranslucent false;
+    Entities: World Entities false;
+    Sky: Sky Sky false;
+    Sunset: Sky Sunset false;
+    Stars: SkyPath Stars false;
+    Sun: SkyPath Sun false;
+    Moon: SkyPath Moon false;
+    Clouds: Clouds Clouds false;
+    Hand: Hand HandSolid false;
+    Screen: Screen None false;
+    ShadowSolid: Shadow TerrainSolid true;
+    ShadowCutout: Shadow TerrainCutout true;
+    ShadowTranslucent: Shadow TerrainTranslucent true;
+    ShadowEntities: Shadow Entities true;
+    ShadowBlockEntities: Shadow BlockEntities true;
+    ShadowScreen: Screen None true;
+}
 
 /// What carries over from one frame to the next.
 #[derive(Debug, Default)]
@@ -123,8 +160,23 @@ fn normal_matrix(model_view: Mat4) -> Mat4 {
 }
 
 impl GlslFrame<'_> {
+    /// From positions relative to the render origin to those relative to `cameraPosition`.
+    fn camera_from_origin(&self) -> Mat4 {
+        Mat4::from_translation((self.origin.as_dvec3() - self.feet).as_vec3())
+    }
+
+    fn shadow_camera(&self, config: &ShadowConfig) -> ShadowCamera {
+        ShadowCamera::new(config, self.environment.angle, self.feet)
+    }
+
+    /// What the light sees, for positions relative to the render origin.
+    pub fn shadow_view_proj(&self, config: &ShadowConfig) -> Mat4 {
+        let camera = self.shadow_camera(config);
+        camera.projection * camera.model_view * self.camera_from_origin()
+    }
+
     /// The projection for `space` (with our depth range) and what goes before it.
-    fn matrices(&self, space: Space) -> (Mat4, Mat4) {
+    fn matrices(&self, space: Space, tilt: f32, shadow: &ShadowCamera) -> (Mat4, Mat4) {
         let from_eye = self.view * Mat4::from_translation(self.eye);
         match space {
             Space::World => (self.proj, self.view),
@@ -134,6 +186,14 @@ impl GlslFrame<'_> {
                 rows.z_axis = rows.w_axis * SKY_DEPTH;
                 (rows.transpose(), from_eye)
             }
+            Space::SkyPath => {
+                let (proj, view) = self.matrices(Space::Sky, tilt, shadow);
+                (proj, view * path_tilt(tilt))
+            }
+            Space::Shadow => (
+                shadow.projection,
+                shadow.model_view * self.camera_from_origin(),
+            ),
             Space::Hand => (self.hand_proj, self.hand_view),
             Space::Screen => (
                 Mat4::orthographic_rh(0.0, 1.0, 0.0, 1.0, -1.0, 1.0),
@@ -142,12 +202,13 @@ impl GlslFrame<'_> {
         }
     }
 
-    /// The uniform block for each of [`SPACES`].
+    /// The uniform block for each of [`SLOTS`].
     pub(super) fn globals(
         &self,
         size: (u32, u32),
+        config: &ShadowConfig,
         history: &mut History,
-    ) -> [MakoPackGlobals; SPACES.len()] {
+    ) -> Vec<MakoPackGlobals> {
         let env = self.environment;
         let light = self.player.eye_light;
         let eye_brightness = light.map(|level| f32::from(level.min(15)) * 16.0);
@@ -187,14 +248,19 @@ impl GlslFrame<'_> {
             (turned * DIRECTION_LENGTH).extend(0.0).to_array()
         };
         let sun_angle = (env.angle + 0.25).rem_euclid(1.0);
-        let (sin, cos) = (TAU * env.angle).sin_cos();
-        let sun = Vec3::new(-sin, cos, 0.0);
-        let shadow_light = if sun_angle < 0.5 { sun } else { -sun };
+        let tilt = config.sun_path_rotation;
+        let sun = sun_direction(env.angle, tilt);
+        let shadow_light = light_direction(env.angle, tilt);
+        let shadow = self.shadow_camera(config);
         let far = self.render_chunks.unwrap_or(UNLIMITED_FOG_CHUNKS) as f32 * 16.0;
         let (fog_start, fog_end, fog_density) = match env.shape {
             FogShape::Distance => (env.far * env.fog_start, env.far, 0.0),
             FogShape::Linear { start, end } => (start, end, 0.0),
             FogShape::Exponential(density) => (env.far * env.fog_start, env.far, density),
+        };
+        let fog_mode = match env.shape {
+            FogShape::Distance | FogShape::Linear { .. } => FogMode::Linear,
+            FogShape::Exponential(_) => FogMode::Exp,
         };
         let medium = match self.medium {
             Medium::Air => 0.0,
@@ -202,7 +268,10 @@ impl GlslFrame<'_> {
             Medium::Lava => 2.0,
         };
         let flag = |on: bool| f32::from(u8::from(on));
-        let (width, height) = (size.0 as f32, size.1 as f32);
+        let screen_size = |(width, height): (u32, u32)| {
+            let (width, height) = (width as f32, height as f32);
+            [width, height, 1.0 / width, 1.0 / height]
+        };
         let base = MakoPackGlobals {
             view: view.to_cols_array_2d(),
             view_inv: view.inverse().to_cols_array_2d(),
@@ -210,7 +279,7 @@ impl GlslFrame<'_> {
             proj_inv: self.proj.inverse().to_cols_array_2d(),
             camera_pos: camera.extend(0.0).to_array(),
             render_origin: camera.extend(0.0).to_array(),
-            screen_size: [width, height, 1.0 / width, 1.0 / height],
+            screen_size: screen_size(size),
             time: [
                 (self.seconds % COUNTER_WRAP) as f32,
                 self.world_time.rem_euclid(DAY_TICKS) as f32,
@@ -239,7 +308,7 @@ impl GlslFrame<'_> {
                 far,
             ],
             misc_params: [
-                width / height,
+                size.0 as f32 / size.1 as f32,
                 self.player.held_item as f32,
                 f32::from(self.player.held_light),
                 flag(self.player.hide_gui),
@@ -249,18 +318,34 @@ impl GlslFrame<'_> {
             model_view_proj: Mat4::IDENTITY.to_cols_array_2d(),
             normal_mat: Mat4::IDENTITY.to_cols_array_2d(),
             texture_mat: Mat4::IDENTITY.to_cols_array_2d(),
+            shadow_model_view: shadow.model_view.to_cols_array_2d(),
+            shadow_model_view_inv: shadow.model_view_inv.to_cols_array_2d(),
+            shadow_proj: shadow.projection.to_cols_array_2d(),
+            shadow_proj_inv: shadow.projection_inv.to_cols_array_2d(),
+            shadow_params: config.params(),
+            shadow_extra: config.extra(RenderStage::None, fog_mode),
         };
-        SPACES.map(|space| {
-            let (proj, model_view) = self.matrices(space);
+        let slots = SLOTS.iter().map(|slot| {
+            let (space, stage, on_shadow_map) = slot.parts();
+            let (proj, model_view) = self.matrices(space, tilt, &shadow);
             let projection = TO_GL * proj;
+            // `gl_FragCoord` counts from the bottom of what is drawn to.
+            let drawn = if on_shadow_map {
+                (config.resolution, config.resolution)
+            } else {
+                size
+            };
             MakoPackGlobals {
+                screen_size: screen_size(drawn),
+                shadow_extra: config.extra(stage, fog_mode),
                 model_view: model_view.to_cols_array_2d(),
                 projection: projection.to_cols_array_2d(),
                 model_view_proj: (projection * model_view).to_cols_array_2d(),
                 normal_mat: normal_matrix(model_view).to_cols_array_2d(),
                 ..base
             }
-        })
+        });
+        slots.collect()
     }
 }
 
@@ -326,7 +411,11 @@ mod tests {
         same!(view view_inv proj proj_inv camera_pos render_origin screen_size time fog_color env);
         // Not only the offsets: the bytes of one, read as the other, are the same fields.
         let env = environment(6000.0);
-        let glsl = frame(&env).globals((640, 480), &mut History::default())[0];
+        let glsl = frame(&env).globals(
+            (640, 480),
+            &ShadowConfig::default(),
+            &mut History::default(),
+        )[0];
         let bytes = &bytemuck::bytes_of(&glsl)[..352];
         let native: Native = bytemuck::pod_read_unaligned(bytes);
         assert_eq!(bytemuck::bytes_of(&native), bytes);
@@ -338,7 +427,14 @@ mod tests {
     fn world_positions_agree_through_every_matrix() {
         let env = environment(6000.0);
         let input = frame(&env);
-        let [world, sky, clouds, _, screen] = input.globals((640, 480), &mut History::default());
+        let made = input.globals(
+            (640, 480),
+            &ShadowConfig::default(),
+            &mut History::default(),
+        );
+        let at = |slot: Slot| made[slot as usize];
+        let (world, screen) = (at(Slot::Solid), at(Slot::Screen));
+        let (sky, clouds) = (at(Slot::Sky), at(Slot::Clouds));
         // A vertex relative to the origin, and the same place relative to cameraPosition.
         let vertex = Vec3::new(3.0, -1.0, -7.0);
         let relative = vertex - (input.feet - input.origin.as_dvec3()).as_vec3();
@@ -366,7 +462,7 @@ mod tests {
         let env = environment(6000.0);
         let input = frame(&env);
         let mut history = History::default();
-        let first = input.globals((640, 480), &mut history)[0];
+        let first = input.globals((640, 480), &ShadowConfig::default(), &mut history)[0];
         assert_eq!(first.camera_pos, [1.5, 64.0, -2.75, 0.0]);
         assert_eq!(first.camera_pos, first.prev_camera_pos);
         assert_eq!(first.render_origin, first.camera_pos);
@@ -391,15 +487,82 @@ mod tests {
         let mut before = History::default();
         let mut close = frame(&env);
         close.feet.x = next.feet.x - 2.0;
-        close.globals((640, 480), &mut before);
-        let second = next.globals((640, 480), &mut before)[0];
+        close.globals((640, 480), &ShadowConfig::default(), &mut before);
+        let second = next.globals((640, 480), &ShadowConfig::default(), &mut before)[0];
         assert!((second.camera_pos[0] - second.prev_camera_pos[0] - 2.0).abs() < 1e-3);
         assert_eq!(second.time[2], 1.0);
         assert!((second.eye_params[3] - 120.0).abs() < 1e-3);
 
         let night = environment(18_000.0);
-        let night = frame(&night).globals((640, 480), &mut history)[0];
+        let night = frame(&night).globals((640, 480), &ShadowConfig::default(), &mut history)[0];
         assert_eq!(night.shadow_light_pos, night.moon_pos);
         assert!(night.time[3] > 0.5);
+    }
+
+    #[test]
+    fn fog_mode_follows_the_fog() {
+        let linear = FogShape::Linear {
+            start: 1.0,
+            end: 2.0,
+        };
+        for (shape, mode) in [
+            (FogShape::Distance, 9729.0),
+            (linear, 9729.0),
+            (FogShape::Exponential(0.1), 2048.0),
+        ] {
+            let mut env = environment(6000.0);
+            env.shape = shape;
+            let made = frame(&env).globals(
+                (640, 480),
+                &ShadowConfig::default(),
+                &mut History::default(),
+            );
+            assert!(made.iter().all(|globals| globals.shadow_extra[2] == mode));
+        }
+    }
+
+    #[test]
+    fn the_shadow_map_has_its_own_size_stage_and_matrices() {
+        let env = environment(9000.0);
+        let input = frame(&env);
+        let config = ShadowConfig {
+            resolution: 2048,
+            sun_path_rotation: -30.0,
+            ..ShadowConfig::default()
+        };
+        let made = input.globals((640, 480), &config, &mut History::default());
+        assert_eq!(made.len(), SLOTS.len());
+        for (n, slot) in SLOTS.iter().enumerate() {
+            assert_eq!(*slot as usize, n);
+        }
+        let shadow = made[Slot::ShadowTranslucent as usize];
+        assert_eq!(shadow.screen_size[..2], [2048.0, 2048.0]);
+        assert_eq!(made[Slot::ShadowScreen as usize].screen_size[0], 2048.0);
+        let stage = |slot: Slot| made[slot as usize].shadow_extra[1];
+        assert_eq!(
+            stage(Slot::ShadowTranslucent),
+            RenderStage::TerrainTranslucent as u32 as f32
+        );
+        assert_eq!(stage(Slot::Screen), 0.0);
+        assert_eq!(shadow.shadow_params, [2048.0, 160.0, 0.0, -30.0]);
+
+        // The way a pack looks a world position up is the way its shadow program drew it.
+        let vertex = Vec3::new(3.0, -1.0, -7.0);
+        let world = made[Slot::Solid as usize];
+        assert_eq!(world.screen_size[..2], [640.0, 480.0]);
+        let player = point(world.view_inv, point(world.model_view, vertex));
+        let looked_up = point(world.shadow_proj, point(world.shadow_model_view, player));
+        let drawn = point(shadow.model_view_proj, vertex);
+        assert!(drawn.truncate().abs_diff_eq(looked_up.truncate(), 1e-4));
+        assert!((drawn.z * 0.5 + 0.5 - looked_up.z).abs() < 1e-4);
+        let culled = input.shadow_view_proj(&config).project_point3(vertex);
+        assert!(culled.abs_diff_eq(looked_up, 1e-4));
+
+        // The sun in the sky is where the uniform says.
+        let angle = input.environment.angle;
+        let sky = made[Slot::Sun as usize];
+        let straight = sun_direction(angle, 0.0);
+        let shown = Mat4::from_cols_array_2d(&sky.model_view).transform_vector3(straight) * 100.0;
+        assert!(shown.abs_diff_eq(Vec4::from(world.sun_pos).truncate(), 1e-2));
     }
 }

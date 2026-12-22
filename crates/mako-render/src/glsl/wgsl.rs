@@ -7,7 +7,9 @@
 use std::ops::Range;
 
 use mako_shaderpack::CompiledProgram;
-use mako_shaderpack::layout::{FRAGMENT_ENTRY, TEXTURES_GROUP, VERTEX_ENTRY, vertex};
+use mako_shaderpack::layout::{
+    FRAGMENT_ENTRY, PackProperties, TEXTURES_GROUP, VERTEX_ENTRY, vertex,
+};
 
 use super::{REPEAT_SAMPLER_BINDING, SMOOTH_SAMPLER_BINDING};
 
@@ -31,6 +33,7 @@ pub(super) enum Adapter {
     SkyStar,
     SkyBody,
     Cloud,
+    Tile,
 }
 
 impl Adapter {
@@ -47,6 +50,25 @@ impl Adapter {
             Self::SkyStar => (SKY, "mako_adapter_star"),
             Self::SkyBody => (SKY, "mako_adapter_body"),
             Self::Cloud => (include_str!("clouds.wgsl"), "mako_adapter_cloud"),
+            Self::Tile => (include_str!("tiles.wgsl"), "mako_adapter_tile"),
+        }
+    }
+}
+
+/// What `shaders.properties` says about the colors of the terrain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Light {
+    /// `separateAo`: ambient occlusion is in the alpha of the color and not multiplied into the rest.
+    pub separate_ao: bool,
+    /// `oldLighting`: the sides of blocks are darker than their tops.
+    pub old_lighting: bool,
+}
+
+impl Light {
+    pub fn new(properties: &PackProperties) -> Self {
+        Self {
+            separate_ao: properties.separate_ao.unwrap_or(false),
+            old_lighting: properties.old_lighting.unwrap_or(true),
         }
     }
 }
@@ -59,6 +81,7 @@ pub(super) struct Extras {
     pub alpha_test: bool,
     /// Hide the backs of faces that the adapter marks as one-sided.
     pub one_sided: bool,
+    pub light: Light,
 }
 
 /// Whether the terrain pipelines for `program` need the block of each vertex.
@@ -271,7 +294,24 @@ pub(super) fn modules(
     }
     let (adapter, function) = extras.adapter.source();
     let [u, v] = crate::entities::white_uv();
-    let mut adapter = adapter.replace("MAKO_ADAPTER_WHITE", &format!("{u:?}, {v:?}"));
+    let mut adapter = adapter
+        .replace("MAKO_ADAPTER_WHITE", &format!("{u:?}, {v:?}"))
+        .replace(
+            "MAKO_ADAPTER_SEPARATE_AO",
+            if extras.light.separate_ao {
+                "true"
+            } else {
+                "false"
+            },
+        )
+        .replace(
+            "MAKO_ADAPTER_OLD_LIGHTING",
+            if extras.light.old_lighting {
+                "true"
+            } else {
+                "false"
+            },
+        );
     if !reads_entity(program) {
         adapter = adapter
             .replace(ENTITY_INPUT, "")

@@ -9187,11 +9187,11 @@ impl App {
             self.shader_packs.reload();
         }
         let shaders = self.mods.visual.shaders.as_ref();
-        let programs = self
-            .shader_packs
-            .select(shaders.and_then(|shaders| shaders.pack.as_deref()), || {
-                crate::mod_menu::shader_packs_dir(&self.mods)
-            });
+        let programs = self.shader_packs.select(
+            shaders.and_then(|shaders| shaders.pack.as_deref()),
+            dimension_id(self.dimension),
+            || crate::mod_menu::shader_packs_dir(&self.mods),
+        );
         let feet = if physics_active && self.camera_entity.is_none() {
             glam::DVec3::from(self.sim.player.interpolated_position(self.sim.alpha()))
         } else {

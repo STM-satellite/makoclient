@@ -5,7 +5,7 @@
 //!
 //! Render targets are stored with their first row at the top, but OpenGL has it at the bottom. So reads of
 //! `colortexN` and `depthtexN` flip v, and `gl_FragCoord.y` and `dFdy` are flipped too. Vertices need nothing:
-//! a pack's (0, 0) is the bottom left of the screen as it expects.
+//! a pack's (0, 0) is the bottom left of the screen as it expects. The shadow map is a render target as well.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
@@ -14,7 +14,7 @@ use std::rc::Rc;
 use naga::ShaderStage;
 
 use crate::error::{Fault, SourceErrorKind};
-use crate::layout;
+use crate::layout::{self, BufferFormat, ShadowConfig};
 use crate::lex::{Kind, Token, lex, render};
 use crate::preprocess::{Preprocessed, integer};
 use crate::properties::color_target;
@@ -36,7 +36,7 @@ void main() {
 ";
 
 /// OptiFine's uniforms: name, type, and where the value is.
-const UNIFORMS: [(&str, &str, &str); 39] = [
+const UNIFORMS: [(&str, &str, &str); 50] = [
     ("gbufferModelView", "mat4", "mako.view"),
     ("gbufferModelViewInverse", "mat4", "mako.view_inv"),
     (
@@ -79,6 +79,29 @@ const UNIFORMS: [(&str, &str, &str); 39] = [
     ("heldItemId", "int", "int(mako.misc_params.y)"),
     ("heldBlockLightValue", "int", "int(mako.misc_params.z)"),
     ("hideGUI", "bool", "(mako.misc_params.w > 0.5)"),
+    ("shadowModelView", "mat4", "mako.shadow_model_view"),
+    (
+        "shadowModelViewInverse",
+        "mat4",
+        "mako.shadow_model_view_inv",
+    ),
+    (
+        "shadowProjection",
+        "mat4",
+        "(mako_depth_to_gl * mako.shadow_proj)",
+    ),
+    (
+        "shadowProjectionInverse",
+        "mat4",
+        "(mako.shadow_proj_inv * mako_depth_from_gl)",
+    ),
+    ("shadowMapResolution", "int", "int(mako.shadow_params.x)"),
+    ("shadowDistance", "float", "mako.shadow_params.y"),
+    ("shadowMapFov", "float", "mako.shadow_params.z"),
+    ("sunPathRotation", "float", "mako.shadow_params.w"),
+    ("shadowIntervalSize", "float", "mako.shadow_extra.x"),
+    ("renderStage", "int", "int(mako.shadow_extra.y)"),
+    ("fogMode", "int", "int(mako.shadow_extra.z)"),
     // The rest are OpenGL's own.
     ("gl_ModelViewMatrix", "mat4", "mako.model_view"),
     ("gl_ProjectionMatrix", "mat4", "mako.projection"),
@@ -143,7 +166,7 @@ const ATTRIBUTES: [(&str, &str, &str, u32); 8] = [
 ];
 
 /// Pieces of the header that are only there when the code uses them.
-const HELPERS: [(&str, &str); 8] = [
+const HELPERS: [(&str, &str); 11] = [
     (
         "mako_depth_to_gl",
         "const mat4 mako_depth_to_gl = mat4(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, -1.0, 1.0);\n",
@@ -179,7 +202,55 @@ mat4 mako_texture_matrix(int index) {
         "#define mako_FragCoord vec4(gl_FragCoord.x, mako.screen_size.y - gl_FragCoord.y, gl_FragCoord.zw)\n",
     ),
     ("mako_point_size", "float mako_point_size;\n"),
+    (
+        // naga 30.0.1 has no `dot` of two floats.
+        "mako_dot",
+        "float mako_dot(float a, float b) { return a * b; }
+float mako_dot(vec2 a, vec2 b) { return dot(a, b); }
+float mako_dot(vec3 a, vec3 b) { return dot(a, b); }
+float mako_dot(vec4 a, vec4 b) { return dot(a, b); }\n",
+    ),
+    (
+        "mako_shadow_project",
+        "vec2 mako_shadow_project(vec3 at) { return at.xy / at.z; }\nvec3 mako_shadow_project(vec4 at) { return at.xyz / at.w; }\n",
+    ),
+    (
+        "mako_shadow_shift",
+        "vec2 mako_shadow_shift(vec2 at, vec2 by) { return at + by; }\nvec3 mako_shadow_shift(vec3 at, vec2 by) { return vec3(at.xy + by, at.z); }\n",
+    ),
 ];
+
+/// The code that reads a shadow map which is a depth texture for naga.
+///
+/// naga makes a texture a depth texture when it meets the first `sampler2DShadow` of it, and has no
+/// `texelFetch` for those. So `mako_fetch_` has to come first, while the texture still is an ordinary one. In
+/// the finished module its `textureLoad` returns a single float and not a vector; `length` takes both, and
+/// leaves a depth as it is.
+fn shadow_helpers(name: &str) -> String {
+    format!(
+        "float mako_fetch_{name}(ivec2 at, int level) {{ return length(texelFetch(sampler2D(mako_tex_{name}, mako_nearest_sampler), at, level)); }}
+vec4 mako_texel_{name}(ivec2 at, int level) {{ return vec4(vec3(mako_fetch_{name}(at, level)), 1.0); }}
+vec4 mako_shadow_{name}(vec3 at) {{ return vec4(mako_compare(mako_tex_{name}, mako_shadow_cmp_sampler, 1.0, at)); }}
+vec4 mako_shadow_{name}(vec2 uv) {{
+    ivec2 size = textureSize(sampler2DShadow(mako_tex_{name}, mako_shadow_cmp_sampler), 0);
+    ivec2 at = ivec2(floor(mako_uv(uv, 1.0) * vec2(size)));
+    return mako_texel_{name}(clamp(at, ivec2(0), size - ivec2(1)), 0);
+}}
+"
+    )
+}
+
+/// Compares `at.z` with the shadow map at `at.xy`. Only fragment shaders can choose the mip level themselves.
+fn compare_helper(vertex: bool) -> String {
+    let (function, level) = if vertex {
+        ("textureLod", ", 0.0")
+    } else {
+        ("texture", "")
+    };
+    format!(
+        "float mako_compare(texture2D map, samplerShadow cmp, float flip, vec3 at) {{ return {function}(sampler2DShadow(map, cmp), vec3(mako_uv(at.xy, flip), at.z){level}); }}\n"
+    )
+}
 
 type Outcome<T> = Result<T, Fault>;
 
@@ -190,18 +261,29 @@ struct Texture {
 }
 
 impl Texture {
+    /// Which `shadowtex` this is.
+    fn shadow_index(self) -> Option<usize> {
+        let index = self.binding.checked_sub(layout::SHADOWTEX0_BINDING)?;
+        (index < layout::SHADOWTEX_COUNT).then_some(index as usize)
+    }
+
     fn is_depth(self) -> bool {
-        (layout::DEPTHTEX0_BINDING..layout::DEPTHTEX0_BINDING + layout::DEPTHTEX_COUNT)
-            .contains(&self.binding)
+        self.shadow_index().is_some()
+            || (layout::DEPTHTEX0_BINDING..layout::DEPTHTEX0_BINDING + layout::DEPTHTEX_COUNT)
+                .contains(&self.binding)
     }
 
     fn is_target(self) -> bool {
-        self.is_depth() || self.binding < layout::COLORTEX0_BINDING + layout::COLORTEX_COUNT
+        !matches!(
+            self.binding,
+            layout::TEXTURE_BINDING | layout::LIGHTMAP_BINDING | layout::NOISETEX_BINDING
+        )
     }
 }
 
-fn texture(name: &str) -> Option<Texture> {
-    const COLOR: [&str; 8] = [
+/// `watershadow` is whether the program has that texture too, which decides what `shadow` is.
+fn texture(name: &str, watershadow: bool) -> Option<Texture> {
+    const COLOR: [&str; layout::COLORTEX_TOTAL as usize] = [
         "colortex0",
         "colortex1",
         "colortex2",
@@ -210,11 +292,19 @@ fn texture(name: &str) -> Option<Texture> {
         "colortex5",
         "colortex6",
         "colortex7",
+        "colortex8",
+        "colortex9",
+        "colortex10",
+        "colortex11",
+        "colortex12",
+        "colortex13",
+        "colortex14",
+        "colortex15",
     ];
     if let Some(index) = color_target(name) {
         return Some(Texture {
             name: COLOR.get(usize::from(index))?,
-            binding: layout::COLORTEX0_BINDING + u32::from(index),
+            binding: layout::colortex_binding(u32::from(index))?,
         });
     }
     let (name, binding) = match name {
@@ -224,9 +314,66 @@ fn texture(name: &str) -> Option<Texture> {
         "texture" | "gtexture" | "tex" => ("texture", layout::TEXTURE_BINDING),
         "lightmap" => ("lightmap", layout::LIGHTMAP_BINDING),
         "noisetex" => ("noisetex", layout::NOISETEX_BINDING),
+        "shadow" if watershadow => ("shadowtex1", layout::SHADOWTEX0_BINDING + 1),
+        "shadowtex0" | "watershadow" | "shadow" => ("shadowtex0", layout::SHADOWTEX0_BINDING),
+        "shadowtex1" => ("shadowtex1", layout::SHADOWTEX0_BINDING + 1),
+        "shadowcolor0" | "shadowcolor" => ("shadowcolor0", layout::SHADOWCOLOR0_BINDING),
+        "shadowcolor1" => ("shadowcolor1", layout::SHADOWCOLOR0_BINDING + 1),
         _ => return None,
     };
     Some(Texture { name, binding })
+}
+
+/// How the program, so both of its stages, reads the shadow maps.
+#[derive(Debug, Default)]
+struct Shadows {
+    watershadow: bool,
+    /// The `shadowtex` that are depth textures, by binding.
+    compared: BTreeSet<u32>,
+}
+
+impl Shadows {
+    fn find(stages: [(&Reader, &[Item]); 2], config: &ShadowConfig) -> Self {
+        let mut samplers: Vec<(&str, &str)> = Vec::new();
+        for (reader, items) in stages {
+            let found = items.iter().filter_map(|item| item.declaration.as_ref());
+            for found in found.filter(|found| found.storage == Storage::Uniform) {
+                let names = found.names.iter();
+                samplers.extend(names.map(|name| (reader.text(name.name), reader.text(found.ty))));
+            }
+        }
+        let samplers = samplers
+            .into_iter()
+            .filter(|(_, ty)| ty.contains("sampler"));
+        let samplers: Vec<_> = samplers.collect();
+        let watershadow = samplers.iter().any(|(name, _)| *name == "watershadow");
+        let mut this = Self {
+            watershadow,
+            compared: BTreeSet::new(),
+        };
+        // What `shadow2D` reads needs to be compared, however it is declared.
+        let mut called: HashSet<&str> = HashSet::new();
+        for (reader, _) in stages {
+            for index in 0..reader.tokens.len() {
+                let call = texture_function(reader.text(index));
+                if call.is_some_and(|call| call.shadow) && reader.is(index + 1, "(") {
+                    called.insert(reader.text(index + 2));
+                }
+            }
+        }
+        for (name, ty) in samplers {
+            let Some(texture) = texture(name, watershadow) else {
+                continue;
+            };
+            let filtered = |index: usize| config.hardware_filtering.get(index) == Some(&true);
+            if let Some(index) = texture.shadow_index()
+                && (ty == "sampler2DShadow" || filtered(index) || called.contains(name))
+            {
+                this.compared.insert(texture.binding);
+            }
+        }
+        this
+    }
 }
 
 /// What a sampler turned into: a texture, a sampler, and 1.0 if v is flipped.
@@ -235,6 +382,16 @@ struct Sampled {
     texture: String,
     sampler: String,
     flip: String,
+    compare: Option<Compare>,
+}
+
+/// How to read a sampler that compares.
+#[derive(Debug, Clone, Copy)]
+struct Compare {
+    /// The texture, whose functions are those of [`shadow_helpers`]; `None` for a parameter.
+    texture: Option<&'static str>,
+    /// Declared as `sampler2DShadow`, so `texture` returns a float.
+    scalar: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -250,7 +407,8 @@ enum Global {
     Value(String),
     /// A vertex input: index into [`ATTRIBUTES`] and the expression.
     Attribute(usize, String),
-    Sampler(Texture),
+    /// The texture, and whether it was declared as `sampler2DShadow`.
+    Sampler(Texture, bool),
     Unsupported(String),
 }
 
@@ -735,6 +893,8 @@ fn link(
 /// How a texture function reads, and what its arguments after the coordinate are.
 #[derive(Debug, Clone, Copy)]
 struct TextureCall {
+    /// `shadow2D` and the like, which return a vector.
+    shadow: bool,
     project: bool,
     kind: CallKind,
     offset: bool,
@@ -754,17 +914,20 @@ fn texture_function(name: &str) -> Option<TextureCall> {
         .strip_suffix("ARB")
         .or_else(|| name.strip_suffix("EXT"))
         .unwrap_or(name);
+    let shadow = rest.starts_with("shadow2D");
     let (kind, rest) = if let Some(rest) = rest.strip_prefix("texelFetch") {
         (Some(CallKind::Fetch), rest)
     } else if let Some(rest) = rest.strip_prefix("textureSize") {
         (Some(CallKind::Size), rest)
     } else {
-        (None, rest.strip_prefix("texture")?)
+        let old = rest.strip_prefix("shadow").filter(|_| shadow);
+        (None, old.or_else(|| rest.strip_prefix("texture"))?)
     };
     let rest = rest.strip_prefix("2D").unwrap_or(rest);
     if let Some(kind) = kind {
         let offset = rest == "Offset" && kind == CallKind::Fetch;
         return (offset || rest.is_empty()).then_some(TextureCall {
+            shadow: false,
             project: false,
             kind,
             offset,
@@ -785,6 +948,7 @@ fn texture_function(name: &str) -> Option<TextureCall> {
         _ => return None,
     };
     Some(TextureCall {
+        shadow,
         project,
         kind,
         offset,
@@ -794,7 +958,11 @@ fn texture_function(name: &str) -> Option<TextureCall> {
 struct Rewriter<'a> {
     reader: Reader<'a>,
     links: &'a HashMap<String, Link>,
-    draw_buffers: usize,
+    shadows: &'a Shadows,
+    /// [`TranslateOptions::attachments`]
+    attachments: &'a [Option<u8>],
+    /// The pack has a function called `dot` itself.
+    own_dot: bool,
     globals: HashMap<Rc<str>, Global>,
     scopes: Vec<HashMap<Rc<str>, Meaning>>,
     structs: HashSet<Rc<str>>,
@@ -858,7 +1026,7 @@ impl Rewriter<'_> {
             }
             ItemKind::Other => match self.reader.text(start) {
                 ";" | "precision" | "invariant" => {}
-                "const" if buffer_setting(self.reader.text(start + 2)).is_some() => {}
+                "const" if is_buffer_setting(self.reader.text(start + 2)) => {}
                 _ => self.rewrite(start..end)?,
             },
         }
@@ -904,13 +1072,14 @@ impl Rewriter<'_> {
         declarator: &Declarator,
     ) -> Outcome<()> {
         let ty = self.reader.text(found.ty).to_owned();
-        let global = if ty == "sampler2D" {
-            texture(name)
-                .filter(|_| declarator.array.is_empty())
-                .map_or_else(
-                    || Global::Unsupported(format!("the texture \"{name}\" is not supported")),
-                    Global::Sampler,
-                )
+        let global = if ty == "sampler2D" || ty == "sampler2DShadow" {
+            let found = texture(name, self.shadows.watershadow);
+            match found.filter(|_| declarator.array.is_empty()) {
+                Some(texture) if ty == "sampler2D" => Global::Sampler(texture, false),
+                Some(texture) if texture.shadow_index().is_some() => Global::Sampler(texture, true),
+                Some(_) => Global::Unsupported(format!("\"{name}\" cannot be a {ty}")),
+                None => Global::Unsupported(format!("the texture \"{name}\" is not supported")),
+            }
         } else if ty.contains("sampler") || ty.contains("image") {
             Global::Unsupported(format!("{ty} uniforms are not supported"))
         } else if let Some((_, from, _)) = UNIFORMS.iter().find(|(known, ..)| **known == **name) {
@@ -1106,7 +1275,10 @@ impl Rewriter<'_> {
             if let Some(call) = texture_function(&name) {
                 return self.texture_call(index, call, end);
             }
-            if name.starts_with("textureGather") || name.starts_with("shadow2D") {
+            if name.starts_with("textureGather")
+                || name.starts_with("shadow1D")
+                || name.starts_with("shadow2DRect")
+            {
                 let message = format!("{name} is not supported");
                 return self.reader.unsupported(index, message);
             }
@@ -1115,8 +1287,15 @@ impl Rewriter<'_> {
                 self.raw(index, "mako_user_main");
                 return Ok(next);
             }
+            // Outside of functions values have to be constant, which calls of our own function are not.
+            if &*name == "dot" && self.scopes.len() > 1 && !self.own_dot {
+                self.raw(index, "mako_dot");
+                return Ok(next);
+            }
         }
-        if name.contains("sampler") && self.reader.is_ident(next) || &*name == "sampler2D" {
+        if name.contains("sampler") && self.reader.is_ident(next)
+            || matches!(&*name, "sampler2D" | "sampler2DShadow")
+        {
             return self.sampler_parameter(index);
         }
         match self.meaning(&name) {
@@ -1137,8 +1316,14 @@ impl Rewriter<'_> {
                 self.attributes.insert(attribute);
                 self.raw(index, &value);
             }
-            Some(Global::Sampler(texture)) => {
-                let sampled = self.sampled(texture);
+            Some(Global::Sampler(texture, scalar)) => {
+                let sampled = self.sampled(texture, scalar);
+                if sampled.compare.is_some_and(|compare| !compare.scalar) {
+                    let message = format!(
+                        "\"{name}\" compares depths here, so it has to be a sampler2DShadow to be passed on"
+                    );
+                    return self.reader.unsupported(index, message);
+                }
                 let text = format!("{}, {}, {}", sampled.texture, sampled.sampler, sampled.flip);
                 self.raw(index, &text);
             }
@@ -1158,12 +1343,20 @@ impl Rewriter<'_> {
 
     fn sampler_parameter(&mut self, index: usize) -> Outcome<usize> {
         let ty = self.reader.text(index);
-        if ty != "sampler2D" {
-            let message = format!("{ty} parameters are not supported");
-            return self.reader.unsupported(index, message);
-        }
+        let sampler = match ty {
+            "sampler2D" => "sampler",
+            "sampler2DShadow" => "samplerShadow",
+            _ => {
+                let message = format!("{ty} parameters are not supported");
+                return self.reader.unsupported(index, message);
+            }
+        };
+        let compare = (ty == "sampler2DShadow").then_some(Compare {
+            texture: None,
+            scalar: true,
+        });
         if !self.reader.is_ident(index + 1) {
-            self.raw(index, "texture2D, sampler, float");
+            self.raw(index, &format!("texture2D, {sampler}, float"));
             return Ok(index + 1);
         }
         let name = self.reader.text(index + 1);
@@ -1171,9 +1364,10 @@ impl Rewriter<'_> {
             texture: format!("mako_t_{name}"),
             sampler: format!("mako_s_{name}"),
             flip: format!("mako_f_{name}"),
+            compare,
         };
         let text = format!(
-            "texture2D {}, sampler {}, float {}",
+            "texture2D {}, {sampler} {}, float {}",
             sampled.texture, sampled.sampler, sampled.flip
         );
         self.raw(index, &text);
@@ -1181,9 +1375,13 @@ impl Rewriter<'_> {
         Ok(index + 2)
     }
 
-    fn sampled(&mut self, texture: Texture) -> Sampled {
+    /// `scalar` is whether the texture was declared as `sampler2DShadow`.
+    fn sampled(&mut self, texture: Texture, scalar: bool) -> Sampled {
         self.textures.insert(texture);
-        let sampler = if texture.is_depth() {
+        let compared = self.shadows.compared.contains(&texture.binding);
+        let sampler = if compared {
+            "shadow_cmp_sampler"
+        } else if texture.is_depth() {
             "nearest_sampler"
         } else {
             "linear_sampler"
@@ -1192,6 +1390,10 @@ impl Rewriter<'_> {
             texture: format!("mako_tex_{}", texture.name),
             sampler: format!("mako_{sampler}"),
             flip: if texture.is_target() { "1.0" } else { "0.0" }.to_owned(),
+            compare: compared.then_some(Compare {
+                texture: Some(texture.name),
+                scalar,
+            }),
         }
     }
 
@@ -1218,16 +1420,18 @@ impl Rewriter<'_> {
         let name: Rc<str> = self.reader.text(open + 1).into();
         let sampled = match (self.meaning(&name), self.globals.get(&name)) {
             (Some(Meaning::Sampler(sampled)), _) => Some(sampled.clone()),
-            (None, Some(Global::Sampler(texture))) => {
-                let texture = *texture;
-                Some(self.sampled(texture))
+            (None, Some(Global::Sampler(texture, scalar))) => {
+                let (texture, scalar) = (*texture, *scalar);
+                Some(self.sampled(texture, scalar))
             }
             (None, Some(Global::Unsupported(message))) => {
                 return self.reader.unsupported(open + 1, message.clone());
             }
             _ => None,
         };
-        let sampled = sampled.filter(|_| args.first().is_some_and(|first| first.len() == 1));
+        let sampled = sampled
+            .filter(|_| args.first().is_some_and(|first| first.len() == 1))
+            .filter(|sampled| !call.shadow || sampled.compare.is_some());
         let Some(sampled) = sampled else {
             let message = format!("\"{name}\" is not a texture this function can read");
             return self.reader.unsupported(open + 1, message);
@@ -1253,8 +1457,81 @@ impl Rewriter<'_> {
             );
             return Err(self.reader.fault(SourceErrorKind::Parse, index, message));
         }
-        self.texture_text(index, call, &sampled, &args)?;
+        match sampled.compare {
+            Some(compare) => self.compare_text(index, call, &sampled, compare, &args)?,
+            None => self.texture_text(index, call, &sampled, &args)?,
+        }
         Ok(close)
+    }
+
+    /// Reads a texture that compares. There is only one mip level to compare with, so levels, biases and
+    /// gradients do not matter.
+    fn compare_text(
+        &mut self,
+        at: usize,
+        call: TextureCall,
+        from: &Sampled,
+        compare: Compare,
+        args: &[Range<usize>],
+    ) -> Outcome<()> {
+        let arg = |index: usize| args.get(index).cloned();
+        let source = format!("sampler2DShadow({}, {})", from.texture, from.sampler);
+        if call.kind == CallKind::Size {
+            self.raw(at, &format!("textureSize({source},"));
+            return self.wrapped(at, "int(", arg(1), "0", "))");
+        }
+        if call.kind == CallKind::Fetch {
+            let Some(texture) = compare.texture else {
+                return self
+                    .reader
+                    .unsupported(at, "texelFetch cannot read a sampler2DShadow");
+            };
+            self.raw(at, &format!("mako_texel_{texture}(mako_texel("));
+            self.wrapped(at, "(", arg(1), "", ")")?;
+            if call.offset {
+                self.wrapped(at, "+ ivec2(", arg(3), "", ")")?;
+            }
+            self.raw(at, &format!(", textureSize({source},"));
+            self.wrapped(at, "int(", arg(2), "0", "))")?;
+            self.raw(at, &format!(", {})", from.flip));
+            return self.wrapped(at, ", int(", arg(2), "0", "))");
+        }
+        let scalar = compare.scalar && !call.shadow;
+        // The texture's own functions return vectors, those for parameters a float.
+        let (open, close) = match (compare.texture, scalar) {
+            (Some(texture), true) => (format!("mako_shadow_{texture}("), ").x"),
+            (Some(texture), false) => (format!("mako_shadow_{texture}("), ")"),
+            (None, scalar) => {
+                let (texture, sampler, flip) = (&from.texture, &from.sampler, &from.flip);
+                let compare = format!("mako_compare({texture}, {sampler}, {flip},");
+                match scalar {
+                    true => (compare, ")"),
+                    false => (format!("vec4({compare}"), "))"),
+                }
+            }
+        };
+        self.raw(at, &open);
+        let offset = match call.kind {
+            CallKind::Sample => arg(2),
+            CallKind::Grad => arg(4),
+            _ => arg(3),
+        };
+        let offset = offset.filter(|_| call.offset);
+        if offset.is_some() {
+            self.raw(at, "mako_shadow_shift(");
+        }
+        let project = if call.project {
+            "mako_shadow_project("
+        } else {
+            "("
+        };
+        self.wrapped(at, project, arg(1), "", ")")?;
+        if offset.is_some() {
+            self.wrapped(at, ", vec2(", offset, "", ")")?;
+            self.raw(at, &format!("/ vec2(textureSize({source}, 0)))"));
+        }
+        self.raw(at, close);
+        Ok(())
     }
 
     fn texture_text(
@@ -1416,7 +1693,20 @@ impl Rewriter<'_> {
         Ok(next)
     }
 
+    /// The shadow maps this stage compares with, by name.
+    fn compared(&self) -> impl Iterator<Item = &'static str> {
+        let textures = self.textures.iter();
+        textures
+            .filter(|texture| self.shadows.compared.contains(&texture.binding))
+            .map(|texture| texture.name)
+    }
+
     fn header(&self, body: &str) -> String {
+        let mut shadows: String = self.compared().map(shadow_helpers).collect();
+        if !shadows.is_empty() || body.contains("mako_compare(") {
+            shadows.insert_str(0, &compare_helper(self.reader.stage == ShaderStage::Vertex));
+        }
+        let uses = |name: &str| body.contains(name) || shadows.contains(name);
         let mut header = String::from("#version 450 core\n");
         header += layout::GLOBALS_GLSL;
         let mut aliases = String::new();
@@ -1428,11 +1718,16 @@ impl Rewriter<'_> {
         for (name, text) in HELPERS {
             // The projection aliases bring in the depth matrices.
             let by_alias = match name {
-                "mako_depth_to_gl" => body.contains("mako_u_gbufferProjection"),
-                "mako_depth_from_gl" => body.contains("mako_u_gbufferProjectionInverse"),
+                "mako_depth_to_gl" => {
+                    uses("mako_u_gbufferProjection") || uses("mako_u_shadowProjection")
+                }
+                "mako_depth_from_gl" => {
+                    uses("mako_u_gbufferProjectionInverse")
+                        || uses("mako_u_shadowProjectionInverse")
+                }
                 _ => false,
             };
-            if by_alias || body.contains(name) {
+            if by_alias || uses(name) {
                 header += text;
             }
         }
@@ -1443,16 +1738,29 @@ impl Rewriter<'_> {
                 "layout(set = {group}, binding = {binding}) uniform texture2D mako_tex_{name};\n"
             );
         }
-        for (name, binding) in [
-            ("mako_linear_sampler", layout::LINEAR_SAMPLER_BINDING),
-            ("mako_nearest_sampler", layout::NEAREST_SAMPLER_BINDING),
+        for (ty, name, binding) in [
+            (
+                "sampler",
+                "mako_linear_sampler",
+                layout::LINEAR_SAMPLER_BINDING,
+            ),
+            (
+                "sampler",
+                "mako_nearest_sampler",
+                layout::NEAREST_SAMPLER_BINDING,
+            ),
+            (
+                "samplerShadow",
+                "mako_shadow_cmp_sampler",
+                layout::SHADOW_CMP_SAMPLER_BINDING,
+            ),
         ] {
-            if body.contains(name) {
-                header += &format!(
-                    "layout(set = {group}, binding = {binding}) uniform sampler {name};\n"
-                );
+            if uses(name) {
+                header +=
+                    &format!("layout(set = {group}, binding = {binding}) uniform {ty} {name};\n");
             }
         }
+        header += &shadows;
         for (_, ty, input, location) in self
             .attributes
             .iter()
@@ -1462,9 +1770,9 @@ impl Rewriter<'_> {
         }
         for output in &self.outputs {
             // Writes without a draw buffer go nowhere.
-            let target = match self.is_drawn(*output) {
-                true => format!("layout(location = {output}) out "),
-                false => String::new(),
+            let target = match self.attachment(*output) {
+                Some(location) => format!("layout(location = {location}) out "),
+                None => String::new(),
             };
             header += &format!("{target}vec4 mako_out{output};\n");
         }
@@ -1475,8 +1783,9 @@ impl Rewriter<'_> {
         header
     }
 
-    fn is_drawn(&self, output: u32) -> bool {
-        (output as usize) < self.draw_buffers
+    /// Where `gl_FragData[output]` goes, if anywhere.
+    fn attachment(&self, output: u32) -> Option<u8> {
+        self.attachments.get(output as usize).copied().flatten()
     }
 }
 
@@ -1491,17 +1800,63 @@ struct Stage {
     warnings: Vec<String>,
 }
 
+/// The items as they are, unless a prototype takes a shadow sampler. naga only learns from a function's body that
+/// it compares, so then the prototypes go and each function comes after those it calls.
+fn item_order<'a>(reader: &Reader, items: &'a [Item]) -> Vec<&'a Item> {
+    let shadow = |item: &Item| {
+        let mut tokens = item.range.clone();
+        item.kind == ItemKind::Prototype && tokens.any(|at| reader.is(at, "sampler2DShadow"))
+    };
+    if !items.iter().any(shadow) {
+        return items.iter().collect();
+    }
+    let mut functions: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (index, item) in items.iter().enumerate() {
+        if item.kind == ItemKind::Function {
+            let name = reader.text(item.range.start + 1);
+            functions.entry(name).or_default().push(index);
+        }
+    }
+    let others = items.iter().filter(|item| item.kind == ItemKind::Other);
+    let mut order: Vec<&Item> = others.collect();
+    let mut seen = HashSet::new();
+    // An item comes up twice: first to put what it calls on top of it, then to be added.
+    let mut stack: Vec<(usize, bool)> = (0..items.len()).rev().map(|at| (at, false)).collect();
+    while let Some((index, ready)) = stack.pop() {
+        let function = items.get(index);
+        let Some(item) = function.filter(|item| item.kind == ItemKind::Function) else {
+            continue;
+        };
+        if ready {
+            order.push(item);
+        } else if seen.insert(index) {
+            stack.push((index, true));
+            let calls = item.range.clone().filter(|at| reader.is(at + 1, "("));
+            for called in calls.filter_map(|at| functions.get(reader.text(at))) {
+                stack.extend(called.iter().map(|index| (*index, false)));
+            }
+        }
+    }
+    order
+}
+
 fn rewrite_stage(
     reader: Reader,
     items: &[Item],
     links: &HashMap<String, Link>,
-    draw_buffers: usize,
+    shadows: &Shadows,
+    attachments: &[Option<u8>],
 ) -> Outcome<Stage> {
     let vertex = reader.stage == ShaderStage::Vertex;
+    let own_dot = items
+        .iter()
+        .any(|item| item.kind != ItemKind::Other && reader.is(item.range.start + 1, "dot"));
     let mut this = Rewriter {
         reader,
         links,
-        draw_buffers,
+        shadows,
+        attachments,
+        own_dot,
         globals: HashMap::new(),
         scopes: vec![HashMap::new()],
         structs: HashSet::new(),
@@ -1516,7 +1871,7 @@ fn rewrite_stage(
         has_main: false,
         warnings: Vec::new(),
     };
-    for item in items {
+    for item in item_order(&this.reader, items) {
         this.item(item)?;
     }
     if !this.has_main {
@@ -1531,7 +1886,7 @@ fn rewrite_stage(
     }
     if this.frag_color {
         // gl_FragColor goes to every draw buffer.
-        for output in 1..this.draw_buffers as u32 {
+        for output in 1..this.attachments.len() as u32 {
             if this.outputs.insert(output) {
                 this.epilogue += &format!("    mako_out{output} = mako_out0;\n");
             }
@@ -1544,11 +1899,12 @@ fn rewrite_stage(
     let (prologue, epilogue) = (&this.prologue, &this.epilogue);
     let glsl =
         format!("{header}{body}void main() {{\n{prologue}    mako_user_main();\n{epilogue}}}\n");
-    let outputs = this.outputs.iter().filter(|output| this.is_drawn(**output));
+    let outputs = this.outputs.iter();
+    let outputs = outputs.filter_map(|output| this.attachment(*output));
     Ok(Stage {
         glsl,
         lines,
-        outputs: outputs.map(|output| *output as u8).collect(),
+        outputs: outputs.collect(),
         attributes: this
             .attributes
             .iter()
@@ -1635,6 +1991,7 @@ enum Setting {
     Format,
     Clear,
     ClearColor,
+    Mipmap,
 }
 
 fn buffer_setting(name: &str) -> Option<(u8, Setting)> {
@@ -1642,9 +1999,16 @@ fn buffer_setting(name: &str) -> Option<(u8, Setting)> {
         ("ClearColor", Setting::ClearColor),
         ("Clear", Setting::Clear),
         ("Format", Setting::Format),
+        ("MipmapEnabled", Setting::Mipmap),
     ]
     .into_iter()
     .find_map(|(suffix, setting)| Some((color_target(name.strip_suffix(suffix)?)?, setting)))
+}
+
+/// Constants that are only for us. Their values can be names that GLSL does not know.
+fn is_buffer_setting(name: &str) -> bool {
+    let shadow = matches!(name, "shadowcolor0Format" | "shadowcolor1Format");
+    shadow || buffer_setting(name).is_some()
 }
 
 /// `const` settings of a `colortexN`, as far as the pack has them.
@@ -1654,60 +2018,245 @@ pub struct BufferSettings {
     pub format: Option<String>,
     pub clear: Option<bool>,
     pub clear_color: Option<[f32; 4]>,
+    /// `colortexNMipmapEnabled`
+    pub mipmap: Option<bool>,
+}
+
+impl BufferSettings {
+    pub fn buffer_format(&self) -> Option<BufferFormat> {
+        self.format.as_deref().and_then(BufferFormat::parse)
+    }
+}
+
+/// The name and the value of every `const type name = value;`.
+fn constants(tokens: &[Token]) -> impl Iterator<Item = (&str, &[Token])> {
+    let starts = tokens.iter().enumerate().filter(|(_, t)| t.is("const"));
+    starts.filter_map(|(at, _)| {
+        let [name, equals, value @ ..] = tokens.get(at + 2..)? else {
+            return None;
+        };
+        let end = value.iter().position(|token| token.is(";"));
+        let value = value.get(..end.unwrap_or(value.len()))?;
+        (equals.is("=") && !value.is_empty()).then_some((&*name.text, value))
+    })
+}
+
+fn known_format(name: &str, buffer: &str) -> Option<BufferFormat> {
+    let format = BufferFormat::parse(name);
+    if format.is_none() {
+        log::warn!("{buffer} has the unknown format \"{name}\", which is ignored");
+    }
+    format
+}
+
+fn color(value: &[Token]) -> [f32; 4] {
+    let mut color = [0.0; 4];
+    let mut parts = color.iter_mut();
+    let mut sign = 1.0;
+    for token in value {
+        if token.is("-") {
+            sign = -1.0;
+        } else if token.kind == Kind::Number {
+            let number = token.text.trim_end_matches(['f', 'F']).parse::<f32>();
+            if let Some((part, number)) = parts.next().zip(number.ok()) {
+                *part = sign * number;
+            }
+            sign = 1.0;
+        }
+    }
+    color
 }
 
 fn read_settings(tokens: &[Token], into: &mut BTreeMap<u8, BufferSettings>) {
-    for (at, _) in tokens.iter().enumerate().filter(|(_, t)| t.is("const")) {
-        let rest = tokens.get(at + 2..).unwrap_or_default();
-        let [name, equals, value, more @ ..] = rest else {
-            continue;
-        };
-        let Some((buffer, setting)) = buffer_setting(&name.text).filter(|_| equals.is("=")) else {
+    for (name, value) in constants(tokens) {
+        let Some((buffer, setting)) = buffer_setting(name) else {
             continue;
         };
         let settings = into.entry(buffer).or_default();
+        let on = value.first().is_some_and(|value| !value.is("false"));
         match setting {
-            Setting::Format => settings.format = Some(value.text.to_string()),
-            Setting::Clear => settings.clear = Some(!value.is("false")),
-            Setting::ClearColor => {
-                let mut color = [0.0; 4];
-                let mut parts = color.iter_mut();
-                let mut sign = 1.0;
-                for token in more.iter().take_while(|token| !token.is(";")) {
-                    if token.is("-") {
-                        sign = -1.0;
-                    } else if token.kind == Kind::Number {
-                        let number = token.text.trim_end_matches(['f', 'F']).parse::<f32>();
-                        if let Some((part, number)) = parts.next().zip(number.ok()) {
-                            *part = sign * number;
-                        }
-                        sign = 1.0;
-                    }
+            Setting::Format => {
+                let format = value.first().map_or("", |value| &value.text);
+                if known_format(format, &format!("colortex{buffer}")).is_some() {
+                    settings.format = Some(format.to_owned());
                 }
-                settings.clear_color = Some(color);
+            }
+            Setting::Clear => settings.clear = Some(on),
+            Setting::Mipmap => settings.mipmap = Some(on),
+            Setting::ClearColor => settings.clear_color = Some(color(value)),
+        }
+    }
+}
+
+/// `text` of a comment like `/* GAUX4FORMAT:RGBA32F */`.
+fn read_old_format(text: &str, into: &mut BTreeMap<u8, BufferSettings>) {
+    let Some((name, format)) = text.split_once(':') else {
+        return;
+    };
+    let buffer = name.trim().strip_suffix("FORMAT").map(str::to_lowercase);
+    let Some(buffer) = buffer.and_then(|name| color_target(&name)) else {
+        return;
+    };
+    let format = format.trim();
+    if known_format(format, &format!("colortex{buffer}")).is_some() {
+        into.entry(buffer).or_default().format = Some(format.to_owned());
+    }
+}
+
+/// The inside of a `/* */` comment.
+fn comment_text(comment: &Token) -> Option<&str> {
+    let body = comment.text.strip_prefix("/*")?;
+    Some(body.trim_end_matches("*/"))
+}
+
+/// The largest shadow map that every GPU we run on can have.
+const MAX_SHADOW_RESOLUTION: f32 = 16384.0;
+
+/// A single number, maybe in parentheses. Nothing for calculations.
+fn number(value: &[Token]) -> Option<f32> {
+    let mut parts = value
+        .iter()
+        .filter(|token| !token.is("(") && !token.is(")"))
+        .peekable();
+    let sign = match parts.next_if(|token| token.is("-") || token.is("+")) {
+        Some(sign) if sign.is("-") => -1.0,
+        _ => 1.0,
+    };
+    let number = parts.next().filter(|token| token.kind == Kind::Number)?;
+    let number = number.text.trim_end_matches(['f', 'F']);
+    let number = number.parse::<f32>().ok().filter(|n| n.is_finite())?;
+    parts.next().is_none().then_some(sign * number)
+}
+
+fn set_shadow_number(name: &str, value: f32, into: &mut ShadowConfig) {
+    match name {
+        "shadowMapResolution" if (1.0..=MAX_SHADOW_RESOLUTION).contains(&value) => {
+            into.resolution = value as u32;
+        }
+        "shadowDistance" if value > 0.0 => into.distance = value,
+        "shadowDistanceRenderMul" => into.distance_render_mul = value,
+        "shadowMapFov" if value > 0.0 && value < 180.0 => into.fov = Some(value),
+        "shadowIntervalSize" if value >= 0.0 => into.interval_size = value,
+        "sunPathRotation" => into.sun_path_rotation = value,
+        _ => {}
+    }
+}
+
+fn set_shadow_switch(name: &str, on: bool, into: &mut ShadowConfig) {
+    // Packs write both `shadowcolor0` and `shadowColor0`.
+    let name = name.replace("shadowColor", "shadowcolor");
+    match name.as_str() {
+        "shadowHardwareFiltering" => into.hardware_filtering = [on; 2],
+        "generateShadowMipmap" | "shadowtexMipmap" => into.mipmap = [on; 2],
+        "generateShadowColorMipmap" => into.color_mipmap = [on; 2],
+        "shadowtexNearest" => into.nearest = [on; 2],
+        name => {
+            let (field, index) = match name {
+                "shadowHardwareFiltering0" => (&mut into.hardware_filtering, 0),
+                "shadowHardwareFiltering1" => (&mut into.hardware_filtering, 1),
+                "shadowtex0Mipmap" => (&mut into.mipmap, 0),
+                "shadowtex1Mipmap" => (&mut into.mipmap, 1),
+                "shadowtex0Nearest" | "shadow0MinMagNearest" => (&mut into.nearest, 0),
+                "shadowtex1Nearest" | "shadow1MinMagNearest" => (&mut into.nearest, 1),
+                "shadowcolor0Mipmap" => (&mut into.color_mipmap, 0),
+                "shadowcolor1Mipmap" => (&mut into.color_mipmap, 1),
+                "shadowcolor0Nearest" | "shadowcolor0MinMagNearest" => (&mut into.color_nearest, 0),
+                "shadowcolor1Nearest" | "shadowcolor1MinMagNearest" => (&mut into.color_nearest, 1),
+                "shadowcolor0Clear" => (&mut into.color_clear, 0),
+                "shadowcolor1Clear" => (&mut into.color_clear, 1),
+                _ => return,
+            };
+            if let Some(slot) = field.get_mut(index) {
+                *slot = on;
             }
         }
     }
 }
 
-pub(crate) struct Directives {
-    pub draw_buffers: Vec<u8>,
-    pub settings: BTreeMap<u8, BufferSettings>,
+fn read_shadow_constants(tokens: &[Token], into: &mut ShadowConfig) {
+    for (name, value) in constants(tokens) {
+        for (index, buffer) in ["shadowcolor0", "shadowcolor1"].into_iter().enumerate() {
+            match name.strip_prefix(buffer) {
+                Some("Format") => {
+                    let format = value.first().map_or("", |value| &value.text);
+                    let format = known_format(format, buffer);
+                    if let Some(slot) = into.color_format.get_mut(index)
+                        && format.is_some()
+                    {
+                        *slot = format;
+                    }
+                }
+                Some("ClearColor") => {
+                    if let Some(slot) = into.color_clear_color.get_mut(index) {
+                        *slot = Some(color(value));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let [switch] = value
+            && (switch.is("true") || switch.is("false"))
+        {
+            set_shadow_switch(name, switch.is("true"), into);
+        } else if let Some(value) = number(value) {
+            set_shadow_number(name, value, into);
+        }
+    }
 }
 
-/// The settings in a fragment shader: some are code, some are in comments. The last one counts.
-pub(crate) fn directives(source: &Preprocessed) -> Result<Directives, Fault> {
+/// The shadow settings in a program. They are for the whole pack, so the last program that has one decides.
+pub(crate) fn read_shadow(source: &Preprocessed, into: &mut ShadowConfig) {
+    for comment in &source.comments {
+        let Some(body) = comment_text(comment) else {
+            continue;
+        };
+        let tokens = lex(body, comment.file, comment.line);
+        read_shadow_constants(&tokens, into);
+        if let [name, colon, value @ ..] = tokens.as_slice()
+            && colon.is(":")
+        {
+            let name = match &*name.text {
+                "SHADOWRES" => "shadowMapResolution",
+                "SHADOWHPL" => "shadowDistance",
+                "SHADOWFOV" => "shadowMapFov",
+                _ => continue,
+            };
+            if let Some(value) = number(value) {
+                set_shadow_number(name, value, into);
+            }
+        }
+    }
+    read_shadow_constants(&source.tokens, into);
+}
+
+pub(crate) struct Directives {
+    pub draw_buffers: Vec<u8>,
+    /// See [`TranslateOptions::attachments`].
+    pub attachments: Vec<Option<u8>>,
+    pub settings: BTreeMap<u8, BufferSettings>,
+    pub warnings: Vec<String>,
+}
+
+/// The settings in a fragment shader: some are code, some are in comments. The last one counts. `buffers` is
+/// how many buffers the program could draw to. Others are an error, unless `drop_unbacked` leaves them out.
+pub(crate) fn directives(
+    source: &Preprocessed,
+    buffers: u32,
+    drop_unbacked: bool,
+) -> Result<Directives, Fault> {
     let mut found = Directives {
         draw_buffers: vec![0],
+        attachments: vec![Some(0)],
         settings: BTreeMap::new(),
+        warnings: Vec::new(),
     };
     for comment in &source.comments {
-        let body = comment.text.strip_prefix("/*");
-        let Some(body) = body.map(|body| body.trim_end_matches("*/")) else {
+        let Some(body) = comment_text(comment) else {
             continue;
         };
         read_settings(&lex(body, comment.file, comment.line), &mut found.settings);
         let text = body.trim();
+        read_old_format(text, &mut found.settings);
         let list: Option<Vec<&str>> = if let Some(list) = text.strip_prefix("DRAWBUFFERS:") {
             Some(list.trim().split("").filter(|c| !c.is_empty()).collect())
         } else {
@@ -1715,12 +2264,25 @@ pub(crate) fn directives(source: &Preprocessed) -> Result<Directives, Fault> {
                 .map(|list| list.split(',').map(str::trim).collect())
         };
         let Some(list) = list else { continue };
-        let mut buffers = Vec::with_capacity(list.len());
+        let mut draws = Vec::new();
+        let mut attachments = Vec::new();
+        let mut warnings = Vec::new();
         for name in &list {
             let buffer = name.parse::<u8>().ok();
-            let buffer = buffer.filter(|n| u32::from(*n) < layout::COLORTEX_COUNT);
-            match buffer.filter(|buffer| !buffers.contains(buffer)) {
-                Some(buffer) => buffers.push(buffer),
+            if let Some(buffer) = buffer.filter(|n| drop_unbacked && u32::from(*n) >= buffers) {
+                attachments.push(None);
+                warnings.push(format!(
+                    "there is no buffer {buffer} to draw to, so \"{text}\" goes without it"
+                ));
+                continue;
+            }
+            let buffer = buffer.filter(|n| u32::from(*n) < buffers);
+            let room = draws.len() < layout::MAX_DRAW_BUFFERS;
+            match buffer.filter(|buffer| room && !draws.contains(buffer)) {
+                Some(buffer) => {
+                    attachments.push(Some(draws.len() as u8));
+                    draws.push(buffer);
+                }
                 None => {
                     return Err(Fault {
                         kind: SourceErrorKind::Unsupported,
@@ -1735,7 +2297,9 @@ pub(crate) fn directives(source: &Preprocessed) -> Result<Directives, Fault> {
                 }
             }
         }
-        found.draw_buffers = buffers;
+        found.draw_buffers = draws;
+        found.attachments = attachments;
+        found.warnings = warnings;
     }
     read_settings(&source.tokens, &mut found.settings);
     Ok(found)
@@ -1748,14 +2312,23 @@ pub(crate) struct Translated {
     pub outputs: Vec<u8>,
     pub vertex_inputs: Vec<u32>,
     pub textures: Vec<u32>,
+    /// Those of `textures` that are depth textures, because the program compares with them.
+    pub comparisons: Vec<u32>,
     pub warnings: Vec<String>,
+}
+
+pub(crate) struct TranslateOptions<'a> {
+    /// The attachment that each `gl_FragData` goes to. `None` is for buffers that do not exist.
+    pub attachments: &'a [Option<u8>],
+    /// The settings of the whole pack.
+    pub shadow: &'a ShadowConfig,
 }
 
 /// `dump` gets each stage's name and code as soon as it exists, so also when the next step fails.
 pub(crate) fn translate(
     mut vertex: Preprocessed,
     mut fragment: Preprocessed,
-    draw_buffers: usize,
+    options: &TranslateOptions,
     dump: &mut dyn FnMut(&str, &str),
 ) -> Result<Translated, Fault> {
     name_legacy_varyings(&mut vertex.tokens, ShaderStage::Vertex);
@@ -1780,9 +2353,22 @@ pub(crate) fn translate(
         (&fragment_reader, &fragment_items),
         &mut warnings,
     )?;
-    let vertex_stage = rewrite_stage(vertex_reader, &vertex_items, &links, 0)?;
+    let shadows = Shadows::find(
+        [
+            (&vertex_reader, &vertex_items),
+            (&fragment_reader, &fragment_items),
+        ],
+        options.shadow,
+    );
+    let vertex_stage = rewrite_stage(vertex_reader, &vertex_items, &links, &shadows, &[])?;
     dump("vsh.glsl", &vertex_stage.glsl);
-    let fragment_stage = rewrite_stage(fragment_reader, &fragment_items, &links, draw_buffers)?;
+    let fragment_stage = rewrite_stage(
+        fragment_reader,
+        &fragment_items,
+        &links,
+        &shadows,
+        options.attachments,
+    )?;
     dump("fsh.glsl", &fragment_stage.glsl);
     let vertex_wgsl = to_wgsl(&vertex_stage, ShaderStage::Vertex, &vertex.files)?;
     dump("vsh.wgsl", &vertex_wgsl);
@@ -1797,6 +2383,7 @@ pub(crate) fn translate(
         fragment_wgsl,
         outputs: fragment_stage.outputs,
         vertex_inputs: vertex_stage.attributes,
+        comparisons: textures.intersection(&shadows.compared).copied().collect(),
         textures: textures.into_iter().collect(),
         warnings,
     })
@@ -1812,26 +2399,46 @@ mod tests {
         translated: Translated,
         draw_buffers: Vec<u8>,
         settings: BTreeMap<u8, BufferSettings>,
+        shadow: ShadowConfig,
         glsl: String,
     }
 
     fn build(vertex: &str, fragment: &str) -> Result<Built, String> {
         let files = PackFiles::from_texts(&[("a.vsh", vertex), ("a.fsh", fragment)]);
+        build_files(&files, &BTreeMap::new(), layout::COLORTEX_TOTAL)
+    }
+
+    /// `a.vsh` and `a.fsh`, which can draw to that many buffers.
+    fn build_files(
+        files: &PackFiles,
+        chosen: &BTreeMap<String, String>,
+        buffers: u32,
+    ) -> Result<Built, String> {
         let mut glsl = String::new();
         let mut run = || -> Result<Built, Fault> {
-            let vertex = preprocess(&files, "a.vsh", &BTreeMap::new())?;
-            let fragment = preprocess(&files, "a.fsh", &BTreeMap::new())?;
-            let found = directives(&fragment)?;
+            let vertex = preprocess(files, "a.vsh", chosen)?;
+            let fragment = preprocess(files, "a.fsh", chosen)?;
+            let drop_unbacked = buffers == layout::SHADOWCOLOR_COUNT;
+            let found = directives(&fragment, buffers, drop_unbacked)?;
+            let mut shadow = ShadowConfig::default();
+            read_shadow(&vertex, &mut shadow);
+            read_shadow(&fragment, &mut shadow);
+            let options = TranslateOptions {
+                attachments: &found.attachments,
+                shadow: &shadow,
+            };
             let mut dump = |name: &str, text: &str| {
                 if name.ends_with("glsl") {
                     glsl += text;
                 }
             };
-            let translated = translate(vertex, fragment, found.draw_buffers.len(), &mut dump)?;
+            let mut translated = translate(vertex, fragment, &options, &mut dump)?;
+            translated.warnings.extend(found.warnings);
             Ok(Built {
                 translated,
                 draw_buffers: found.draw_buffers,
                 settings: found.settings,
+                shadow: shadow.clone(),
                 glsl: String::new(),
             })
         };
@@ -1927,7 +2534,9 @@ void main() {
         }
         let names = "colortex0 colortex1 colortex2 colortex3 colortex4 colortex5 colortex6 colortex7 \
             depthtex0 depthtex1 depthtex2 gtexture lightmap noisetex gcolor gdepth gnormal composite \
-            gaux1 gaux2 gaux3 gaux4 texture";
+            gaux1 gaux2 gaux3 gaux4 texture colortex8 colortex9 colortex10 colortex11 colortex12 \
+            colortex13 colortex14 colortex15 shadowtex0 shadowtex1 watershadow shadow shadowcolor \
+            shadowcolor0 shadowcolor1";
         for name in names.split_whitespace() {
             declared += &format!("uniform sampler2D {name};\n");
             used += &format!("x += texture2D({name}, vec2(x)).x;\n");
@@ -1935,7 +2544,10 @@ void main() {
         let built = fragment(&format!(
             "{declared}void main() {{ float x = 0.0;\n{used}gl_FragColor = vec4(x); }}"
         ))?;
-        assert_eq!(built.translated.textures, (0..14).collect::<Vec<_>>());
+        // The rest are samplers.
+        let textures: Vec<u32> = (0..14).chain(18..30).collect();
+        assert_eq!(built.translated.textures, textures);
+        assert!(built.translated.comparisons.is_empty());
         assert!(built.translated.warnings.is_empty());
         Ok(())
     }
@@ -2061,7 +2673,12 @@ const vec4 colortex2ClearColor = vec4(0.5, -1.0, 0.0, 1.0);
         let extra =
             fragment("void main() { gl_FragData[0] = vec4(1.0); gl_FragData[2] = vec4(1.0); }")?;
         assert_eq!(extra.translated.outputs, [0]);
-        for bad in ["DRAWBUFFERS:9", "RENDERTARGETS: 1,1", "RENDERTARGETS: 8"] {
+        for bad in [
+            "DRAWBUFFERS:11",
+            "RENDERTARGETS: 1,1",
+            "RENDERTARGETS: 16",
+            "RENDERTARGETS: 0,1,2,3,4,5,6,7,8",
+        ] {
             let error = failure(fragment(&format!("\n/* {bad} */\n{main}")));
             assert!(error.starts_with("a.fsh:2: cannot draw"), "{error}");
         }
@@ -2072,7 +2689,7 @@ const vec4 colortex2ClearColor = vec4(0.5, -1.0, 0.0, 1.0);
     fn errors_point_at_the_packs_own_line() {
         let main = |code: &str| {
             failure(fragment(&format!(
-                "uniform float far;\nuniform sampler2D shadowtex0;\nvoid main() {{\n{code}\n}}"
+                "uniform float far;\nuniform sampler2D specular;\nvoid main() {{\n{code}\n}}"
             )))
         };
         for code in [
@@ -2080,7 +2697,7 @@ const vec4 colortex2ClearColor = vec4(0.5, -1.0, 0.0, 1.0);
             "float x = 1.0 float y;",
             "vec3 x = vec4(1.0) * mat3(far);",
             "float x = far + vec3(1.0).w;",
-            "gl_FragColor = texture2D(shadowtex0, vec2(0.0));",
+            "gl_FragColor = texture2D(specular, vec2(0.0));",
             "gl_FragColor = texture2D(far, vec2(0.0));",
         ] {
             let error = main(code);
@@ -2105,5 +2722,400 @@ const vec4 colortex2ClearColor = vec4(0.5, -1.0, 0.0, 1.0);
         ] {
             assert!(fragment(code).is_err(), "{code}");
         }
+    }
+
+    #[test]
+    fn all_sixteen_buffers_work() -> Result<(), String> {
+        let built = fragment(
+            "#version 330 compatibility
+uniform sampler2D colortex8; uniform sampler2D colortex15;
+in vec2 texcoord;
+const int colortex12Format = R32UI; const bool colortex15MipmapEnabled = true;
+/* GAUX4FORMAT:RGBA32F */
+/* COLORTEX9FORMAT: RGB9_E5 */
+/* RENDERTARGETS: 9,12 */
+layout(location = 0) out vec4 one; layout(location = 1) out vec4 two;
+void main() { one = texture(colortex8, texcoord); two = texture2D(colortex15, texcoord); }",
+        )?;
+        assert_eq!(built.draw_buffers, [9, 12]);
+        assert_eq!(built.translated.outputs, [0, 1]);
+        let bindings = [8, 15].map(|n| layout::colortex_binding(n).unwrap_or(0));
+        assert_eq!(built.translated.textures, bindings);
+        let format = |n: u8| built.settings[&n].buffer_format();
+        assert_eq!(format(7), Some(BufferFormat::Rgba32F));
+        assert_eq!(format(9), Some(BufferFormat::Rgb9E5));
+        assert_eq!(format(12), Some(BufferFormat::R32Ui));
+        assert_eq!(built.settings[&15].mipmap, Some(true));
+        Ok(())
+    }
+
+    #[test]
+    fn unknown_formats_change_nothing() -> Result<(), String> {
+        let built = fragment(
+            "const int gaux4Format = RGBA16;\nconst int colortex7Format = RGBA99;\n\
+             void main() { gl_FragColor = vec4(1.0); }",
+        )?;
+        assert_eq!(
+            built.settings[&7].buffer_format(),
+            Some(BufferFormat::Rgba16)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn shadow_programs_draw_to_their_own_buffers() -> Result<(), String> {
+        let vertex = "#version 120
+uniform mat4 shadowProjection; uniform mat4 shadowModelView; uniform mat4 shadowModelViewInverse;
+attribute vec4 mc_Entity; varying vec2 uv; varying vec4 tint;
+void main() {
+    vec4 world = shadowModelViewInverse * gl_ModelViewMatrix * gl_Vertex;
+    gl_Position = shadowProjection * shadowModelView * world;
+    gl_Position.xy /= length(gl_Position.xy) * 0.85 + 0.15;
+    uv = gl_MultiTexCoord0.st; tint = gl_Color * step(mc_Entity.x, 5.0);
+}";
+        let source = |list: &str| {
+            format!(
+                "#version 120
+uniform sampler2D tex; uniform int renderStage; varying vec2 uv; varying vec4 tint;
+void main() {{
+/* DRAWBUFFERS:{list} */
+    if (renderStage == MC_RENDER_STAGE_ENTITIES) discard;
+    gl_FragData[0] = texture2D(tex, uv) * tint; gl_FragData[1] = vec4(1.0);
+}}"
+            )
+        };
+        let run = |list: &str| {
+            let source = source(list);
+            let files = PackFiles::from_texts(&[("a.vsh", vertex), ("a.fsh", &source)]);
+            build_files(&files, &BTreeMap::new(), layout::SHADOWCOLOR_COUNT)
+        };
+        let built = run("01")?;
+        assert_eq!(built.draw_buffers, [0, 1]);
+        assert_eq!(built.translated.outputs, [0, 1]);
+        assert!(built.translated.warnings.is_empty());
+        // `gl_FragData` counts the buffers in the list, also those that do not exist.
+        for (list, draws, outputs) in [
+            ("20", &[0][..], &[0][..]),
+            ("0", &[0], &[0]),
+            ("2", &[], &[]),
+        ] {
+            let built = run(list)?;
+            assert_eq!(built.draw_buffers, draws, "{list}");
+            assert_eq!(built.translated.outputs, outputs, "{list}");
+        }
+        let moved = run("20")?.glsl;
+        assert!(moved.contains("\nvec4 mako_out0;"), "{moved}");
+        assert!(
+            moved.contains("layout(location = 0) out vec4 mako_out1;"),
+            "{moved}"
+        );
+        assert!(failure(run("00")).contains("cannot draw"));
+        Ok(())
+    }
+
+    #[test]
+    fn shadow_programs_drop_buffers_that_do_not_exist() -> Result<(), String> {
+        let source = "#version 120
+uniform sampler2D tex; varying vec2 texcoord;
+void main() {
+/* DRAWBUFFERS:02 */
+    gl_FragData[0] = texture2D(tex, texcoord);
+    gl_FragData[2] = vec4(1.0);
+    gl_FragData[2].a *= 0.5;
+}";
+        let files = PackFiles::from_texts(&[("a.vsh", DEFAULT_VERTEX), ("a.fsh", source)]);
+        let built = build_files(&files, &BTreeMap::new(), layout::SHADOWCOLOR_COUNT)?;
+        assert_eq!(built.draw_buffers, [0]);
+        assert_eq!(built.translated.outputs, [0]);
+        let warnings = &built.translated.warnings;
+        assert!(
+            warnings.len() == 1 && warnings[0].contains("no buffer 2"),
+            "{warnings:?}"
+        );
+        let wgsl = &built.translated.fragment_wgsl;
+        let (_, results) = wgsl
+            .split_once("struct FragmentOutput")
+            .ok_or("no output")?;
+        let (results, _) = results.split_once('}').ok_or("no output")?;
+        assert_eq!(results.matches("@location(").count(), 1, "{wgsl}");
+        Ok(())
+    }
+
+    #[test]
+    fn dot_takes_floats() -> Result<(), String> {
+        let built = fragment(
+            "#version 120
+const float weight = dot(vec3(1.0), vec3(0.5));
+#define LUMA(c) dot(c, vec3(0.3, 0.6, 0.1))
+varying vec2 texcoord;
+float foo_dot(float a, float b) { return a + b; }
+void main() {
+    // dot(line)
+    /* dot(block) */
+    float d = texcoord.x;
+    vec3 v3a = vec3(texcoord, d), v3b = vec3(d);
+    float dot = dot(step(0.5, d), 1.0) + dot(v3a, v3b);
+    dot += foo_dot(d, weight) + LUMA(v3a);
+    gl_FragColor = vec4(dot);
+}",
+        )?;
+        let glsl = &built.glsl;
+        for text in [
+            "mako_dot(step(0.5, d), 1.0)",
+            "mako_dot(v3a, v3b)",
+            " foo_dot(d, weight)",
+            "float mako_dot(float a, float b) { return a * b; }",
+            "float mako_dot(vec3 a, vec3 b) { return dot(a, b); }",
+            "weight = dot(vec3(1.0), vec3(0.5))",
+        ] {
+            assert!(glsl.contains(text), "{text}: {glsl}");
+        }
+        // A pack's own function stays what it is.
+        let own = "float dot(float a, float b) { return a * b; }";
+        let own = fragment(&format!(
+            "{own} void main() {{ gl_FragColor = vec4(dot(1.0, 2.0)); }}"
+        ))?;
+        assert!(!own.glsl.contains("mako_dot"));
+        Ok(())
+    }
+
+    #[test]
+    fn fog_mode_is_a_number() -> Result<(), String> {
+        let built = fragment(
+            "uniform int fogMode; const int GL_EXP = 2048;
+void main() {
+    gl_FragColor = vec4(0.0);
+    if (fogMode == 9729) { gl_FragColor.r = 1.0; }
+    else if (fogMode == GL_EXP || fogMode == 2049) { gl_FragColor.g = 1.0; }
+}",
+        )?;
+        let warnings = &built.translated.warnings;
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(built.glsl.contains("mako_u_fogMode == 9729"));
+        Ok(())
+    }
+
+    #[test]
+    fn fullscreen_shadow_programs_translate() -> Result<(), String> {
+        // As in shadowcomp, prepare and deferred.
+        let built = fragment(
+            "#version 120
+uniform sampler2D shadowtex0; uniform sampler2D shadowtex1; uniform sampler2D shadowcolor;
+uniform mat4 shadowProjectionInverse; uniform float shadowDistance; uniform float shadowIntervalSize;
+uniform float sunPathRotation; uniform float shadowMapFov; uniform int shadowMapResolution;
+varying vec2 texcoord;
+void main() {
+    float depth = texture2D(shadowtex0, texcoord).r - texture2D(shadowtex1, texcoord).r;
+    vec4 at = shadowProjectionInverse * vec4(texcoord, depth, 1.0);
+    float sum = shadowDistance + shadowIntervalSize + sunPathRotation + shadowMapFov + float(shadowMapResolution);
+    gl_FragColor = texture2D(shadowcolor, at.xy) * sum;
+}",
+        )?;
+        assert_eq!(built.translated.textures, [26, 27, 28]);
+        assert!(built.translated.comparisons.is_empty());
+        let wgsl = &built.translated.fragment_wgsl;
+        assert!(!wgsl.contains("texture_depth_2d"), "{wgsl}");
+        Ok(())
+    }
+
+    /// The program compares with exactly these.
+    fn assert_compares(built: &Built, comparisons: &[u32]) {
+        let Translated {
+            fragment_wgsl,
+            comparisons: found,
+            ..
+        } = &built.translated;
+        assert_eq!(found, comparisons);
+        for text in [
+            "textureSampleCompare(",
+            "texture_depth_2d",
+            "sampler_comparison",
+            "@group(1) @binding(30)",
+        ] {
+            assert!(fragment_wgsl.contains(text), "{text}: {fragment_wgsl}");
+        }
+    }
+
+    #[test]
+    fn hardware_filtering_compares() -> Result<(), String> {
+        let built = fragment(
+            "#version 120
+const bool shadowHardwareFiltering0 = true;
+const int shadowMapResolution = 2048;
+uniform sampler2D shadowtex0; uniform sampler2D shadowtex1;
+varying vec2 texcoord;
+void main() {
+    vec3 at = vec3(texcoord, 0.5 + 1.0 / float(shadowMapResolution));
+    float lit = shadow2D(shadowtex0, at).x + texture2D(shadowtex0, at).r;
+    lit += shadow2DLod(shadowtex0, at, 0.0).x + shadow2DProj(shadowtex0, vec4(at, 1.0)).x;
+    float raw = texture2D(shadowtex0, at.xy).x + texelFetch(shadowtex0, ivec2(3), 0).x;
+    raw += texture2D(shadowtex1, at.xy).x + float(textureSize(shadowtex0, 0).x);
+    gl_FragColor = vec4(lit, raw, 0.0, 1.0);
+}",
+        )?;
+        assert_compares(&built, &[layout::SHADOWTEX0_BINDING]);
+        assert_eq!(built.translated.textures, [26, 27]);
+        assert_eq!(built.shadow.hardware_filtering, [true, false]);
+        assert_eq!(built.shadow.resolution, 2048);
+        let wgsl = &built.translated.fragment_wgsl;
+        assert!(wgsl.contains("textureLoad("), "{wgsl}");
+        Ok(())
+    }
+
+    #[test]
+    fn shadow_samplers_compare_without_a_setting() -> Result<(), String> {
+        let built = fragment(
+            "#version 330 compatibility
+uniform sampler2DShadow shadowtex1; uniform sampler2DShadow shadow; uniform sampler2D watershadow;
+in vec2 texcoord; out vec4 color;
+float soft(sampler2DShadow map, vec3 at) {
+    return texture(map, at) + textureLod(map, at, 0.0) + shadow2D(map, at).x
+        + textureOffset(map, at, ivec2(1, 0)) + 1.0 / float(textureSize(map, 0).x);
+}
+float softer(sampler2DShadow map, vec3 at) { return soft(map, at) * 0.5; }
+void main() {
+    vec3 at = vec3(texcoord, 0.5);
+    float shadow = texture(shadow, at);
+    shadow += softer(shadowtex1, at) + textureProj(shadowtex1, vec4(at, 1.0));
+    color = vec4(shadow + texture(watershadow, texcoord).x);
+}",
+        )?;
+        // `shadow` is the second one because of `watershadow`.
+        assert_compares(&built, &[layout::SHADOWTEX0_BINDING + 1]);
+        assert_eq!(built.translated.textures, [26, 27]);
+        let old = fragment(
+            "uniform sampler2D shadow; void main() { gl_FragColor = shadow2D(shadow, vec3(0.5)); }",
+        )?;
+        assert_compares(&old, &[layout::SHADOWTEX0_BINDING]);
+        Ok(())
+    }
+
+    #[test]
+    fn both_stages_see_the_same_shadow_map() -> Result<(), String> {
+        let built = build(
+            "#version 120
+uniform sampler2DShadow shadowtex0; varying float lit;
+void main() { gl_Position = ftransform(); lit = shadow2D(shadowtex0, vec3(0.5)).x; }",
+            "#version 120
+uniform sampler2D shadowtex0; varying float lit;
+void main() { gl_FragColor = texture2D(shadowtex0, vec2(0.5)) * lit; }",
+        )?;
+        assert_eq!(built.translated.comparisons, [layout::SHADOWTEX0_BINDING]);
+        let Translated {
+            vertex_wgsl,
+            fragment_wgsl,
+            ..
+        } = &built.translated;
+        assert!(vertex_wgsl.contains("textureSampleCompareLevel("));
+        for wgsl in [vertex_wgsl, fragment_wgsl] {
+            assert!(wgsl.contains("texture_depth_2d"), "{wgsl}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn what_cannot_compare_says_so() {
+        let main = |code: &str| {
+            failure(fragment(&format!(
+                "uniform sampler2D shadowtex0; uniform sampler2D colortex1;\n\
+                 const bool shadowHardwareFiltering = true;\n\
+                 float f(sampler2D map) {{ return texture2D(map, vec2(0.5)).x; }}\n\
+                 void main() {{\n{code}\n}}"
+            )))
+        };
+        for code in [
+            "gl_FragColor = vec4(f(shadowtex0));",
+            "gl_FragColor = shadow2D(colortex1, vec3(0.5));",
+        ] {
+            let error = main(code);
+            assert!(error.starts_with("a.fsh:5: "), "{code}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_prototype_can_take_a_shadow_sampler() -> Result<(), String> {
+        let built = fragment(
+            "uniform sampler2DShadow shadowtex0;
+float lit(sampler2DShadow map, vec3 at);
+float tap(sampler2DShadow map, vec3 at);
+void main() { gl_FragColor = vec4(lit(shadowtex0, vec3(0.5))); }
+float lit(sampler2DShadow map, vec3 at) { return tap(map, at) * size; }
+const float size = 0.5;
+float tap(sampler2DShadow map, vec3 at) { return shadow2D(map, at).r; }",
+        )?;
+        assert!(
+            built
+                .translated
+                .fragment_wgsl
+                .contains("textureSampleCompare")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn shadow_settings() -> Result<(), String> {
+        let built = fragment(
+            "/* SHADOWRES:512 */
+/* SHADOWHPL:120.0 */
+/*
+const int shadowcolor0Format = RG16F;
+const bool shadowcolor1Clear = false;
+*/
+const int shadowcolor1Format = RGBA8;
+const vec4 shadowcolor0ClearColor = vec4(1.0, 0.5, 0.0, 1.0);
+const float shadowMapFov = 90.0f;
+const float shadowIntervalSize = 4.0;
+const float sunPathRotation = -40.0;
+const float shadowDistance = 0.0;
+const int shadowMapResolution = 99999;
+const bool generateShadowMipmap = true;
+const bool shadowtex1Nearest = true;
+const bool shadowColor0Nearest = true;
+void main() { gl_FragColor = vec4(sunPathRotation); }",
+        )?;
+        let expected = ShadowConfig {
+            resolution: 512,
+            distance: 120.0,
+            fov: Some(90.0),
+            interval_size: 4.0,
+            sun_path_rotation: -40.0,
+            mipmap: [true; 2],
+            nearest: [false, true],
+            color_nearest: [true, false],
+            color_format: [Some(BufferFormat::Rg16F), Some(BufferFormat::Rgba8)],
+            color_clear: [true, false],
+            color_clear_color: [Some([1.0, 0.5, 0.0, 1.0]), None],
+            ..ShadowConfig::default()
+        };
+        assert_eq!(built.shadow, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn options_change_the_translation() -> Result<(), String> {
+        let source = "//#define FILTER
+#define TAPS 2 // [2 4]
+uniform sampler2D shadowtex0;
+#ifdef FILTER
+const bool shadowHardwareFiltering = true;
+#define READ(at) shadow2D(shadowtex0, at).x
+#else
+#define READ(at) step(at.z, texture2D(shadowtex0, at.xy).x)
+#endif
+void main() {
+    vec3 at = vec3(0.5);
+    float lit = 0.0;
+    for (int i = 0; i < TAPS; i++) { lit += READ(at); }
+    gl_FragColor = vec4(lit);
+}";
+        let files = PackFiles::from_texts(&[("a.vsh", DEFAULT_VERTEX), ("a.fsh", source)]);
+        let off = build_files(&files, &BTreeMap::new(), layout::COLORTEX_TOTAL)?;
+        assert!(off.translated.comparisons.is_empty());
+        let chosen = [("FILTER", "true"), ("TAPS", "4")]
+            .map(|(name, value)| (name.to_owned(), value.to_owned()));
+        let on = build_files(&files, &BTreeMap::from(chosen), layout::COLORTEX_TOTAL)?;
+        assert_compares(&on, &[layout::SHADOWTEX0_BINDING]);
+        assert!(on.glsl.contains("i < 4") && off.glsl.contains("i < 2"));
+        Ok(())
     }
 }

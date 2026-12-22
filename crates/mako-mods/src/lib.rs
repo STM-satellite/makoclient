@@ -23,6 +23,7 @@ mod particle_pool;
 mod paths;
 pub mod picture_contrast;
 pub mod picture_meta;
+pub mod shader_options;
 pub mod shader_pack;
 pub mod shaders;
 mod sneak;

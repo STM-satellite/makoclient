@@ -1,4 +1,4 @@
-//! Includes, macros and conditions, and the settings packs keep in `#define` lines.
+//! Includes, macros and conditions, and which file a program is in.
 //!
 //! The result is a token stream in which every token knows its original file and line, so later steps can move
 //! code around without losing track of where an error belongs.
@@ -8,7 +8,10 @@ use std::rc::Rc;
 
 use crate::error::{Fault, SourceErrorKind};
 use crate::files::{PackFiles, resolve};
+use crate::layout::{OptionValues, RENDER_STAGES};
 use crate::lex::{Hide, Kind, Token, lex};
+use crate::options::{OptionDef, OptionKind, apply_options, word};
+use crate::properties::Properties;
 
 /// Enough for the largest packs; stops includes and macros that double forever.
 const MAX_TOKENS: usize = 2_000_000;
@@ -19,140 +22,6 @@ const MACROS: [(&str, &str); 3] = [
     ("MC_GL_VERSION", "330"),
     ("MC_GLSL_VERSION", "330"),
 ];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OptionKind {
-    /// `#define NAME`, or `//#define NAME` when off. Its values are `true` and `false`.
-    Toggle,
-    /// `#define NAME value // [the values]`
-    Value,
-    /// `const type NAME = value; // [the values]`
-    Const,
-}
-
-/// A setting the pack offers.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OptionDef {
-    pub name: String,
-    pub kind: OptionKind,
-    pub default: String,
-    pub values: Vec<String>,
-}
-
-fn word(text: &str) -> Option<(&str, &str)> {
-    let end = text
-        .find(|c: char| c != '_' && !c.is_ascii_alphanumeric())
-        .unwrap_or(text.len());
-    (end > 0).then(|| text.split_at(end))
-}
-
-fn value_list(comment: &str) -> Vec<String> {
-    let list = comment
-        .split_once('[')
-        .and_then(|(_, rest)| rest.split_once(']'));
-    list.map_or_else(Vec::new, |(list, _)| {
-        list.split_whitespace().map(str::to_owned).collect()
-    })
-}
-
-/// The option a line declares, with the type if it is a constant.
-fn option_line(line: &str) -> Option<(OptionDef, Option<&str>)> {
-    let line = line.trim();
-    let (off, code) = match line.strip_prefix("//") {
-        Some(code) => (true, code.trim_start()),
-        None => (false, line),
-    };
-    let (code, comment) = code.split_once("//").unwrap_or((code, ""));
-    let values = value_list(comment);
-    if let Some(rest) = code.strip_prefix("#define") {
-        if !rest.starts_with([' ', '\t']) {
-            return None;
-        }
-        let (name, value) = word(rest.trim_start())?;
-        let named = |kind, default: &str, values| OptionDef {
-            name: name.to_owned(),
-            kind,
-            default: default.to_owned(),
-            values,
-        };
-        let value_text = value.trim();
-        if value_text.is_empty() {
-            let default = if off { "false" } else { "true" };
-            let values = vec!["true".to_owned(), "false".to_owned()];
-            return Some((named(OptionKind::Toggle, default, values), None));
-        }
-        let listed = !off && !values.is_empty() && value.starts_with([' ', '\t']);
-        return listed.then(|| (named(OptionKind::Value, value_text, values), None));
-    }
-    let rest = code.strip_prefix("const ").filter(|_| !off)?;
-    let (ty, rest) = word(rest.trim_start())?;
-    let (name, rest) = word(rest.trim_start())?;
-    let value = rest.trim().strip_prefix('=')?.strip_suffix(';')?.trim();
-    (!values.is_empty()).then(|| {
-        let option = OptionDef {
-            name: name.to_owned(),
-            kind: OptionKind::Const,
-            default: value.to_owned(),
-            values,
-        };
-        (option, Some(ty))
-    })
-}
-
-/// The options of all files, by name.
-pub(crate) fn scan_options(files: &PackFiles) -> BTreeMap<String, OptionDef> {
-    let mut options = BTreeMap::new();
-    for (path, text) in files.iter() {
-        if path.ends_with(".properties") || path.ends_with(".lang") {
-            continue;
-        }
-        let mut guard = None;
-        for line in text.lines().filter(|line| !line.trim().is_empty()) {
-            if let Some((option, _)) = option_line(line)
-                // `#ifndef X` and then `#define X` is an include guard.
-                && guard != Some(option.name.as_str())
-            {
-                options.entry(option.name.clone()).or_insert(option);
-            }
-            guard = line.trim().strip_prefix("#ifndef").map(str::trim);
-        }
-    }
-    options
-}
-
-fn safe_value(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '+' | '-'))
-}
-
-/// The text with the chosen option values written into it. Lines stay where they are.
-fn apply_options(text: &str, chosen: &BTreeMap<String, String>) -> String {
-    let mut result = String::with_capacity(text.len());
-    for line in text.split_inclusive('\n') {
-        let choice = option_line(line).and_then(|(option, ty)| {
-            let value = chosen.get(&option.name).filter(|value| safe_value(value))?;
-            let name = &option.name;
-            Some(match option.kind {
-                OptionKind::Toggle if value == "true" => format!("#define {name}"),
-                OptionKind::Toggle => format!("//#define {name}"),
-                OptionKind::Value => format!("#define {name} {value}"),
-                OptionKind::Const => format!("const {} {name} = {value};", ty.unwrap_or("float")),
-            })
-        });
-        match choice {
-            Some(choice) => {
-                result.push_str(&choice);
-                if line.ends_with('\n') {
-                    result.push('\n');
-                }
-            }
-            None => result.push_str(line),
-        }
-    }
-    result
-}
 
 #[derive(Debug)]
 struct Macro {
@@ -209,6 +78,9 @@ impl<'a> Preprocessor<'a> {
         };
         for (name, value) in MACROS {
             this.define(name, value);
+        }
+        for (name, stage) in RENDER_STAGES {
+            this.define(name, &(*stage as u32).to_string());
         }
         this
     }
@@ -680,6 +552,46 @@ pub(crate) fn integer(text: &str) -> Option<i64> {
     }
 }
 
+/// The file of a program. A dimension's own folder (`world-1/`) comes before the root, and without a dimension
+/// the root comes before the overworld's.
+pub(crate) fn program_path(
+    files: &PackFiles,
+    dimension: Option<i32>,
+    name: &str,
+    extension: &str,
+) -> Option<String> {
+    let root = format!("{name}.{extension}");
+    let below = format!("world{}/{root}", dimension.unwrap_or(0));
+    let paths = match dimension {
+        Some(_) => [below, root],
+        None => [root, below],
+    };
+    paths.into_iter().find(|path| files.get(path).is_some())
+}
+
+/// Whether the pack wants a program to run, by `program.<name>.enabled` and by the profile that is on.
+pub(crate) fn program_enabled(
+    properties: &Properties,
+    defs: &BTreeMap<String, OptionDef>,
+    values: &OptionValues,
+    dimension: Option<i32>,
+    name: &str,
+) -> bool {
+    let below = dimension.map(|dimension| format!("world{dimension}/{name}"));
+    let names = || below.as_deref().into_iter().chain([name]);
+    let profile = properties
+        .current_profile(defs, values)
+        .and_then(|profile| properties.profiles.get(profile));
+    let disabled = profile.is_some_and(|profile| {
+        let mut disabled = profile.disabled_programs.iter();
+        disabled.any(|program| names().any(|name| name == program))
+    });
+    !disabled
+        && names()
+            .find_map(|name| properties.program_enabled(name, defs, values))
+            .unwrap_or(true)
+}
+
 pub(crate) fn preprocess(
     files: &PackFiles,
     path: &str,
@@ -753,6 +665,7 @@ pub(crate) fn property_lines(
 mod tests {
     use super::*;
     use crate::lex::render;
+    use crate::options::scan_options;
 
     fn run(
         files: &[(&str, &str)],
@@ -911,6 +824,78 @@ mod tests {
         ];
         let (text, _) = run(&files, &chosen).map_err(|fault| fault.message)?;
         assert_eq!(text, "const float sunPath = 0.0; off 4 sunPath");
+        Ok(())
+    }
+
+    #[test]
+    fn render_stages_are_macros() -> Result<(), String> {
+        let stages = "MC_RENDER_STAGE_NONE MC_RENDER_STAGE_TERRAIN_SOLID";
+        assert_eq!(text(stages)?, "0 7");
+        assert_eq!(text("#if MC_RENDER_STAGE_SUN == 3\nyes\n#endif")?, "yes");
+        Ok(())
+    }
+
+    #[test]
+    fn dimensions_have_their_own_programs() {
+        let files = PackFiles::from_texts(&[
+            ("final.fsh", ""),
+            ("composite.fsh", ""),
+            ("world-1/final.fsh", ""),
+            ("world0/final.fsh", ""),
+            ("world0/deferred.fsh", ""),
+        ]);
+        let path = |dimension, name| program_path(&files, dimension, name, "fsh");
+        assert_eq!(
+            path(Some(-1), "final").as_deref(),
+            Some("world-1/final.fsh")
+        );
+        assert_eq!(
+            path(Some(-1), "composite").as_deref(),
+            Some("composite.fsh")
+        );
+        assert_eq!(path(Some(1), "final").as_deref(), Some("final.fsh"));
+        assert_eq!(path(Some(1), "deferred"), None);
+        assert_eq!(path(None, "final").as_deref(), Some("final.fsh"));
+        assert_eq!(
+            path(None, "deferred").as_deref(),
+            Some("world0/deferred.fsh")
+        );
+        assert_eq!(program_path(&files, None, "final", "vsh"), None);
+    }
+
+    #[test]
+    fn programs_can_be_disabled() -> Result<(), String> {
+        let files = PackFiles::from_texts(&[
+            ("final.fsh", "//#define BLOOM\n#define SIZE 2 // [1 2]"),
+            (
+                "shaders.properties",
+                "program.composite1.enabled=BLOOM\nprogram.world-1/deferred.enabled=false\n\
+                 profile.LOW=SIZE=1 !program.composite2\nprofile.HIGH=SIZE=2",
+            ),
+        ]);
+        let defs = scan_options(&files);
+        let enabled = |values: &[(&str, &str)], dimension, name| {
+            let pairs = values.iter();
+            let values: OptionValues = pairs
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect();
+            let lines = property_lines(&files, "shaders.properties", &defs, &values)
+                .map_err(|fault| fault.message)?;
+            let properties = Properties::parse(&lines);
+            Ok::<_, String>(program_enabled(
+                &properties,
+                &defs,
+                &values,
+                dimension,
+                name,
+            ))
+        };
+        assert!(!enabled(&[], None, "composite1")?);
+        assert!(enabled(&[("BLOOM", "true")], None, "composite1")?);
+        assert!(enabled(&[], None, "deferred")?);
+        assert!(!enabled(&[], Some(-1), "deferred")?);
+        assert!(enabled(&[], None, "composite2")?);
+        assert!(!enabled(&[("SIZE", "1")], Some(0), "composite2")?);
         Ok(())
     }
 }

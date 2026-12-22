@@ -311,25 +311,6 @@ impl Files {
             .map(Some)
             .map_err(|_| ShaderPackError::NotText(name.to_string()))
     }
-
-    fn has_glsl(&self) -> bool {
-        let glsl = |name: &str| {
-            name.strip_suffix(".fsh")
-                .is_some_and(|name| mako_shaderpack::Program::parse(name).is_some())
-        };
-        match self {
-            Self::Folder(dir) => std::fs::read_dir(dir.join(SOURCES_DIR)).is_ok_and(|entries| {
-                entries
-                    .filter_map(Result::ok)
-                    .any(|entry| entry.file_name().to_str().is_some_and(glsl))
-            }),
-            Self::Zip(archive) => archive.file_names().filter_map(Result::ok).any(|path| {
-                path.strip_prefix(SOURCES_DIR)
-                    .and_then(|rest| rest.strip_prefix('/'))
-                    .is_some_and(glsl)
-            }),
-        }
-    }
 }
 
 fn parse_passes(names: &[String]) -> Result<Vec<Pass>, ShaderPackError> {
@@ -350,31 +331,74 @@ fn parse_passes(names: &[String]) -> Result<Vec<Pass>, ShaderPackError> {
     Ok(passes)
 }
 
-fn load_glsl(dir: &Path, name: &str) -> Result<ProgramSet, ShaderPackError> {
-    let pack = mako_shaderpack::load(dir, name)?.compile(&CompileOptions::from_env(dir))?;
-    Ok(ProgramSet {
-        name: pack.name.clone(),
-        version: String::new(),
-        language: ShaderLanguage::Glsl,
-        programs: Vec::new(),
-        targets: NATIVE_TARGETS,
-        uniforms: NATIVE_UNIFORMS,
-        glsl: Some(GlslPack::new(pack)),
-    })
+/// A pack that was read, but whose GLSL is not translated yet: that depends on the dimension.
+#[derive(Debug)]
+pub enum OpenPack {
+    /// A WGSL pack is the same everywhere.
+    Wgsl(ProgramSet),
+    Glsl {
+        pack: Box<mako_shaderpack::ShaderPack>,
+        options: CompileOptions,
+    },
 }
 
-/// Loads the pack called `name` (a folder or a `.zip`) from the packs folder.
+impl OpenPack {
+    /// The dimension to translate for in the one with this number (-1, 0 or 1). `None`, the pack's main programs, if
+    /// it has none for it.
+    pub fn variant(&self, dimension: i32) -> Option<i32> {
+        match self {
+            Self::Wgsl(_) => None,
+            Self::Glsl { pack, .. } => pack.dimensions().contains(&dimension).then_some(dimension),
+        }
+    }
+
+    /// The programs for a `variant`.
+    pub fn programs(&self, variant: Option<i32>) -> Result<ProgramSet, ShaderPackError> {
+        let (pack, options) = match self {
+            Self::Wgsl(programs) => return Ok(programs.clone()),
+            Self::Glsl { pack, options } => (pack, options),
+        };
+        let pack = pack.compile(&CompileOptions {
+            dimension: variant,
+            ..options.clone()
+        })?;
+        Ok(ProgramSet {
+            name: pack.name.clone(),
+            version: String::new(),
+            language: ShaderLanguage::Glsl,
+            programs: Vec::new(),
+            targets: NATIVE_TARGETS,
+            uniforms: NATIVE_UNIFORMS,
+            glsl: Some(GlslPack::new(pack)),
+        })
+    }
+}
+
+/// Loads the pack called `name` (a folder or a `.zip`) from the packs folder, with its main programs.
 pub fn load(dir: &Path, name: &str) -> Result<ProgramSet, ShaderPackError> {
+    open(dir, name)?.programs(None)
+}
+
+/// Reads the pack called `name` (a folder or a `.zip`) from the packs folder. The programs of an OptiFine pack get
+/// the option values saved next to it.
+pub fn open(dir: &Path, name: &str) -> Result<OpenPack, ShaderPackError> {
     if !valid_pack_name(name) {
         return Err(ShaderPackError::BadName);
     }
     let mut files = Files::open(dir.join(name))?;
     let Some(text) = files.read(MANIFEST, MAX_MANIFEST_BYTES)? else {
-        return if files.has_glsl() {
-            load_glsl(dir, name)
-        } else {
-            Err(ShaderPackError::MissingManifest)
+        let pack = mako_shaderpack::load(dir, name).map_err(|error| match error {
+            mako_shaderpack::ShaderPackError::NoPrograms(_) => ShaderPackError::MissingManifest,
+            error => ShaderPackError::Glsl(error),
+        })?;
+        let options = CompileOptions {
+            options: crate::shader_options::load_overrides(dir, &pack),
+            ..CompileOptions::from_env(dir)
         };
+        return Ok(OpenPack::Glsl {
+            pack: Box::new(pack),
+            options,
+        });
     };
     let manifest: Manifest = toml::from_str(&text)?;
     let short = |text: &str| -> String {
@@ -394,7 +418,7 @@ pub fn load(dir: &Path, name: &str) -> Result<ProgramSet, ShaderPackError> {
             .ok_or(ShaderPackError::MissingSource(pass.name()))?;
         programs.push(Program { pass, source });
     }
-    Ok(ProgramSet {
+    Ok(OpenPack::Wgsl(ProgramSet {
         name: short(&manifest.name),
         version: short(&manifest.version),
         language: ShaderLanguage::Wgsl,
@@ -402,7 +426,7 @@ pub fn load(dir: &Path, name: &str) -> Result<ProgramSet, ShaderPackError> {
         targets: NATIVE_TARGETS,
         uniforms: NATIVE_UNIFORMS,
         glsl: None,
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -606,6 +630,89 @@ mod tests {
         packs.folder("a", &SOURCES);
         let set = load(&packs.0, "a").unwrap();
         assert_eq!((set.language, set.glsl), (ShaderLanguage::Wgsl, None));
+    }
+
+    #[test]
+    fn dimensions_have_programs_of_their_own() {
+        let packs = Packs::new("dimensions");
+        let shows = |red: &str| format!("void main() {{ gl_FragColor = vec4({red}); }}");
+        packs.folder(
+            "worlds",
+            &[
+                ("shaders/final.fsh", &shows("0.25")),
+                ("shaders/world-1/final.fsh", &shows("0.5")),
+            ],
+        );
+        let pack = open(&packs.0, "worlds").unwrap();
+        let variants = [0, -1, 1].map(|dimension| pack.variant(dimension));
+        assert_eq!(variants, [None, Some(-1), None]);
+        let source = |variant| {
+            let set = pack.programs(variant).unwrap();
+            set.glsl.unwrap().programs[0].fragment_wgsl.clone()
+        };
+        assert!(source(None).contains("0.25") && source(Some(-1)).contains("0.5"));
+
+        // Everything in the folder of a dimension.
+        packs.folder("only", &[("shaders/world0/final.fsh", &shows("1.0"))]);
+        let only = open(&packs.0, "only").unwrap();
+        assert_eq!((only.variant(0), only.variant(-1)), (Some(0), None));
+        for variant in [None, Some(0)] {
+            assert!(only.programs(variant).is_ok());
+        }
+
+        packs.folder("native", &SOURCES);
+        assert_eq!(open(&packs.0, "native").unwrap().variant(-1), None);
+    }
+
+    #[test]
+    fn packs_with_programs_only_in_world_folders_are_found() {
+        let packs = Packs::new("worlds-only");
+        let main = "void main() { gl_FragColor = vec4(1.0); }";
+        for (name, file) in [("a", "world0"), ("b", "world-1"), ("c", "world7")] {
+            let file = format!("shaders/{file}/gbuffers_terrain.fsh");
+            packs.folder(name, &[(&file, main)]);
+            packs.zip(&format!("{name}.zip"), &[(&file, main)]);
+        }
+        let found = discover(&packs.0);
+        assert_eq!(found.len(), 6);
+        for pack in found {
+            let opened = open(&packs.0, &pack.file).unwrap();
+            assert!(matches!(opened, OpenPack::Glsl { .. }), "{}", pack.file);
+            let dimension = match pack.label.as_str() {
+                "a" => 0,
+                "b" => -1,
+                _ => 7,
+            };
+            let variant = opened.variant(dimension);
+            assert_eq!(variant, Some(dimension));
+            let programs = opened.programs(variant).unwrap();
+            assert_eq!(programs.glsl.unwrap().programs.len(), 1);
+        }
+        packs.folder("no", &[("shaders/world0/readme.txt", main)]);
+        assert!(matches!(
+            open(&packs.0, "no"),
+            Err(ShaderPackError::MissingManifest)
+        ));
+    }
+
+    #[test]
+    fn saved_options_go_into_the_programs() {
+        let packs = Packs::new("overrides");
+        let main = "#define RED 0.25 // [0.25 0.75]\nvoid main() { gl_FragColor = vec4(RED); }";
+        packs.folder("glow", &[("shaders/final.fsh", main)]);
+        let source = || {
+            let set = load(&packs.0, "glow").unwrap();
+            set.glsl.unwrap().programs[0].fragment_wgsl.clone()
+        };
+        assert!(source().contains("0.25"));
+        let saved = packs.0.join("glow.txt");
+        std::fs::write(&saved, "RED=0.75\nGONE=1\n").unwrap();
+        assert!(source().contains("0.75") && !source().contains("0.25"));
+        // Text files are no packs, and a file nobody can read does not keep the pack from loading.
+        assert_eq!(discover(&packs.0).len(), 1);
+        std::fs::remove_file(&saved).unwrap();
+        std::fs::create_dir(&saved).unwrap();
+        assert!(source().contains("0.25"));
     }
 
     #[test]

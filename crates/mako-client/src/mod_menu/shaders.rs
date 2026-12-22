@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use mako_mods::shader_options::{Language, PackOptions};
 use mako_mods::shader_pack::{self, PackEntry, SHADER_PACKS_DIR};
 use mako_render::{Ui, Weight, rgb};
 
@@ -19,11 +20,60 @@ pub(super) struct ShaderPanel {
     scanned: Option<Instant>,
     error: Option<String>,
     reload: bool,
+    /// The pack `options` was read for.
+    read: Option<String>,
+    pub(super) options: Option<PackOptions>,
+    pub(super) language: Language,
+    pub(super) language_code: String,
+    /// The screens the player went through and how far each was scrolled, if the options are open. The main one is
+    /// not in here.
+    pub(super) trail: Option<Vec<(String, f32)>>,
+    pub(super) save_error: Option<String>,
 }
 
 /// `<config_dir>/shaderpacks`, next to the `mods` folder the settings are saved in.
 pub(crate) fn shader_packs_dir(mods: &Mods) -> Option<PathBuf> {
     Some(mods.path()?.parent()?.parent()?.join(SHADER_PACKS_DIR))
+}
+
+impl ShaderPanel {
+    fn forget_options(&mut self) {
+        self.read = None;
+        self.options = None;
+        self.trail = None;
+        self.save_error = None;
+        self.language = Language::default();
+        self.language_code.clear();
+    }
+
+    /// Reads the options of the picked pack, once until another is picked or it is reloaded.
+    fn read_options(&mut self, mods: &Mods) {
+        let picked = mods.config.shader_pack();
+        if self.read.as_deref() == picked {
+            return;
+        }
+        self.forget_options();
+        self.read = picked.map(str::to_owned);
+        let Some((name, dir)) = picked.zip(shader_packs_dir(mods)) else {
+            return;
+        };
+        self.options = match PackOptions::open(&dir, name) {
+            Ok(options) => options.filter(|options| !options.is_empty()),
+            Err(error) => {
+                log::warn!("no options for shader pack {name}: {error}");
+                None
+            }
+        };
+    }
+
+    fn read_language(&mut self, code: &str) {
+        if let Some(options) = &self.options
+            && self.language_code != code
+        {
+            self.language = options.language(code);
+            code.clone_into(&mut self.language_code);
+        }
+    }
 }
 
 impl ModMenu {
@@ -43,9 +93,17 @@ impl ModMenu {
     pub(super) fn reload_shaders(&mut self) {
         self.shaders.reload = true;
         self.shaders.scanned = None;
+        self.shaders.forget_options();
+    }
+
+    /// Builds the pack again with the options just saved. What the menu knows about the pack stays.
+    pub(super) fn rebuild_shaders(&mut self) {
+        self.shaders.reload = true;
     }
 
     pub(super) fn shader_sync(&mut self, mods: &Mods) {
+        self.shaders.read_options(mods);
+        self.shaders.read_language(&self.game.lang);
         let fresh = |at: Instant| at.elapsed() < RESCAN;
         if self.shaders.scanned.is_some_and(fresh) {
             return;
@@ -91,7 +149,12 @@ impl ModMenu {
 
     pub(super) fn shader_status_row(&mut self, ui: &mut Ui, row: Rect, mods: &Mods) {
         ui.rect(row.x, row.y, row.w, row.h, self.palette.card, 5.0);
-        let (text, color) = match &self.shaders.error {
+        let error = self
+            .shaders
+            .save_error
+            .as_ref()
+            .or(self.shaders.error.as_ref());
+        let (text, color) = match error {
             Some(error) => (error.clone(), rgb(DANGER)),
             None => (self.shader_hint(mods), self.palette.muted),
         };

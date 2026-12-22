@@ -136,11 +136,13 @@ fn mako_adapter_terrain(in: MakoAdapterInput, second: bool) -> MakoAdapterVertex
         f32(packed & 0xFFu),
     ) * (1.0 / 255.0);
     let boss = bitcast<f32>(mako_adapter_frame.origin.w);
+    let shade = select(1.0, look.w, MAKO_ADAPTER_OLD_LIGHTING);
     // Where a face has two layers, only the second one has the tint.
     v.color = vec4<f32>(
-        select(vec3<f32>(1.0), tint, second || overlay == 0u) * (occlusion * look.w)
+        select(vec3<f32>(1.0), tint, second || overlay == 0u)
+            * (select(occlusion, 1.0, MAKO_ADAPTER_SEPARATE_AO) * shade)
             * mix(vec3<f32>(1.0), vec3<f32>(0.85, 0.73, 0.73), boss),
-        1.0,
+        select(1.0, occlusion, MAKO_ADAPTER_SEPARATE_AO),
     );
     v.entity = vec4<f32>(f32(in.entity >> 4u), 0.0, f32(in.entity & 15), 0.0);
     v.one_sided = select(0.0, 1.0, face == 7u);
