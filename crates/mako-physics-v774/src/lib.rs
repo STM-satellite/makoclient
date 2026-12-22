@@ -42,6 +42,7 @@ pub use math::view_vector;
 pub use mount::{JumpCharge, Mount, MountKind, MountStats, RiderKeys, default_stats, rider_keys};
 pub use pick::{PickShapeProps, push_pick_boxes};
 pub use placement::{placement_supported, slab_merge_target, snow_layer_target_override};
+pub use player::SPRINT_SPEED_MODIFIER;
 pub use player::{
     Input, MovePacket, Player, Pusher, RideOutput, SentState, SpinTarget, TickOutput,
     movement_flags,

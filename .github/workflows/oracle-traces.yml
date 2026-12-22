@@ -60,6 +60,33 @@ jobs:
           distribution: temurin
           java-version: '25'
       - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends xvfb x11-xserver-utils libgl1 libglx-mesa0 libgl1-mesa-dri
+      # Maven Central answers 429 when many recordings start at once. Only libraries are kept: no Minecraft
+      # jar (Loom has its own folder) and nothing of Mojang's.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches/modules-2/metadata-*
+            ~/.gradle/caches/modules-2/files-2.1/*
+            !~/.gradle/caches/modules-2/files-2.1/com.mojang
+            !~/.gradle/caches/modules-2/files-2.1/net.minecraft
+            ~/.gradle/wrapper/dists
+          key: oracle-libraries-${{ inputs.oracle }}-${{ hashFiles(format('tools/{0}/*.gradle', inputs.oracle), format('tools/{0}/gradle.properties', inputs.oracle), format('tools/{0}/gradle/wrapper/gradle-wrapper.properties', inputs.oracle)) }}
+      - name: Build the recorder, again after a pause when a download is refused
+        shell: bash
+        env:
+          ORACLE: ${{ inputs.oracle }}
+        run: |
+          case "$ORACLE" in
+            oracle-189|oracle-1211) ;;
+            *) echo "oracle must be oracle-189 or oracle-1211"; exit 1 ;;
+          esac
+          cd "tools/$ORACLE"
+          for pause in 60 120 240 0; do
+            if ./gradlew --no-daemon classes 2>&1 | tee "$RUNNER_TEMP/build.log" | tail -n 25; [ "${PIPESTATUS[0]}" = 0 ]; then exit 0; fi
+            grep -qE "status code (429|5[0-9][0-9])|timed out|Connection reset" "$RUNNER_TEMP/build.log" || exit 1
+            if [ "$pause" = 0 ]; then exit 1; fi
+            echo "a download was refused; next try in $pause s"; sleep "$pause"
+          done
       - name: Record with the real ${{ inputs.oracle == 'oracle-1211' && '1.21.11' || '1.8.9' }} client under Xvfb
         shell: bash
         env:

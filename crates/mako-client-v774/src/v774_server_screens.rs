@@ -759,7 +759,7 @@ impl ServerScreens {
                 ClickEvent::OpenUrl(url) => {
                     self.run_action(Action::OpenUrl(url), lang, now, out, false);
                 }
-                ClickEvent::ChangePage(_) => {}
+                ClickEvent::ChangePage(_) | ClickEvent::OpenFile(_) => {}
             },
         }
     }

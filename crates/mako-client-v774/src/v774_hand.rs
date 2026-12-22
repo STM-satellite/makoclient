@@ -69,6 +69,12 @@ pub struct HandItem<'a> {
     pub lowered: f32,
 }
 
+/// Whether the own skin is not drawn: the Invisibility effect or spectator mode. Armour and held
+/// items stay.
+pub fn own_skin_hidden(invisibility_effect: bool, spectator: bool) -> bool {
+    invisibility_effect || spectator
+}
+
 /// What the hand needs to know each frame.
 pub struct HandScene<'a> {
     pub main: HandItem<'a>,
@@ -76,6 +82,8 @@ pub struct HandScene<'a> {
     /// The main hand is the left one.
     pub left_handed: bool,
     pub skin: (u16, SkinModel),
+    /// The bare arms are not drawn.
+    pub invisible: bool,
     pub brightness: f32,
     pub yaw: f32,
     pub pitch: f32,
@@ -168,15 +176,20 @@ impl Hand {
         if !two_handed {
             let upload = self.fill_side(scene, true, off_slot, &mut bake, mesh);
             self.quads.clear();
-            bare_arm(&pose, model, light, &mut self.quads);
-            mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
+            if !scene.invisible {
+                bare_arm(&pose, model, light, &mut self.quads);
+                mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
+            }
             return (pose.map_one_handed(), upload);
         }
         let arms = pose.map_arms();
         for (matrix, part) in [
             (arms.right, PartKind::RightArm),
             (arms.left, PartKind::LeftArm),
-        ] {
+        ]
+        .into_iter()
+        .filter(|_| !scene.invisible)
+        {
             arm_part_quads(
                 matrix,
                 model,
@@ -257,7 +270,7 @@ impl Hand {
             .and_then(Option::as_ref);
         let Some(sprite) = sprite else {
             // A bare main hand shows the arm; a bare off hand shows nothing.
-            if !off_hand {
+            if !off_hand && !scene.invisible {
                 let (slot, model) = scene.skin;
                 bare_arm(&pose, model, light, &mut self.quads);
                 mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
@@ -344,6 +357,7 @@ mod tests {
             off: HandItem::default(),
             left_handed: false,
             skin: (3, SkinModel::Classic),
+            invisible: false,
             brightness: 1.0,
             yaw: 0.0,
             pitch: 0.0,
@@ -390,6 +404,19 @@ mod tests {
         );
         assert!(upload.iter().all(Option::is_none));
         assert_eq!(mesh.quad_count(), 12);
+    }
+
+    #[test]
+    fn an_invisible_player_shows_no_bare_arm() {
+        assert!(!own_skin_hidden(false, false));
+        assert!(own_skin_hidden(true, false) && own_skin_hidden(false, true));
+        let mut mesh = EntityMeshV774::default();
+        let hidden = HandScene {
+            invisible: true,
+            ..scene(None)
+        };
+        Hand::default().fill(&hidden, [1, 2], |_| None, &mut mesh);
+        assert_eq!(mesh.quad_count(), 0);
     }
 
     #[test]

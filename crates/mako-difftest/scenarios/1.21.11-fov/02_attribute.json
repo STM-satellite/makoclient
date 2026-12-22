@@ -1,0 +1,125 @@
+{
+ "name": "02_attribute",
+ "fov_trace": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    250
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect clear @p",
+    "attribute @p minecraft:movement_speed base set 0.1"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "attribute @p minecraft:movement_speed base set 0.2"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "attribute @p minecraft:movement_speed base set 0.5"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": [
+    "attribute @p minecraft:movement_speed base set 1.0"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "attribute @p minecraft:movement_speed base set 10"
+   ]
+  },
+  {
+   "tick": 65,
+   "commands": [
+    "attribute @p minecraft:movement_speed base set 0.05"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "attribute @p minecraft:movement_speed base set 0"
+   ]
+  },
+  {
+   "tick": 95,
+   "commands": [
+    "attribute @p minecraft:movement_speed base set 0.1"
+   ]
+  },
+  {
+   "tick": 110,
+   "abilities": {
+    "walk_speed": 0.2
+   }
+  },
+  {
+   "tick": 125,
+   "abilities": {
+    "walk_speed": 0.05
+   }
+  },
+  {
+   "tick": 140,
+   "abilities": {
+    "walk_speed": 1.0
+   }
+  },
+  {
+   "tick": 155,
+   "abilities": {
+    "walk_speed": 0.0
+   }
+  },
+  {
+   "tick": 170,
+   "abilities": {
+    "walk_speed": 0.1
+   }
+  },
+  {
+   "tick": 185,
+   "commands": [
+    "effect give @p minecraft:speed infinite 255 true"
+   ]
+  }
+ ],
+ "cleanup": [
+  "effect clear @p",
+  "attribute @p minecraft:movement_speed base set 0.1",
+  "item replace entity @p armor.feet with minecraft:air",
+  "item replace entity @p weapon.offhand with minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": ""
+  }
+ ]
+}

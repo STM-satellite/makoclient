@@ -410,6 +410,26 @@ impl ConfiguredSession {
         }
     }
 
+    /// Whether the dimension type has sky light: its `has_skylight` flag in the registry data,
+    /// or by name when the server left the data out.
+    pub fn dimension_has_sky_light(&self, dimension_type: i32) -> bool {
+        let Some(entry) = self
+            .registry("minecraft:dimension_type")
+            .zip(usize::try_from(dimension_type).ok())
+            .and_then(|(registry, index)| registry.entries.get(index))
+        else {
+            return true;
+        };
+        match entry
+            .data
+            .as_ref()
+            .and_then(|data| data.get("has_skylight"))
+        {
+            Some(super::nbt::Nbt::Byte(flag)) => *flag != 0,
+            _ => entry.id != "minecraft:the_nether",
+        }
+    }
+
     pub fn dimension_sections(&self, dimension_type: i32) -> Option<usize> {
         self.dimension_info(dimension_type)
             .map(|(_, height)| (height / 16) as usize)

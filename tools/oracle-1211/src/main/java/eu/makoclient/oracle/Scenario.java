@@ -99,6 +99,12 @@ final class Scenario {
 	 */
 	@SerializedName("entity_state")
 	boolean entityState;
+	/** Records the field of view modifier each tick. */
+	@SerializedName("fov_trace")
+	boolean fovTrace;
+	/** The FOV Effects option, 1 unless the scenario says otherwise. */
+	@SerializedName("fov_effects")
+	Double fovEffects;
 	/**
 	 * Block positions of chests and shulker boxes: each tick the client's lid openness there is recorded
 	 * (`lids`: position, class, and the lid controller's value at partial tick 0 and 1 as float bits).
@@ -134,6 +140,12 @@ final class Scenario {
 	/** Writes the arrows and tridents in the client world (position, motion, synced data) each tick. */
 	boolean projectiles;
 	/** Writes every particle of the client's particle engine each tick: class, sprite and all numeric fields. */
+	/**
+	 * Positions whose client light (sky, block) every screenshot's state records; the chunk and light update
+	 * packets of the first position's column go into the trace as light_wire.
+	 */
+	@SerializedName("light_probe")
+	int[][] lightProbe = new int[0][];
 	@SerializedName("record_particles")
 	boolean recordParticles;
 	/** Writes the model pose of every living entity drawn since the last tick. */
@@ -231,10 +243,41 @@ final class Scenario {
 		int duration = 1000000;
 	}
 
+	/** A level event (World Event packet) the integrated server sends to everyone near `pos`. */
+	static final class LevelEventSpec {
+		int type;
+		int[] pos;
+		int data;
+		boolean global;
+	}
+
+	/** Particles the integrated server sends (the Level Particles packet), with both of its flags. */
+	static final class ParticleSpec {
+		String type;
+		double[] pos;
+		double[] spread = new double[3];
+		double speed;
+		int count = 1;
+		boolean force;
+		boolean always;
+	}
+
+	/** An Entity Event packet for every entity carrying `tag`, or for the player without one. */
+	static final class EntityEventSpec {
+		String tag;
+		int status;
+	}
+
 	static final class Event {
 		/** The integrated server puts the item's cooldown group on cooldown. */
 		Cooldown cooldown;
 		int tick;
+		@SerializedName("send_particles")
+		ParticleSpec sendParticles;
+		@SerializedName("entity_event")
+		EntityEventSpec entityEvent;
+		@SerializedName("level_event")
+		LevelEventSpec levelEvent;
 		@SerializedName("held_slot")
 		Integer heldSlot;
 		Effect effect;
@@ -372,8 +415,19 @@ final class Scenario {
 		int[] pos;
 	}
 
+	/** A saved world written into `saves` before the world list opens. */
+	static final class WorldFixture {
+		String folder;
+		String name;
+		long played;
+		int mode;
+		boolean hardcore;
+		boolean cheats;
+	}
+
 	static final class Ui {
 		String open;
+		List<WorldFixture> worlds;
 		String close;
 		String mouse;
 		Integer slot;

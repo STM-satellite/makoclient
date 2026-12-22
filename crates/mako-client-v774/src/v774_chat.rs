@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -668,6 +669,7 @@ struct LinkPrompt {
 pub struct ClickOutcome {
     pub send: Option<Send>,
     pub open_url: Option<String>,
+    pub open_file: Option<PathBuf>,
 }
 
 struct HoverLayout {
@@ -1142,6 +1144,33 @@ impl ChatOverlay {
         );
     }
 
+    /// The line that says a screenshot was saved: the file name underlined, a click
+    /// opens the file.
+    pub fn screenshot_saved(&mut self, path: &Path, now: Instant) {
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        let name = name.to_string_lossy();
+        let template = self.lang.get("screenshot.success");
+        let template = template.map_or("Saved screenshot as %s", String::as_str);
+        let (before, after) = template.split_once("%s").unwrap_or((template, ""));
+        let events = Arc::new(SpanEvents {
+            click: Some(ClickEvent::OpenFile(path.to_path_buf())),
+            hover: None,
+        });
+        let plain = |text: &str| FlatSpan {
+            text: text.to_string(),
+            color: WHITE,
+            bold: false,
+            marks: 0,
+            events: None,
+        };
+        let mut link = plain(&name);
+        link.marks = MARK_UNDERLINE;
+        link.events = Some(events);
+        let mut spans = vec![plain(before), link, plain(after)];
+        spans.retain(|span| !span.text.is_empty());
+        self.push_now(spans, false, now);
+    }
+
     pub fn player_chat(&mut self, chat: &PlayerChat, now: Instant) {
         if chat.filter_mask == FilterMask::FullyFiltered
             || self.look.visibility != ChatVisibility::Shown
@@ -1493,6 +1522,7 @@ impl ChatOverlay {
             Some(ClickEvent::OpenUrl(url)) => {
                 log::warn!("refusing to open {}", mako_auth::redact(url));
             }
+            Some(ClickEvent::OpenFile(path)) => outcome.open_file = Some(path.clone()),
             Some(ClickEvent::ChangePage(_)) | None => {}
         }
         outcome
@@ -1767,10 +1797,22 @@ impl ChatOverlay {
         self.draw_overlays(ui, cursor);
     }
 
+    /// The item under the mouse in the chat: the caller draws its tooltip, which needs the
+    /// registries and the item list.
+    pub fn hovered_item(&self) -> Option<Arc<SpanEvents>> {
+        self.hover.clone().filter(|events| {
+            events
+                .hover
+                .as_ref()
+                .is_some_and(|hover| hover.item.is_some())
+        })
+    }
+
     fn draw_overlays(&mut self, ui: &mut Ui, cursor: (f32, f32)) {
         let (width, height) = ui.size();
         if let Some(events) = self.hover.clone()
             && let Some(hover) = &events.hover
+            && hover.item.is_none()
         {
             let max = (width / 2.0).max(HOVER_MIN_WIDTH);
             let stale = !matches!(
@@ -2131,6 +2173,19 @@ mod tests {
 
     fn text(s: &str) -> Nbt {
         Nbt::String(s.into())
+    }
+
+    #[test]
+    fn a_saved_screenshot_is_an_underlined_link_to_the_file() {
+        let mut overlay = ChatOverlay::new(lang());
+        let path = Path::new("/tmp/shots/2026-01-01_10.00.00.png");
+        overlay.screenshot_saved(path, Instant::now());
+        let spans = &overlay.messages.back().unwrap().spans;
+        assert_eq!(spans[0].text, "Saved screenshot as ");
+        assert_eq!(spans[1].text, "2026-01-01_10.00.00.png");
+        assert_eq!(spans[1].marks, MARK_UNDERLINE);
+        let click = spans[1].events.as_ref().unwrap().click.clone();
+        assert_eq!(click, Some(ClickEvent::OpenFile(path.to_path_buf())));
     }
 
     #[test]

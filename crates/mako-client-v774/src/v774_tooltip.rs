@@ -5,7 +5,10 @@
 
 use std::collections::HashMap;
 
-use mako_protocol::v774::slot::{DataComponent, Slot};
+use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::slot::{
+    AttributeModifierEntry, DataComponent, ModifierDisplay, PotionContents, Slot, TooltipDisplay,
+};
 use mako_world_v774::{ItemRegistry, RegistryLookups};
 
 use crate::v774_chat::{FlatSpan, MARK_ITALIC, flatten_in};
@@ -78,6 +81,156 @@ fn enchantment_lines(
             italic: false,
         });
     }
+}
+
+/// The stack a chat `show_item` hover describes, with the components its tooltip reads.
+/// `None` for an item the registry does not know. Anything unreadable is left out.
+pub fn hover_stack(
+    id: &str,
+    count: i32,
+    components: Option<&Nbt>,
+    lookups: &RegistryLookups,
+    items: &ItemRegistry,
+) -> Option<Slot> {
+    let item_id = items.index(&full_name(id)).map(i32::from)?;
+    let mut added = Vec::new();
+    if let Some(Nbt::Compound(entries)) = components {
+        for (key, value) in entries {
+            let component = match key.strip_prefix("minecraft:").unwrap_or(key) {
+                "custom_name" => Some(DataComponent::CustomName(value.clone())),
+                "item_name" => Some(DataComponent::ItemName(value.clone())),
+                "lore" => match value {
+                    Nbt::List(lines) => Some(DataComponent::Lore(
+                        lines.iter().take(MAX_HOVER_LORE).cloned().collect(),
+                    )),
+                    _ => None,
+                },
+                "enchantments" => Some(DataComponent::Enchantments(levels(value, lookups))),
+                "stored_enchantments" => {
+                    Some(DataComponent::StoredEnchantments(levels(value, lookups)))
+                }
+                "damage" => whole(value).map(DataComponent::Damage),
+                "max_damage" => whole(value).map(DataComponent::MaxDamage),
+                "unbreakable" => Some(DataComponent::Unbreakable),
+                "rarity" => value
+                    .as_str()
+                    .and_then(|name| {
+                        ["common", "uncommon", "rare", "epic"]
+                            .iter()
+                            .position(|rarity| *rarity == name)
+                    })
+                    .map(|rarity| DataComponent::Rarity(rarity as i32)),
+                "dyed_color" => {
+                    whole(value.get("rgb").unwrap_or(value)).map(DataComponent::DyedColor)
+                }
+                "tooltip_display" => Some(DataComponent::TooltipDisplay(TooltipDisplay {
+                    hide_tooltip: value.get("hide_tooltip").and_then(whole) == Some(1),
+                    hidden_components: Vec::new(),
+                })),
+                "potion_contents" => {
+                    let potion = value.get("potion").unwrap_or(value).as_str();
+                    Some(DataComponent::PotionContents(Box::new(PotionContents {
+                        potion_id: potion
+                            .and_then(|name| registry_id(lookups, POTION_REGISTRY, name)),
+                        custom_color: value.get("custom_color").and_then(whole),
+                        custom_effects: Vec::new(),
+                        custom_name: None,
+                    })))
+                }
+                "attribute_modifiers" => Some(DataComponent::AttributeModifiers(modifiers(
+                    value.get("modifiers").unwrap_or(value),
+                    lookups,
+                ))),
+                _ => None,
+            };
+            added.extend(component);
+        }
+    }
+    Some(Slot {
+        count: count.max(1),
+        item_id,
+        added,
+        removed: Vec::new(),
+    })
+}
+
+/// A hover lists no more lore than the game lets an item carry.
+const MAX_HOVER_LORE: usize = 256;
+/// Past any registry a server sends; the lookup stops at the first missing id anyway.
+const MAX_REGISTRY_IDS: i32 = 4096;
+
+fn full_name(id: &str) -> String {
+    if id.contains(':') {
+        id.to_string()
+    } else {
+        format!("minecraft:{id}")
+    }
+}
+
+fn registry_id(lookups: &RegistryLookups, registry: &str, name: &str) -> Option<i32> {
+    let name = full_name(name);
+    (0..MAX_REGISTRY_IDS)
+        .map_while(|id| lookups.name(registry, id).map(|found| (id, found)))
+        .find(|(_, found)| *found == name)
+        .map(|(id, _)| id)
+}
+
+fn whole(value: &Nbt) -> Option<i32> {
+    match value {
+        Nbt::Byte(v) => Some(i32::from(*v)),
+        Nbt::Short(v) => Some(i32::from(*v)),
+        Nbt::Int(v) => Some(*v),
+        Nbt::Long(v) => i32::try_from(*v).ok(),
+        _ => None,
+    }
+}
+
+fn decimal(value: &Nbt) -> Option<f64> {
+    match value {
+        Nbt::Float(v) => Some(f64::from(*v)),
+        Nbt::Double(v) => Some(*v),
+        other => whole(other).map(f64::from),
+    }
+}
+
+/// `{name: level}`, or the same under `levels`.
+fn levels(value: &Nbt, lookups: &RegistryLookups) -> Vec<(i32, i32)> {
+    let Nbt::Compound(entries) = value.get("levels").unwrap_or(value) else {
+        return Vec::new();
+    };
+    entries
+        .iter()
+        .filter_map(|(name, level)| {
+            Some((
+                registry_id(lookups, ENCHANTMENT_REGISTRY, name)?,
+                whole(level)?,
+            ))
+        })
+        .collect()
+}
+
+fn modifiers(value: &Nbt, lookups: &RegistryLookups) -> Vec<AttributeModifierEntry> {
+    let Nbt::List(list) = value else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|entry| {
+            let text = |key: &str| entry.get(key).and_then(Nbt::as_str);
+            let slot = text("slot").unwrap_or("any");
+            Some(AttributeModifierEntry {
+                attribute_id: registry_id(lookups, ATTRIBUTE_REGISTRY, text("type")?)?,
+                id: text("id").unwrap_or_default().to_string(),
+                value: entry.get("amount").and_then(decimal)?,
+                operation: match text("operation") {
+                    Some("add_multiplied_base") => 1,
+                    Some("add_multiplied_total") => 2,
+                    _ => 0,
+                },
+                slot: ATTRIBUTE_SLOTS.iter().position(|name| *name == slot)? as i32,
+                display: ModifierDisplay::Default,
+            })
+        })
+        .collect()
 }
 
 const RED: u32 = 0xff5555;
@@ -1733,5 +1886,50 @@ mod tests {
             1
         );
         assert!(enchant_offer_lines(&offer(0, 10, 5, -1), 25, false, &lookups, &lang).is_empty());
+    }
+
+    #[test]
+    fn a_chat_item_hover_gets_the_tooltip_of_that_stack() {
+        let items =
+            ItemRegistry::from_items_report(br#"{"minecraft:diamond_sword": {}}"#.as_slice())
+                .unwrap();
+        let mut lookups = RegistryLookups::empty();
+        lookups.set_names(
+            "minecraft:enchantment",
+            &["minecraft:sharpness".to_string()],
+        );
+        let lang: Lang = [
+            ("item.minecraft.diamond_sword", "Diamond Sword"),
+            ("enchantment.minecraft.sharpness", "Sharpness"),
+            ("enchantment.level.5", "V"),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect();
+        let components = Nbt::Compound(vec![
+            (
+                "minecraft:enchantments".into(),
+                Nbt::Compound(vec![("minecraft:sharpness".into(), Nbt::Int(5))]),
+            ),
+            (
+                "minecraft:lore".into(),
+                Nbt::List(vec![Nbt::String("Lore line".into())]),
+            ),
+            ("minecraft:unknown".into(), Nbt::Int(1)),
+        ]);
+        let stack = hover_stack(
+            "minecraft:diamond_sword",
+            1,
+            Some(&components),
+            &lookups,
+            &items,
+        )
+        .unwrap();
+        let text: Vec<String> = lines(&stack, &lookups, &items, &lang)
+            .into_iter()
+            .map(|line| line.text)
+            .collect();
+        assert_eq!(text[..3], ["Diamond Sword", "Sharpness V", "Lore line"]);
+        assert!(hover_stack("minecraft:made_up", 1, None, &lookups, &items).is_none());
     }
 }

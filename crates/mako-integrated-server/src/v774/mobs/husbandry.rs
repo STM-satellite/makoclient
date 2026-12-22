@@ -40,6 +40,10 @@ const EGG_MIN: u32 = 6_000;
 const EGG_SPREAD: u32 = 6_000;
 /// Chance that a member of a natural group after the first is a baby.
 const BABY_CHANCE: f64 = 0.05;
+/// Baby zombies run faster, see from lower down and never grow up (behaviour notes and the
+/// Wiki, not measured).
+const BABY_ZOMBIE_SPEED: f64 = 1.5;
+const BABY_ZOMBIE_EYE: f64 = 0.93;
 
 /// Which two dyes make a third (the crafting grid's mixes), as colour ids.
 const MIXES: [(u8, u8, u8); 9] = [
@@ -180,6 +184,22 @@ fn food_of(kind: MobKind, item: &str) -> bool {
 }
 
 impl Mob {
+    pub fn speed(&self) -> f64 {
+        if self.kind.hostile() && self.farm.is_baby() {
+            self.kind.speed() * BABY_ZOMBIE_SPEED
+        } else {
+            self.kind.speed()
+        }
+    }
+
+    pub fn eye_height(&self) -> f64 {
+        if self.kind.hostile() && self.farm.is_baby() {
+            BABY_ZOMBIE_EYE
+        } else {
+            self.kind.eye_height()
+        }
+    }
+
     /// Width and height, halved for a baby.
     pub fn size(&self) -> (f64, f64) {
         let (width, height) = self.kind.size();
@@ -235,7 +255,7 @@ impl Mob {
         ctx: &mut World,
         out: &mut MobOutput,
     ) -> Option<&'static str> {
-        if self.farm.growth > 0 {
+        if self.farm.growth > 0 && !self.kind.hostile() {
             self.farm.growth -= 1;
             if self.farm.growth == 0 {
                 self.grown(out);

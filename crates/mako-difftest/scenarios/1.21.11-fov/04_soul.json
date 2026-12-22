@@ -1,0 +1,65 @@
+{
+ "name": "04_soul",
+ "fov_trace": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    250
+   ],
+   "state": "minecraft:soul_sand"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect clear @p",
+    "attribute @p minecraft:movement_speed base set 0.1"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "item replace entity @p armor.feet with minecraft:diamond_boots[enchantments={\"minecraft:soul_speed\":3}]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "effect clear @p",
+  "attribute @p minecraft:movement_speed base set 0.1",
+  "item replace entity @p armor.feet with minecraft:air",
+  "item replace entity @p weapon.offhand with minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 20,
+   "keys": "WR"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

@@ -195,6 +195,8 @@ pub struct Renderer {
     hand_offset: Mat4,
     panorama: PanoramaRenderer,
     panorama_active: bool,
+    /// The panorama in the 1.21.11 look, not the 1.8.9 title's.
+    panorama_plain: bool,
     panorama_time: f64,
     cracks: Option<CrackRenderer>,
     crack_list: Vec<Crack>,
@@ -1029,6 +1031,7 @@ impl Renderer {
             hand_offset: Mat4::IDENTITY,
             panorama,
             panorama_active: false,
+            panorama_plain: false,
             panorama_time: 0.0,
             cracks,
             crack_list: Vec::new(),
@@ -1493,7 +1496,15 @@ impl Renderer {
 
     pub fn set_panorama(&mut self, active: bool, seconds: f64) {
         self.panorama_active = active;
+        self.panorama_plain = false;
         self.panorama_time = seconds;
+    }
+
+    /// The 1.21.11 panorama for this frame, or none.
+    pub fn set_plain_panorama(&mut self, seconds: Option<f64>) {
+        self.panorama_active = seconds.is_some();
+        self.panorama_plain = true;
+        self.panorama_time = seconds.unwrap_or_default();
     }
 
     pub fn set_armour_textures(&self, textures: &[Option<Image>]) {
@@ -2417,7 +2428,13 @@ impl Renderer {
                 &mut encoder,
                 view,
                 self.size(),
-                &panorama::view_proj(self.panorama_time, aspect),
+                &if self.panorama_plain {
+                    panorama::plain_view_proj(self.panorama_time, aspect)
+                } else {
+                    panorama::view_proj(self.panorama_time, aspect)
+                },
+                self.panorama_plain,
+                &self.queue,
             );
         }
         if let Some(blur) = blur {

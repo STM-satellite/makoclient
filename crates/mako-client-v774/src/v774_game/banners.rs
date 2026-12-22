@@ -20,7 +20,7 @@ use mako_render::v774::{EntityMeshV774, MobQuad, SHEET_SLOTS};
 use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::{FxHashMap, FxHasher};
 
-use super::entities::{hanging_end, projectile_end};
+use super::entities::hanging_end;
 
 const BASE_PATH: &str = "assets/minecraft/textures/entity/banner/base.png";
 const PATTERN_DIR: &str = "assets/minecraft/textures/entity/banner/";
@@ -38,7 +38,7 @@ const MAX_LAYERS: usize = 16;
 const MAX_PATTERNS_CACHED: usize = 64;
 
 pub fn banner_start() -> u16 {
-    hanging_end().max(projectile_end())
+    hanging_end()
 }
 
 #[derive(Debug, Default)]

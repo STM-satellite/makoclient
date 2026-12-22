@@ -7,8 +7,10 @@
 
 use std::time::{Duration, Instant};
 
-use mako_render::{Ui, Weight, rgb};
+use mako_assets::Image;
+use mako_render::{Ui, Weight, rgb, rgba};
 
+use crate::v774_containers::{Background, ContainerTextures};
 use crate::v774_options::Lang;
 
 /// The longest the screen waits for the terrain after the server said it is on its way (game event
@@ -22,7 +24,7 @@ const SHADOW: u32 = 0x3f3f3f;
 
 /// What the screen is drawn over. The real client picks it from the dimension the player comes
 /// from or goes to: the Nether shows the portal texture, the End shows the end portal's starfield,
-/// every other change shows the plain menu background.
+/// every other change shows the title panorama, blurred and darkened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LoadingBackdrop {
     #[default]
@@ -45,8 +47,8 @@ impl LoadingBackdrop {
         }
     }
 
-    /// The mean colour of the real client's frame (854x480, measured outside the text): the
-    /// portal textures move, so the flat colour stands in for them.
+    /// The mean colour of the real client's frame (854x480, measured outside the text), for the
+    /// End, whose moving starfield is not drawn, and for a picture the game files lack.
     fn colour(self) -> u32 {
         match self {
             Self::End => 0x060f18,
@@ -56,18 +58,65 @@ impl LoadingBackdrop {
     }
 }
 
+/// The widest panorama face kept: the screen blurs it, so the full size is never seen.
+const PANORAMA_SIZE: u32 = 256;
+
+/// The panorama's faces at a size worth keeping in memory, or none for the placeholders the
+/// client jar holds.
+pub fn shrink_panorama(faces: [Image; 6]) -> Option<[Image; 6]> {
+    if faces
+        .iter()
+        .any(|face| face.width < 16 || face.height != face.width)
+    {
+        return None;
+    }
+    Some(faces.map(|face| {
+        let step = face.width / PANORAMA_SIZE;
+        if step < 2 {
+            return face;
+        }
+        let size = face.width / step;
+        let mut rgba = Vec::with_capacity((size * size * 4) as usize);
+        for y in 0..size {
+            for x in 0..size {
+                let mut sum = [0u32; 4];
+                for row in y * step..(y + 1) * step {
+                    let start = ((row * face.width + x * step) * 4) as usize;
+                    for pixel in face.rgba[start..start + (step * 4) as usize]
+                        .as_chunks::<4>()
+                        .0
+                    {
+                        for (total, &value) in sum.iter_mut().zip(pixel) {
+                            *total += u32::from(value);
+                        }
+                    }
+                }
+                rgba.extend(sum.map(|total| (total / (step * step)) as u8));
+            }
+        }
+        Image {
+            width: size,
+            height: size,
+            rgba,
+        }
+    }))
+}
+
 #[derive(Debug, Default)]
 pub struct LoadingScreen {
     since: Option<Instant>,
     waiting_since: Option<Instant>,
     placed_in_air: Option<bool>,
     backdrop: LoadingBackdrop,
+    /// The first time the screen opened; the panorama turns from there.
+    turning_since: Option<Instant>,
 }
 
 impl LoadingScreen {
     /// A Join Game or a Respawn: the screen opens.
     pub fn begin(&mut self, now: Instant, backdrop: LoadingBackdrop) {
         self.since = Some(now);
+        self.turning_since.get_or_insert(now);
         self.waiting_since = None;
         self.placed_in_air = None;
         self.backdrop = backdrop;
@@ -82,6 +131,25 @@ impl LoadingScreen {
 
     pub fn backdrop(&self) -> LoadingBackdrop {
         self.backdrop
+    }
+
+    /// Seconds the panorama has turned, while the screen is up over it.
+    pub fn panorama_seconds(&self, now: Instant) -> Option<f64> {
+        if !self.is_open() || self.backdrop != LoadingBackdrop::Plain {
+            return None;
+        }
+        let since = self.turning_since?;
+        Some(now.saturating_duration_since(since).as_secs_f64())
+    }
+
+    /// The frame of the portal texture to show while the screen is up over it: one a tick, as
+    /// the texture's metadata says, out of `frames`.
+    pub fn portal_frame(&self, now: Instant, frames: usize) -> Option<usize> {
+        if self.backdrop != LoadingBackdrop::Nether || frames == 0 {
+            return None;
+        }
+        let shown = now.saturating_duration_since(self.since?);
+        Some((shown.as_millis() / 50) as usize % frames)
     }
 
     pub fn is_open(&self) -> bool {
@@ -117,14 +185,26 @@ impl LoadingScreen {
         None
     }
 
-    pub fn draw(&self, ui: &mut Ui, lang: &Lang) {
+    /// `panorama` says the renderer draws the panorama under the interface.
+    pub fn draw(&self, ui: &mut Ui, lang: &Lang, art: &ContainerTextures, panorama: bool) {
         if !self.is_open() {
             return;
         }
         let (w, h) = ui.size();
         // The real screen shows no HUD and nothing else that was open.
         ui.discard();
-        ui.rect(0.0, 0.0, w, h, rgb(self.backdrop.colour()), 0.0);
+        let texture = match self.backdrop {
+            LoadingBackdrop::Plain if panorama => art.sheet(Background::MenuBackground),
+            LoadingBackdrop::Nether => art.sheet(Background::NetherPortal),
+            _ => None,
+        };
+        // The menu background is see-through: nothing opaque may lie between it and the panorama.
+        if !(panorama && self.backdrop == LoadingBackdrop::Plain) {
+            ui.rect(0.0, 0.0, w, h, rgb(self.backdrop.colour()), 0.0);
+        }
+        if let Some(src) = texture {
+            ui.sprite(0.0, 0.0, w, h, src, rgba(0xffffff, 1.0));
+        }
         let text = lang
             .get("multiplayer.downloadingTerrain")
             .map_or("Loading terrain...", String::as_str);
@@ -191,6 +271,24 @@ mod tests {
         let closed = screen.update(start + Duration::from_millis(250), true);
         assert_eq!(closed, Some(Duration::from_millis(250)));
         assert!(!screen.is_open());
+    }
+
+    #[test]
+    fn the_portal_shows_one_frame_a_tick_and_wraps() {
+        let start = Instant::now();
+        let mut screen = LoadingScreen::default();
+        screen.begin(start, LoadingBackdrop::Nether);
+        assert_eq!(screen.portal_frame(start, 32), Some(0));
+        assert_eq!(
+            screen.portal_frame(start + Duration::from_millis(99), 32),
+            Some(1)
+        );
+        assert_eq!(
+            screen.portal_frame(start + Duration::from_millis(1600), 32),
+            Some(0)
+        );
+        screen.begin(start, LoadingBackdrop::Plain);
+        assert_eq!(screen.portal_frame(start, 32), None);
     }
 
     #[test]
@@ -276,8 +374,8 @@ mod tests {
         let mut screen = LoadingScreen::default();
         let mut ui = Ui::new();
         ui.begin(854, 480, 2.0);
-        screen.draw(&mut ui, &Lang::new());
+        screen.draw(&mut ui, &Lang::new(), &ContainerTextures::empty(), false);
         screen.begin(Instant::now(), LoadingBackdrop::Nether);
-        screen.draw(&mut ui, &Lang::new());
+        screen.draw(&mut ui, &Lang::new(), &ContainerTextures::empty(), false);
     }
 }

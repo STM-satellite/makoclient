@@ -1,0 +1,215 @@
+{
+ "name": "types_b",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:red_sand\"} -10 6 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:gravel\"} -8 6 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:anvil\"} -6 6 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:dragon_egg\"} -4 6 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:suspicious_sand\"} -2 6 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:suspicious_gravel\"} 0 6 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:stone\"} 2 6 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:dirt\"} 4 6 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:oak_planks\"} 6 6 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:oak_leaves\"} 8 6 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:grass_block\"} -10 7 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:snow\"} -8 7 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:white_wool\"} -6 7 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:white_concrete_powder\"} -4 7 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:orange_concrete_powder\"} -2 7 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:magenta_concrete_powder\"} 0 7 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:light_blue_concrete_powder\"} 2 7 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:yellow_concrete_powder\"} 4 7 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:lime_concrete_powder\"} 6 7 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:pink_concrete_powder\"} 8 7 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:gray_concrete_powder\"} -10 8 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:light_gray_concrete_powder\"} -8 8 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:cyan_concrete_powder\"} -6 8 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:purple_concrete_powder\"} -4 8 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:blue_concrete_powder\"} -2 8 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:brown_concrete_powder\"} 0 8 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:green_concrete_powder\"} 2 8 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:red_concrete_powder\"} 4 8 6 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:black_concrete_powder\"} 6 8 6 0 0 0 0 1 force"
+   ]
+  }
+ ],
+ "cleanup": [
+  "fill -24 4 -10 24 12 40 minecraft:air",
+  "kill @e[type=!player]"
+ ]
+}

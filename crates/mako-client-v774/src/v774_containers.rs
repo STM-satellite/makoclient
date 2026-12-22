@@ -151,6 +151,8 @@ pub enum Background {
     SmithingStand,
     /// The portal behind the loading screen; its first frame.
     NetherPortal,
+    /// What darkens the panorama behind the loading screen.
+    MenuBackground,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
@@ -412,11 +414,13 @@ pub enum Sprite {
     StatItemPickedUp,
     StatItemDropped,
     ContainerSlot,
+    WorldJoin,
+    WorldJoinHighlighted,
     EffectBox,
     EffectBoxAmbient,
 }
 
-const SPRITES: [(&str, u32, u32); 193] = [
+const SPRITES: [(&str, u32, u32); 195] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -644,6 +648,8 @@ const SPRITES: [(&str, u32, u32); 193] = [
     ("statistics/item_picked_up", 18, 18),
     ("statistics/item_dropped", 18, 18),
     ("container/slot", 18, 18),
+    ("world_list/join", 32, 32),
+    ("world_list/join_highlighted", 32, 32),
     ("container/inventory/effect_background", 32, 32),
     ("container/inventory/effect_background_ambient", 32, 32),
 ];

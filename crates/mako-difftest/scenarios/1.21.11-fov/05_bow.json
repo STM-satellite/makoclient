@@ -1,0 +1,84 @@
+{
+ "name": "05_bow",
+ "fov_trace": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    250
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect clear @p",
+    "attribute @p minecraft:movement_speed base set 0.1"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "item replace entity @p hotbar.0 with minecraft:bow",
+    "give @p minecraft:arrow 16"
+   ]
+  },
+  {
+   "tick": 75,
+   "commands": [
+    "effect give @p minecraft:speed infinite 1 true"
+   ]
+  }
+ ],
+ "cleanup": [
+  "effect clear @p",
+  "attribute @p minecraft:movement_speed base set 0.1",
+  "item replace entity @p armor.feet with minecraft:air",
+  "item replace entity @p weapon.offhand with minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "U"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "WR"
+  },
+  {
+   "ticks": 30,
+   "keys": "WRU"
+  },
+  {
+   "ticks": 30,
+   "keys": "WRU"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}
