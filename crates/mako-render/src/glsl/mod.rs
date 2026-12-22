@@ -799,7 +799,7 @@ pub(crate) struct Parts<'a> {
     pub world: &'a mut WorldRenderer,
     pub sky: &'a SkyRenderer,
     pub boxes: &'a BoxRenderer,
-    /// `None` if they are turned off.
+    /// The round ones below entities. `None` if they are turned off, see [`draws_blob_shadows`].
     pub shadows: Option<&'a ShadowRenderer>,
     pub entities: &'a EntityRenderer,
     pub entities_v774: &'a EntitiesV774,
@@ -993,6 +993,8 @@ pub(crate) struct GlslPipeline {
     /// What the uniforms say about it, also if there is no shadow map.
     shadow_config: ShadowConfig,
     shadow: Option<Shadow>,
+    /// Also if nothing reads the shadow map, in which case `shadow` is `None`.
+    has_shadow_program: bool,
     /// See `ShadowSetup::entity_sweep`; of the last frame.
     entity_sweep: Option<Vec3>,
     prepares: Vec<Fullscreen>,
@@ -1007,6 +1009,14 @@ pub(crate) struct GlslPipeline {
     history: History,
     /// Nothing was drawn to the targets yet.
     fresh: bool,
+}
+
+/// Whether entities have the round shadows of Minecraft. `pack` is the one that draws this frame, and whether it has
+/// a `shadow` program.
+pub(crate) fn draws_blob_shadows(pack: Option<(&PackProperties, bool)>) -> bool {
+    pack.is_none_or(|(properties, has_shadow_program)| {
+        properties.effective_entity_shadow(has_shadow_program)
+    })
 }
 
 /// `N` pipelines of a look, in an array.
@@ -1364,6 +1374,7 @@ impl GlslPipeline {
             hand,
             shadow_config,
             shadow,
+            has_shadow_program: pack.program(Program::Shadow).is_some(),
             entity_sweep: None,
             prepares,
             deferred,
@@ -1408,6 +1419,12 @@ impl GlslPipeline {
         self.entities.is_some()
             || self.hand.is_some()
             || shadow.is_some_and(|shadow| shadow.setup.parts.entities)
+    }
+
+    /// What [`draws_blob_shadows`] wants to know.
+    pub fn blob_shadow_rules(&self) -> Option<(&PackProperties, bool)> {
+        let pack = self.programs.glsl.as_ref()?;
+        Some((&pack.properties.pack, self.has_shadow_program))
     }
 
     /// Which way and how far entities cast shadows. `None` if they do not.
@@ -2728,6 +2745,30 @@ mod tests {
         assert!(!nothing.solid().contains(&Step::Cracks));
         assert_eq!(nothing.water(false), [water]);
         assert!(nothing.late().is_empty());
+    }
+
+    #[test]
+    fn blob_shadows_make_way_for_those_of_the_pack() {
+        for (entity_shadow, has_shadow_program, expected) in [
+            (None, true, false),
+            (None, false, true),
+            (Some(true), true, true),
+            (Some(true), false, true),
+            (Some(false), true, false),
+            (Some(false), false, false),
+        ] {
+            let properties = PackProperties {
+                entity_shadow,
+                ..PackProperties::default()
+            };
+            assert_eq!(
+                draws_blob_shadows(Some((&properties, has_shadow_program))),
+                expected,
+                "{entity_shadow:?} {has_shadow_program}"
+            );
+        }
+        // Without a pack.
+        assert!(draws_blob_shadows(None));
     }
 
     #[test]

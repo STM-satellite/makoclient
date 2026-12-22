@@ -37,7 +37,7 @@ void main() {
 ";
 
 /// OptiFine's uniforms: name, type, and where the value is.
-const UNIFORMS: [(&str, &str, &str); 51] = [
+const UNIFORMS: [(&str, &str, &str); 53] = [
     ("gbufferModelView", "mat4", "mako.view"),
     ("gbufferModelViewInverse", "mat4", "mako.view_inv"),
     (
@@ -49,6 +49,16 @@ const UNIFORMS: [(&str, &str, &str); 51] = [
         "gbufferProjectionInverse",
         "mat4",
         "(mako.proj_inv * mako_depth_from_gl)",
+    ),
+    (
+        "gbufferPreviousModelView",
+        "mat4",
+        "mako.gbuffer_previous_model_view",
+    ),
+    (
+        "gbufferPreviousProjection",
+        "mat4",
+        "(mako_depth_to_gl * mako.gbuffer_previous_projection)",
     ),
     ("cameraPosition", "vec3", "mako.camera_pos.xyz"),
     ("previousCameraPosition", "vec3", "mako.prev_camera_pos.xyz"),
@@ -1841,7 +1851,9 @@ impl Rewriter<'_> {
             // The projection aliases bring in the depth matrices.
             let by_alias = match name {
                 "mako_depth_to_gl" => {
-                    uses("mako_u_gbufferProjection") || uses("mako_u_shadowProjection")
+                    uses("mako_u_gbufferProjection")
+                        || uses("mako_u_gbufferPreviousProjection")
+                        || uses("mako_u_shadowProjection")
                 }
                 "mako_depth_from_gl" => {
                     uses("mako_u_gbufferProjectionInverse")

@@ -778,6 +778,55 @@ void main() { gl_FragColor = vec4(pixel, mixed, 1.0); }";
     }
 
     #[test]
+    fn motion_blur_reads_the_last_frame() -> Result<(), Box<dyn std::error::Error>> {
+        let source = "#version 120
+uniform sampler2D colortex0; uniform sampler2D depthtex0;
+uniform mat4 gbufferModelViewInverse; uniform mat4 gbufferProjectionInverse;
+uniform mat4 gbufferPreviousModelView; uniform mat4 gbufferPreviousProjection;
+uniform vec3 cameraPosition; uniform vec3 previousCameraPosition;
+varying vec2 texcoord;
+const int SAMPLES = 6;
+void main() {
+/* DRAWBUFFERS:0 */
+    float depth = texture2D(depthtex0, texcoord).x;
+    vec4 now = vec4(vec3(texcoord, depth) * 2.0 - 1.0, 1.0);
+    vec4 at = gbufferProjectionInverse * now;
+    at = gbufferModelViewInverse * vec4(at.xyz / at.w, 1.0);
+    at.xyz += cameraPosition - previousCameraPosition;
+    vec4 before = gbufferPreviousProjection * (gbufferPreviousModelView * at);
+    vec2 speed = clamp((now.xy - before.xy / before.w) * 0.02, -0.05, 0.05);
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < SAMPLES; i++) {
+        vec2 uv = clamp(texcoord - speed * float(i), 0.0, 1.0);
+        sum += texture2D(colortex0, uv).rgb;
+    }
+    gl_FragData[0] = vec4(sum / float(SAMPLES), 1.0);
+}";
+        let pack = compile(&[("composite1.fsh", source)], &CompileOptions::default())?;
+        let program = pack.programs.first().ok_or("no program")?;
+        assert_eq!(program.program.name(), "composite1");
+        assert!(program.warnings.is_empty(), "{:?}", program.warnings);
+        let wgsl = &program.fragment_wgsl;
+        // With the dot, since the struct always has all fields.
+        for field in [
+            "gbuffer_previous_model_view",
+            "gbuffer_previous_projection",
+            "prev_camera_pos",
+        ] {
+            assert!(wgsl.contains(&format!(".{field}")), "{field}: {wgsl}");
+        }
+        let module =
+            naga::front::wgsl::parse_str(wgsl).map_err(|error| error.emit_to_string(wgsl))?;
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .map_err(|error| error.emit_to_string(wgsl))?;
+        Ok(())
+    }
+
+    #[test]
     fn programs_have_names_and_an_order() {
         let order = [
             "shadow",

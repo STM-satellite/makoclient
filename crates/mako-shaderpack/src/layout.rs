@@ -164,6 +164,10 @@ pub struct MakoPackGlobals {
     pub shadow_extra: [f32; 4],
     /// The pack's own uniforms, by [`CustomUniformSlot::slot`].
     pub custom_uniforms: [[f32; 4]; CUSTOM_UNIFORM_SLOTS],
+    /// Last frame's `view`.
+    pub gbuffer_previous_model_view: [[f32; 4]; 4],
+    /// Last frame's `proj`. Depth from 0 to 1, like `proj`.
+    pub gbuffer_previous_projection: [[f32; 4]; 4],
 }
 
 /// How many `uniform.<type>.<name>` lines of `shaders.properties` have room in the block.
@@ -273,6 +277,8 @@ layout(set = 0, binding = 0, std140) uniform MakoPackGlobals {
     vec4 shadow_params;
     vec4 shadow_extra;
     vec4 mako_custom[64];
+    mat4 gbuffer_previous_model_view;
+    mat4 gbuffer_previous_projection;
 } mako;
 ";
 
@@ -598,6 +604,8 @@ pub struct PackProperties {
     pub shadow_translucent: Option<bool>,
     pub shadow_entities: Option<bool>,
     pub shadow_block_entities: Option<bool>,
+    /// The game's round shadows, not the shadow map: see [`PackProperties::effective_entity_shadow`].
+    pub entity_shadow: Option<bool>,
 }
 
 impl PackProperties {
@@ -605,6 +613,12 @@ impl PackProperties {
     pub fn blend(&self, program: &str, buffer: u8) -> Option<BlendOverride> {
         let get = |buffer| self.blend.get(&(program.to_owned(), buffer)).copied();
         get(Some(buffer)).or_else(|| get(None))
+    }
+
+    /// Whether the game's round shadows under entities are drawn. Without a word from the pack, only if it has
+    /// no shadow map to take their place.
+    pub fn effective_entity_shadow(&self, has_shadow_program: bool) -> bool {
+        self.entity_shadow.unwrap_or(!has_shadow_program)
     }
 }
 
@@ -627,6 +641,7 @@ mod tests {
             shadow_model_view shadow_model_view_inv shadow_proj shadow_proj_inv shadow_params shadow_extra);
         let custom = offset_of!(MakoPackGlobals, custom_uniforms);
         rust.push(("mako_custom", custom as u32));
+        rust.extend(offsets!(gbuffer_previous_model_view gbuffer_previous_projection));
         let source = format!(
             "#version 450 core\n{GLOBALS_GLSL}void main() {{ gl_Position = mako.camera_pos; }}"
         );
@@ -651,7 +666,7 @@ mod tests {
             .collect();
         assert_eq!(glsl, rust);
         assert_eq!(u64::from(block.1), GLOBALS_SIZE);
-        assert_eq!(GLOBALS_SIZE, 2144);
+        assert_eq!(GLOBALS_SIZE, 2272);
         // The part WGSL packs already use.
         assert_eq!(offset_of!(MakoPackGlobals, camera_pos), 256);
         assert_eq!(offset_of!(MakoPackGlobals, env), 336);
@@ -661,6 +676,10 @@ mod tests {
         assert_eq!(offset_of!(MakoPackGlobals, shadow_model_view), 832);
         assert_eq!(offset_of!(MakoPackGlobals, shadow_extra), 1104);
         assert_eq!(custom, 1120);
+        let previous = offset_of!(MakoPackGlobals, gbuffer_previous_model_view);
+        assert_eq!(previous, 2144);
+        let previous = offset_of!(MakoPackGlobals, gbuffer_previous_projection);
+        assert_eq!(previous, 2208);
         Ok(())
     }
 

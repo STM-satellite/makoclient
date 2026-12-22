@@ -24,7 +24,7 @@ use crate::first_person::{
 };
 use crate::frame_arena::FrameArena;
 use crate::frame_uniforms::FrameUniforms;
-use crate::glsl::{GlslFrame, GlslPipeline, Parts, Sources, StockLayouts};
+use crate::glsl::{GlslFrame, GlslPipeline, Parts, Sources, StockLayouts, draws_blob_shadows};
 use crate::gpu_timing::{GpuFrame, GpuTimer, GpuTimings, Readback, Section, TimingMode};
 use crate::lod::{LodRenderer, LodStats};
 use crate::lod_layout::{FarDetail, LodConfig, lod_cull_projection, lod_projection};
@@ -2102,6 +2102,9 @@ impl Renderer {
             .map(|shaders| shaders.scene_color().clone());
         let world_view = shader_scene.as_ref().unwrap_or(unshaded_view);
         let run_glsl = self.glsl.is_some() && !self.panorama_active;
+        let running = self.glsl.as_ref().filter(|_| run_glsl);
+        let rules = running.and_then(GlslPipeline::blob_shadow_rules);
+        let blob_shadows = self.entity_shadows && draws_blob_shadows(rules);
         let aspect = self.config.width as f32 / self.config.height as f32;
         let bob = view_roll(self.view_roll)
             * camera_bob(self.view_bobbing, self.view_bob)
@@ -2264,7 +2267,7 @@ impl Renderer {
             sun,
             self.sky_state.dimension == Dimension::Overworld,
         );
-        if self.entity_shadows {
+        if blob_shadows {
             self.shadow_renderer.prepare(
                 &mut self.frame_uniforms,
                 &mut self.frame_arena,
@@ -2441,7 +2444,7 @@ impl Renderer {
                     world: &mut self.world,
                     sky: &self.sky,
                     boxes: &self.box_renderer,
-                    shadows: self.entity_shadows.then_some(&self.shadow_renderer),
+                    shadows: blob_shadows.then_some(&self.shadow_renderer),
                     entities: &self.entity_renderer,
                     entities_v774: &self.entities_v774_renderer,
                     tiles: &self.tiles,
@@ -2539,7 +2542,7 @@ impl Renderer {
                 timer.mark(&mut pass, Section::Sky);
             }
             self.box_renderer.draw(&mut pass);
-            if self.entity_shadows {
+            if blob_shadows {
                 self.shadow_renderer.draw(&mut pass);
             }
             // 1.21.11 bodies first: its name tags live in the shared entity
@@ -3542,7 +3545,7 @@ void main() { gl_FragColor = texture2D(colortex0, uv); }";
             rgba: texel.repeat((side * side) as usize),
         };
         let mut clouds = image(256, [255; 4]);
-        for (n, texel) in clouds.rgba.chunks_exact_mut(4).enumerate() {
+        for (n, texel) in clouds.rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             texel[3] = if (n / 4 + n / 1024) % 2 == 0 { 255 } else { 0 };
         }
         assert!(renderer.set_cloud_texture(&clouds));
@@ -3729,14 +3732,14 @@ separateAo=true\noldLighting=false\noldHandLight=false";
         let renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
         let (plain, mipmapped) = run_mipmapped(renderer)?;
         let average = |image: &Image, channel: usize| {
-            let texels = image.rgba.chunks_exact(4);
+            let texels = image.rgba.as_chunks::<4>().0.iter();
             let count = texels.len() as f32;
             texels.map(|texel| f32::from(texel[channel])).sum::<f32>() / count
         };
         for channel in 0..3 {
             let expected = average(&plain, channel);
             assert!(expected > 10.0, "the screen is black");
-            for texel in mipmapped.rgba.chunks_exact(4) {
+            for texel in mipmapped.rgba.as_chunks::<4>().0 {
                 let found = f32::from(texel[channel]);
                 assert!((found - expected).abs() < 3.0, "{found} is not {expected}");
             }
@@ -4307,7 +4310,7 @@ void main() { gl_FragColor = vec4(vec3(renderStage == MC_RENDER_STAGE_TERRAIN_TR
             floor_below(&mut renderer, id, 66);
             renderer.set_shaders(shader_frame(pack(extra)?));
             assert_eq!(renderer.shader_error(), None);
-            let mut camera = camera.clone();
+            let mut camera = camera;
             camera.position.y = 64.0;
             let image = settled(&mut renderer, &camera)?;
             let shown = pixel(&image, &camera, below)?;
@@ -4403,7 +4406,7 @@ void main() { gl_FragColor = texture2D(texture, uv) * tint; }";
             let expected = (level * 16.0 + 8.0) / 256.0 * 255.0;
             assert!((f32::from(*shown) - expected).abs() < 3.0, "{entity:?}");
         }
-        let mut camera = camera.clone();
+        let mut camera = camera;
         camera.position.y = 64.0;
         let image = settled(&mut renderer, &camera)?;
         let below = pixel(&image, &camera, Vec3::new(8.5, 61.0, 8.5))?;
@@ -4600,7 +4603,7 @@ texture.gbuffers.noisetex=tex/b.png\n";
         let mut renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
         renderer.resize(320, 240);
         let camera = furnish(&mut renderer);
-        let mut up = camera.clone();
+        let mut up = camera;
         (up.yaw, up.pitch) = (-std::f32::consts::FRAC_PI_2, 0.7);
         let mut shot = |name: &str, frame| {
             let camera = if name.starts_with("up") { &up } else { &camera };

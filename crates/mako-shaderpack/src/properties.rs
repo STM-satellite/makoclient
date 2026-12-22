@@ -266,6 +266,7 @@ fn pack_properties(entries: &BTreeMap<String, String>) -> PackProperties {
                 "shadowTranslucent" => &mut pack.shadow_translucent,
                 "shadowEntities" => &mut pack.shadow_entities,
                 "shadowBlockEntities" => &mut pack.shadow_block_entities,
+                "entityShadow" => &mut pack.entity_shadow,
                 _ => continue,
             };
             *field = value.parse().ok();
@@ -897,6 +898,27 @@ mod tests {
         let (on, off) = (Some(true), Some(false));
         assert_eq!(read, [off, on, off, on, off, on, on, off, on, None]);
         assert_eq!(Properties::parse(&[]).pack, PackProperties::default());
+        Ok(())
+    }
+
+    #[test]
+    fn round_entity_shadows() -> Result<(), Box<dyn std::error::Error>> {
+        // The setting, then whether they are drawn with and without a shadow program.
+        for (text, setting, with, without) in [
+            ("entityShadow=true", Some(true), true, true),
+            ("entityShadow = false", Some(false), false, false),
+            ("", None, false, true),
+            ("entityShadow=maybe", None, false, true),
+            // Another setting.
+            ("shadowEntities=true", None, false, true),
+        ] {
+            let pack = Properties::parse(&lines(text)?).pack;
+            assert_eq!(pack.entity_shadow, setting, "{text}");
+            assert_eq!(pack.effective_entity_shadow(true), with, "{text}");
+            assert_eq!(pack.effective_entity_shadow(false), without, "{text}");
+        }
+        let pack = Properties::parse(&lines("entityShadow=true")?).pack;
+        assert_eq!(pack.shadow_entities, None);
         Ok(())
     }
 

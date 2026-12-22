@@ -167,6 +167,9 @@ struct Last {
     feet: DVec3,
     wetness: f32,
     eye_brightness: [f32; 2],
+    /// `MakoPackGlobals::view`, so relative to `cameraPosition`.
+    view: Mat4,
+    proj: Mat4,
 }
 
 fn fog_mode_of(shape: FogShape) -> FogMode {
@@ -253,11 +256,17 @@ impl GlslFrame<'_> {
         let env = self.environment;
         let light = self.player.eye_light;
         let eye_brightness = light.map(|level| f32::from(level.min(15)) * 16.0);
+        // `view` is relative to the origin, but a pack's gbufferModelView is relative to cameraPosition.
+        let view =
+            self.view * Mat4::from_translation((self.feet - self.origin.as_dvec3()).as_vec3());
+        // On the first frame nothing has moved.
         let last = history.last.unwrap_or(Last {
             seconds: self.seconds,
             feet: self.feet,
             wetness: env.weather.rain,
             eye_brightness,
+            view,
+            proj: self.proj,
         });
         let passed = (self.seconds - last.seconds).max(0.0) as f32;
         let delta = frame_time((self.seconds - last.seconds) as f32);
@@ -280,11 +289,10 @@ impl GlslFrame<'_> {
             feet: self.feet,
             wetness,
             eye_brightness: smooth,
+            view,
+            proj: self.proj,
         });
 
-        // `view` is relative to the origin, but a pack's gbufferModelView is relative to cameraPosition.
-        let view =
-            self.view * Mat4::from_translation((self.feet - self.origin.as_dvec3()).as_vec3());
         let camera = wrap(self.feet);
         // The step since the last frame stays right where the position wraps.
         let previous = camera - (self.feet - last.feet).as_vec3();
@@ -366,6 +374,8 @@ impl GlslFrame<'_> {
             shadow_params: config.params(),
             shadow_extra: extra(RenderStage::None),
             custom_uniforms: [[0.0; 4]; CUSTOM_UNIFORM_SLOTS],
+            gbuffer_previous_model_view: last.view.to_cols_array_2d(),
+            gbuffer_previous_projection: last.proj.to_cols_array_2d(),
         };
         if !history.custom.is_empty() {
             let climate = biome_climate(self.player.biome);
@@ -406,6 +416,9 @@ impl GlslFrame<'_> {
 mod tests {
     use std::mem::offset_of;
 
+    use mako_shaderpack::layout::GLOBALS_SIZE;
+
+    use super::super::GLOBALS_STRIDE;
     use super::*;
     use crate::daylight::{SkyState, WeatherView};
     use crate::shader_pipeline::MakoPackGlobals as Native;
@@ -551,6 +564,85 @@ mod tests {
         let night = frame(&night).globals((640, 480), &ShadowConfig::default(), &mut history)[0];
         assert_eq!(night.shadow_light_pos, night.moon_pos);
         assert!(night.time[3] > 0.5);
+    }
+
+    #[test]
+    fn globals_fill_their_stride() {
+        assert_eq!(GLOBALS_SIZE, 2272);
+        assert_eq!(GLOBALS_SIZE.next_multiple_of(256), GLOBALS_STRIDE);
+    }
+
+    #[test]
+    fn previous_matrices_are_those_of_the_frame_before() {
+        let env = environment(6000.0);
+        let (size, config) = ((640, 480), ShadowConfig::default());
+        let mut input = frame(&env);
+        let mut history = History::default();
+        let first = input.globals(size, &config, &mut history);
+        input.view = Mat4::from_rotation_y(0.2) * input.view;
+        input.proj = Mat4::perspective_rh(1.0, 1.5, 0.05, 1000.0);
+        input.feet += DVec3::new(0.25, 0.5, -0.75);
+        let second = input.globals(size, &config, &mut history);
+        input.view = Mat4::from_rotation_x(-0.1) * input.view;
+        input.proj = Mat4::perspective_rh(0.8, 1.5, 0.05, 1000.0);
+        input.feet.x += 1.0;
+        let third = input.globals(size, &config, &mut history);
+        // A pack that was just loaded has no frame before this one.
+        let reloaded = input.globals(size, &config, &mut History::new(CustomUniforms::default()));
+        assert_ne!(first[0].view, second[0].view);
+        assert_ne!(first[0].proj, second[0].proj);
+        assert_ne!(second[0].view, third[0].view);
+        assert_ne!(second[0].proj, third[0].proj);
+        for (made, before) in [
+            (&first, &first[0]),
+            (&second, &first[0]),
+            (&third, &second[0]),
+            (&reloaded, &third[0]),
+        ] {
+            assert_eq!(made.len(), SLOTS.len());
+            for globals in made {
+                assert_eq!(globals.gbuffer_previous_model_view, before.view);
+                assert_eq!(globals.gbuffer_previous_projection, before.proj);
+            }
+        }
+        assert_eq!(first[0].prev_camera_pos, first[0].camera_pos);
+        assert_ne!(second[0].prev_camera_pos, second[0].camera_pos);
+        assert_eq!(reloaded[0].prev_camera_pos, reloaded[0].camera_pos);
+    }
+
+    #[test]
+    fn what_stands_still_is_reprojected_to_where_it_was() {
+        let env = environment(6000.0);
+        let (size, config) = ((640, 480), ShadowConfig::default());
+        let mut history = History::default();
+        // The step between the frames crosses the wrap of cameraPosition, and the origin moves along.
+        let mut before = frame(&env);
+        before.feet.x -= 2.0;
+        before.origin.x -= 2;
+        let mut now = frame(&env);
+        now.view = Mat4::from_rotation_x(0.2)
+            * Mat4::from_rotation_y(0.8)
+            * Mat4::from_translation(-now.eye);
+        now.proj = Mat4::perspective_rh(1.0, 1.5, 0.05, 1000.0);
+        let first = before.globals(size, &config, &mut history)[0];
+        let second = now.globals(size, &config, &mut history)[0];
+        assert!((first.camera_pos[0] - second.camera_pos[0]).abs() > 1000.0);
+
+        let in_view = Vec3::new(1.0, -0.5, -8.0);
+        let vertex = before.view.inverse().transform_point3(in_view);
+        let world = before.origin.as_dvec3() + vertex.as_dvec3();
+        let expected = before.proj.project_point3(in_view);
+        // As a pack does it: from the depth buffer to the player, and from there to the last frame.
+        let vertex = (world - now.origin.as_dvec3()).as_vec3();
+        let screen = (now.proj * now.view).project_point3(vertex);
+        let player = point(second.view_inv, point(second.proj_inv, screen));
+        let camera = |position: [f32; 4]| Vec4::from(position).truncate();
+        let step = camera(second.camera_pos) - camera(second.prev_camera_pos);
+        let previous = point(second.gbuffer_previous_model_view, player + step);
+        assert!(previous.abs_diff_eq(in_view, 1e-2), "{previous}");
+        let found = point(second.gbuffer_previous_projection, previous);
+        assert!(found.abs_diff_eq(expected, 1e-3), "{found} {expected}");
+        assert!(!screen.abs_diff_eq(expected, 1e-2));
     }
 
     #[test]
