@@ -498,6 +498,7 @@ pub struct LocalPlayer {
     view_bob: ViewBob,
     /// The field of view modifier before and after the last tick.
     fov: [f32; 2],
+    sleep_ticks: u8,
     fov_effects: f32,
     #[cfg(feature = "dev")]
     shot_partial: Option<f32>,
@@ -1078,6 +1079,7 @@ impl LocalPlayer {
             score: 0,
             view_bob: ViewBob::default(),
             fov: [1.0; 2],
+            sleep_ticks: 0,
             fov_effects: 1.0,
             #[cfg(feature = "dev")]
             shot_partial: None,
@@ -1371,6 +1373,15 @@ impl LocalPlayer {
 
     pub fn sleeping(&self) -> bool {
         self.bed.is_some()
+    }
+
+    /// How dark a sleeper's picture is: it closes to 220/255 over 100 ticks (measured).
+    pub fn sleep_darkness(&self) -> f32 {
+        if self.sleeping() {
+            f32::from(self.sleep_ticks) / 100.0 * (220.0 / 255.0)
+        } else {
+            0.0
+        }
     }
 
     pub fn score(&self) -> i32 {
@@ -2839,6 +2850,11 @@ impl LocalPlayer {
         out: &mut Vec<Outgoing>,
     ) {
         self.tick_fov();
+        self.sleep_ticks = if self.sleeping() {
+            (self.sleep_ticks + 1).min(100)
+        } else {
+            0
+        };
         if self.loading {
             // The real client does not move the player while the screen is up: its motion and
             // ground flag stay as the Respawn left them (`1.21.11-dimension` traces, motion 0.0

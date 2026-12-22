@@ -1333,8 +1333,8 @@ impl ChatOverlay {
         input.completion = Some(completion);
     }
 
-    /// Opens or closes the input from the dev shot harness; does nothing when it already is so.
-    #[cfg(feature = "dev")]
+    /// Opens or closes the input for a sleeping player and the dev shot harness; does nothing
+    /// when it already is so.
     pub fn hold_open(&mut self, open: bool, now: Instant) {
         if open && self.input.is_none() {
             self.open("", now);

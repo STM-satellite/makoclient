@@ -246,18 +246,8 @@ pub fn draw_bed(ui: &mut Ui, cursor: (f32, f32), translation: Option<&str>) {
     let (w, h) = ui.size();
     let rect = bed_button(w, h);
     let hover = rect.contains(cursor);
-    let fill = rgba(if hover { 0x4a4a4a } else { 0x3a3a3a }, 0.8);
-    ui.rect(rect.x, rect.y, rect.w, rect.h, fill, 0.0);
     let label = translation.unwrap_or("Leave Bed");
-    let label_width = ui.text_width(label, LABEL_SIZE, Weight::Regular);
-    ui.text(
-        rect.x + ((rect.w - label_width) / 2.0).floor(),
-        rect.y + ((rect.h - ui.line_height(LABEL_SIZE)) / 2.0).floor(),
-        label,
-        LABEL_SIZE,
-        Weight::Regular,
-        rgb(if hover { HOVER } else { TEXT }),
-    );
+    crate::v774_options::draw_button(ui, rect, label, true, hover, 0xffffff);
 }
 
 #[cfg(test)]

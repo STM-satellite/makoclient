@@ -114,6 +114,8 @@ const ICON_NUDGE: f32 = 0.125;
 /// (wiki sound name; volume 10 as in the task brief, not measured: sounds are not in the trace).
 const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
 const TRIDENT_RETURN_VOLUME: f32 = 10.0;
+/// The colour a sleeper's picture darkens to (measured).
+const SLEEP_SHADE: u32 = 0x101020;
 
 /// The id of the offline player `MakoOracle` (the oracle runs with `--username MakoOracle`) the oracle client plays as: the player a build
 /// without a session is drawn as, so its default skin is the real one's.
@@ -2700,6 +2702,8 @@ impl Game {
         if slept != self.local.sleeping() {
             // The cursor is free for the "Leave Bed" button, and comes back to the game only
             // when no screen wants it.
+            // The chat line stays open in bed, as the real client's sleeping screen has it.
+            self.chat.hold_open(!slept, Instant::now());
             if !slept {
                 self.set_grab(false);
             } else if !self.screen_wants_mouse() {
@@ -4351,6 +4355,7 @@ impl Game {
         let hand_visible = self.in_world_view()
             && !self.hud_hidden
             && first_person
+            && !self.local.sleeping()
             && !zoom_hides_hand
             && self.local.has_hand();
         let fire_overlay = self.in_world_view() && first_person && self.local.fire_overlay();
@@ -4664,7 +4669,9 @@ impl Game {
                 })
                 .map(|v| v.2);
             self.entities.set_own_ride_yaw(boat_yaw);
-            self.entities.set_own(third_person.then(|| {
+            // A sleeper sees the own body lying in the bed, also in first person.
+            let own_shown = third_person || (self.in_world_view() && self.local.sleeping());
+            self.entities.set_own(own_shown.then(|| {
                 Self::own_view(
                     &self.local,
                     &self.world,
@@ -5644,6 +5651,12 @@ impl Game {
                 self.cursor.0 / scale.max(1.0),
                 self.cursor.1 / scale.max(1.0),
             );
+            // In bed the picture darkens over the HUD; the chat and the button stay bright.
+            let dusk = self.local.sleep_darkness();
+            if dusk > 0.0 {
+                let (width, height) = ui.size();
+                ui.rect(0.0, 0.0, width, height, mako_render::rgba(SLEEP_SHADE, dusk), 0.0);
+            }
             if !self.hud_hidden {
                 self.titles.draw(ui);
             }
@@ -6701,7 +6714,8 @@ impl Game {
                 }
             }
         }
-        self.chat.hold_open(frame.chat, now);
+        self.chat
+            .hold_open(frame.chat || self.local.sleeping(), now);
         if frame.vanilla_chat_types {
             self.chat.set_chat_formats(ChatFormat::vanilla_list());
         }
@@ -8227,6 +8241,11 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if self.chat.is_open() {
+                    let sleeping = self.local.sleeping();
+                    if pressed && sleeping && code == KeyCode::Escape {
+                        self.leave_bed(2);
+                        return;
+                    }
                     if pressed {
                         let outcome = self.chat.key(
                             code,
