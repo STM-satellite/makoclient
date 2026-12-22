@@ -200,7 +200,7 @@ impl Consent {
     }
 }
 
-/// The resource pack format of 1.21.11 (minecraft.wiki, Pack format).
+/// The resource pack format of 1.21.11 (`pack_version` in the client jar's `version.json`).
 const PACK_FORMAT: (u32, u32) = (75, 0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

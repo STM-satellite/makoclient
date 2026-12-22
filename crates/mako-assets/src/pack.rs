@@ -85,8 +85,10 @@ impl PackInfo {
             .unwrap_or(0)
     }
 
-    /// `min_format` and `max_format`, else `supported_formats` (a number, `[min, max]` or
-    /// `{min_inclusive, max_inclusive}`), else `pack_format` alone (minecraft.wiki, pack.mcmeta).
+    /// The fields and their shapes are those of the Minecraft Wiki's "Pack.mcmeta" page:
+    /// `min_format` and `max_format`, `supported_formats` (a number, `[min, max]` or
+    /// `{min_inclusive, max_inclusive}`) and `pack_format`. Which wins when a pack has several
+    /// is our choice, in that order.
     fn formats(&self) -> Option<((u32, u32), (u32, u32))> {
         let number = |value: &Value| value.as_u64().and_then(|n| u32::try_from(n).ok());
         let version = |value: &Value, minor: u32| match value {
