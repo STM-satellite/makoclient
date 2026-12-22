@@ -18,15 +18,15 @@
     "kind": "links",
     "links": [
      {
-      "label": "A very long server link label that cannot fit on the three hundred and ten pixel wide button of the list at all, end",
+      "label": "A server link label just barely over the width of the button i",
       "url": "https://example.com/long"
      },
      {
-      "label": "A server link label that is a little too long for the wide button, by a fair bit",
+      "label": "A server link label just barely over the width of the button xy",
       "url": "https://example.com/medium"
      },
      {
-      "label": "A server link label just barely over the width of the button",
+      "label": "A server link label just barely over the width of the button abcdefg",
       "url": "https://example.com/slight"
      },
      {
