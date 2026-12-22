@@ -1,0 +1,18 @@
+# target: control-swim
+# Knockback that arrives right after a tick without a position packet: the Bot bobs in the pool, so at the top of every rise it moves less than 0.03 in a tick, and the Target keeps hitting it. tools/grim-lag-proxy.py (velocity mode) times the velocity.
+chat /effect Bot clear
+3
+chat /effect Bot 11 100000 4
+3
+chat /clear Bot
+3
+chat /tp Bot 212.5 128 200.5 90 0
+40
+repeat 1001
+repeat 10
+4 jump aim=player
+10 aim=player
+end
+chat /tp Bot 212.5 128 200.5 90 0
+10
+end

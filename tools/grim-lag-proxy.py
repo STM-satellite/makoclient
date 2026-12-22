@@ -5,8 +5,8 @@ It only delays; it never drops, reorders or changes a byte.
 
 attr:     hold the player's own Entity Properties for --delay ms, so it reaches the client one
           tick after the packets sent before it.
-velocity: hold the player's own Entity Velocity until the client has moved and then sent a
-          movement packet without a position (a tick below the 0.03 send threshold).
+velocity: hold the player's own Entity Velocity until the client, rising or sinking slowly, sends
+          a movement packet without a position (a tick below the 0.03 send threshold).
 """
 import argparse
 import collections
@@ -136,7 +136,7 @@ class Session:
             self.skips = 0
             return
         self.skips += 1
-        if self.skips == 1 and len(self.positions) == 2 and self.positions[0] != self.positions[1]:
+        if self.skips == 1 and len(self.positions) == 2 and 0 < abs(self.positions[1][1] - self.positions[0][1]) < 0.07:
             self.skip_seen.set()
 
     def from_client(self):
