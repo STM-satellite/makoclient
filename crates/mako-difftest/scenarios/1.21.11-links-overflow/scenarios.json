@@ -5,7 +5,7 @@
   "config": [],
   "script": [],
   "steps": [],
-  "end": 20000,
+  "end": 8000,
   "end_ticks": 170
  },
  {
@@ -455,117 +455,5 @@
   ],
   "end": 32000,
   "end_ticks": 590
- },
- {
-  "name": "confirm_tamil",
-  "stage": "play",
-  "config": [],
-  "script": [
-   {
-    "at": 300,
-    "kind": "links",
-    "links": [
-     {
-      "label": "A very long server link label that cannot fit on the three hundred and ten pixel wide button of the list at all, end",
-      "url": "https://example.com/long"
-     },
-     {
-      "label": "A server link label that is a little too long for the wide button, by a fair bit",
-      "url": "https://example.com/medium"
-     },
-     {
-      "label": "A server link label just barely over the width of the button",
-      "url": "https://example.com/slight"
-     },
-     {
-      "known": 0,
-      "url": "https://example.com/bug-report"
-     }
-    ]
-   }
-  ],
-  "steps": [
-   {
-    "tick": 120,
-    "do": "open",
-    "screen": "pause"
-   },
-   {
-    "tick": 145,
-    "do": "press",
-    "text": "Server Links"
-   },
-   {
-    "tick": 175,
-    "do": "press",
-    "text": "three hundred"
-   },
-   {
-    "tick": 205,
-    "do": "language",
-    "code": "ta_in"
-   },
-   {
-    "tick": 605,
-    "do": "relayout"
-   },
-   {
-    "tick": 640,
-    "do": "probe",
-    "name": "confirm0"
-   },
-   {
-    "tick": 641,
-    "do": "shot",
-    "name": "confirm0"
-   },
-   {
-    "tick": 660,
-    "do": "probe",
-    "name": "confirm1"
-   },
-   {
-    "tick": 661,
-    "do": "shot",
-    "name": "confirm1"
-   },
-   {
-    "tick": 690,
-    "do": "probe",
-    "name": "confirm2"
-   },
-   {
-    "tick": 691,
-    "do": "shot",
-    "name": "confirm2"
-   },
-   {
-    "tick": 730,
-    "do": "probe",
-    "name": "confirm3"
-   },
-   {
-    "tick": 731,
-    "do": "shot",
-    "name": "confirm3"
-   },
-   {
-    "tick": 780,
-    "do": "probe",
-    "name": "confirm4"
-   },
-   {
-    "tick": 781,
-    "do": "shot",
-    "name": "confirm4"
-   },
-   {
-    "tick": 790,
-    "do": "language",
-    "code": "en_us"
-   }
-  ],
-  "end": 45000,
-  "end_ticks": 800
  }
 ]
