@@ -136,5 +136,13 @@
    "pitch": 80.0,
    "yaw": 0.0
   }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "item replace entity @p armor.chest with minecraft:elytra"
+   ]
+  }
  ]
 }
