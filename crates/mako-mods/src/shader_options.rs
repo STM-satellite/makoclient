@@ -242,6 +242,18 @@ impl PackOptions {
         self.change(&OptionValues::new());
     }
 
+    /// Goes back to the pack's default for one option. Returns whether that changed anything.
+    pub fn reset_option(&mut self, name: &str) -> bool {
+        let mut values = self.values.clone();
+        values.remove(name).is_some() && self.change(&values)
+    }
+
+    /// Goes back to the values saved last.
+    pub fn discard(&mut self) {
+        let saved = self.saved.clone();
+        self.change(&saved);
+    }
+
     /// Writes the values to `<pack>.txt` in the packs folder.
     pub fn save(&mut self, dir: &Path) -> std::io::Result<()> {
         save_option_values(dir, self.pack.name(), &self.values)?;
@@ -364,6 +376,48 @@ mod tests {
         again.save(dir.path()).unwrap();
         let reset = PackOptions::open(dir.path(), "glow").unwrap().unwrap();
         assert_eq!(reset.value("SIZE"), Some("2"));
+    }
+
+    #[test]
+    fn one_option_goes_back_to_its_default() {
+        let (dir, mut options) = full();
+        assert!(!options.reset_option("SIZE") && !options.reset_option("NOPE"));
+        assert!(options.set("SIZE", "4") && options.set("GLOW", "true"));
+        assert!(options.has_screen("EXTRA"));
+        assert!(options.reset_option("GLOW"));
+        assert!(!options.has_screen("EXTRA"), "the screens follow");
+        assert_eq!(options.value("GLOW"), Some("false"));
+        assert_eq!(options.value("SIZE"), Some("4"), "the others stay");
+        assert!(options.unsaved());
+        assert!(options.reset_option("SIZE"));
+        assert!(!options.unsaved(), "nothing was saved either");
+
+        options.set("SIZE", "4");
+        options.save(dir.path()).unwrap();
+        assert!(options.reset_option("SIZE") && options.unsaved());
+        let text = std::fs::read_to_string(dir.path().join("glow.txt")).unwrap();
+        assert_eq!(text, "SIZE=4\n", "only saving writes the file");
+    }
+
+    #[test]
+    fn discard_goes_back_to_what_was_saved() {
+        let (dir, mut options) = full();
+        options.set("SIZE", "4");
+        options.save(dir.path()).unwrap();
+        options.set("SIZE", "1");
+        options.set("GLOW", "true");
+        assert!(options.unsaved() && options.has_screen("EXTRA"));
+        options.discard();
+        assert!(!options.unsaved() && !options.has_screen("EXTRA"));
+        assert_eq!(options.value("SIZE"), Some("4"));
+        assert_eq!(options.value("GLOW"), Some("false"));
+
+        options.reset();
+        assert!(options.unsaved());
+        options.discard();
+        assert_eq!(options.value("SIZE"), Some("4"));
+        let text = std::fs::read_to_string(dir.path().join("glow.txt")).unwrap();
+        assert_eq!(text, "SIZE=4\n");
     }
 
     #[test]

@@ -1,13 +1,16 @@
 //! The settings of the picked shader pack, on the screens the pack describes. Changes are shown at once; the pack is
 //! only built again when the player applies them.
 
+use mako_inventory::text_edit::{Clipboard, EditKey, TextEdit};
 use mako_mods::shader_options::{OptionKind, PackOptions, ScreenEntry};
 use mako_render::{Ui, Weight, rgb};
+use winit::keyboard::KeyCode;
 
 use super::shaders::{ShaderPanel, shader_packs_dir};
 use super::{
-    GAP, Help, Hit, ModMenu, ROW_GAP, ROW_H, SLIDER_H, SWITCH_H, SWITCH_W, SliderTarget, TEXT,
-    chevron_right, fit, outline,
+    GAP, Help, Hit, MAX_SEARCH_CHARS, ModMenu, ROW_GAP, ROW_H, SLIDER_H, SWITCH_H, SWITCH_W,
+    SliderTarget, TEXT, TextBox, centered_text, chevron_right, close_icon, fit, outline,
+    search_icon, search_query,
 };
 use crate::mods::Mods;
 use crate::widgets::Rect;
@@ -21,6 +24,37 @@ const LABEL: f32 = 5.6;
 const VALUE: f32 = 5.0;
 const CUSTOM: &str = "Custom";
 const PROFILE: &str = "Profile";
+const MAIN: &str = "Main";
+const CRUMB: &str = " > ";
+const TITLE: f32 = 6.4;
+
+/// The search box above the options.
+pub(super) struct OptionSearch {
+    edit: TextEdit,
+    text: String,
+    query: String,
+    focused: bool,
+    /// How far the screen was scrolled before the results took its place.
+    before: f32,
+}
+
+impl Default for OptionSearch {
+    fn default() -> Self {
+        Self {
+            edit: TextEdit::new(MAX_SEARCH_CHARS),
+            text: String::new(),
+            query: String::new(),
+            focused: false,
+            before: 0.0,
+        }
+    }
+}
+
+impl OptionSearch {
+    fn active(&self) -> bool {
+        !self.query.is_empty()
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PackHit {
@@ -28,6 +62,9 @@ pub(super) enum PackHit {
     Back,
     Apply,
     Reset,
+    Discard,
+    Search,
+    SearchClear,
     Profile(i8),
     /// The place of the button on the open screen.
     Screen(usize),
@@ -48,7 +85,13 @@ impl PackHit {
             Self::Profile(_) => Some(PackHelp::Profile),
             Self::Screen(place) => Some(PackHelp::Screen(place)),
             Self::Option(option, _) => Some(PackHelp::Option(option)),
-            Self::Open | Self::Back | Self::Apply | Self::Reset => None,
+            Self::Open
+            | Self::Back
+            | Self::Apply
+            | Self::Reset
+            | Self::Discard
+            | Self::Search
+            | Self::SearchClear => None,
         }
     }
 }
@@ -67,6 +110,21 @@ fn plain(text: &str) -> String {
     plain
 }
 
+/// The trail in the room there is. The screens passed first go first, as the last one is where the player is.
+fn fit_trail(ui: &mut Ui, crumbs: &[String], max: f32) -> String {
+    for skipped in 0..crumbs.len() {
+        let mut text = crumbs[skipped..].join(CRUMB);
+        if skipped > 0 {
+            text = format!("...{CRUMB}{text}");
+        }
+        if ui.text_width(&text, TITLE, Weight::SemiBold) <= max {
+            return text;
+        }
+    }
+    let last = crumbs.last().map_or("", String::as_str);
+    fit(ui, last, TITLE, Weight::SemiBold, max)
+}
+
 impl ShaderPanel {
     pub(super) fn has_options(&self) -> bool {
         self.options.is_some()
@@ -78,6 +136,41 @@ impl ShaderPanel {
 
     pub(super) fn leave_options(&mut self) {
         self.trail = None;
+        self.search = OptionSearch::default();
+    }
+
+    pub(super) fn search_focused(&self) -> bool {
+        self.options_open() && self.search.focused
+    }
+
+    pub(super) fn unfocus_search(&mut self) {
+        self.search.focused = false;
+    }
+
+    pub(super) fn reset_option(&mut self, option: usize) -> bool {
+        let name = self.option_at(option);
+        name.zip(self.options.as_mut())
+            .is_some_and(|(name, options)| options.reset_option(&name))
+    }
+
+    /// The titles of the screens the player went through, up to the open one.
+    fn breadcrumb(&self) -> Vec<String> {
+        let screens = self.trail.iter().flatten();
+        std::iter::once(MAIN.to_owned())
+            .chain(screens.map(|(name, _)| self.screen_label(name)))
+            .collect()
+    }
+
+    /// The options of the whole pack whose shown or real name has the searched text.
+    fn found(&self, options: &PackOptions) -> Vec<ScreenEntry> {
+        let query = self.search.query.as_str();
+        let has = |text: &str| text.to_lowercase().contains(query);
+        options
+            .defs()
+            .keys()
+            .filter(|name| has(name) || has(&self.option_label(name)))
+            .map(|name| ScreenEntry::Option(name.clone()))
+            .collect()
     }
 
     /// The open screen; `None` is the main one.
@@ -157,10 +250,77 @@ impl ShaderPanel {
 }
 
 impl ModMenu {
-    /// Goes to the screen before, or out of the options. `false` if they are not open.
+    fn refresh_pack_search(&mut self) {
+        let search = &mut self.shaders.search;
+        search.text = search.edit.text();
+        let query = search_query(&search.text);
+        self.focus = None;
+        if query == search.query {
+            return;
+        }
+        if !search.active() {
+            search.before = self.list_scroll.offset();
+        }
+        search.query = query;
+        if search.active() {
+            self.list_scroll.reset();
+        } else {
+            self.list_scroll.jump(search.before);
+        }
+    }
+
+    fn clear_pack_search(&mut self) {
+        self.shaders.search.edit.clear();
+        self.shaders.search.focused = false;
+        self.refresh_pack_search();
+    }
+
+    /// A key while the search box is focused. `false` if it is not one for the box.
+    pub(super) fn pack_search_key(&mut self, code: KeyCode, text: Option<&str>) -> bool {
+        let search = &mut self.shaders.search;
+        let changed = match code {
+            KeyCode::Escape | KeyCode::ShiftRight => return false,
+            KeyCode::Tab | KeyCode::ArrowUp | KeyCode::ArrowDown => {
+                search.focused = false;
+                return false;
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter => {
+                search.focused = false;
+                false
+            }
+            KeyCode::Backspace => search.edit.backspace(false),
+            _ => match text {
+                Some(text) => search.edit.insert(text),
+                None => return false,
+            },
+        };
+        if changed {
+            self.refresh_pack_search();
+        }
+        true
+    }
+
+    pub(super) fn edit_pack_search(
+        &mut self,
+        key: EditKey,
+        word: bool,
+        select: bool,
+        clipboard: &mut dyn Clipboard,
+    ) {
+        let edit = &mut self.shaders.search.edit;
+        if edit.apply(key, word, select, clipboard) {
+            self.refresh_pack_search();
+        }
+    }
+
+    /// Leaves the search, goes to the screen before, or out of the options. `false` if they are not open.
     pub(super) fn pack_options_back(&mut self) -> bool {
         if !self.shaders.options_open() {
             return false;
+        }
+        if self.shaders.search.focused || !self.shaders.search.edit.is_empty() {
+            self.clear_pack_search();
+            return true;
         }
         self.focus = None;
         let before = self.shaders.trail.as_mut().and_then(Vec::pop);
@@ -191,6 +351,14 @@ impl ModMenu {
                 }
                 self.apply_pack_options(mods);
             }
+            PackHit::Discard => {
+                if let Some(options) = &mut self.shaders.options {
+                    options.discard();
+                }
+                self.shaders.save_error = None;
+            }
+            PackHit::Search => self.shaders.search.focused = true,
+            PackHit::SearchClear => self.clear_pack_search(),
             PackHit::Profile(step) => {
                 if let Some(options) = &mut self.shaders.options {
                     options.step_profile(step * delta);
@@ -259,12 +427,56 @@ impl ModMenu {
             return;
         };
         self.pack_options_bar(ui, Rect::new(body.x, body.y, body.w, BAR_H), &options);
+        let search = Rect::new(body.x, body.y + BAR_H + ROW_GAP, body.w, BAR_H);
+        self.pack_options_search(ui, search);
         let status = Rect::new(body.x, body.y + body.h - ROW_H, body.w, ROW_H);
-        let top = body.y + BAR_H + GAP;
+        let top = search.y + search.h + GAP;
         let list = Rect::new(body.x, top, body.w, (status.y - ROW_GAP - top).max(0.0));
         self.pack_options_grid(ui, list, &options);
+        if options.unsaved() {
+            // Last, so that the keyboard focus stays on the option that was changed when this appears.
+            let discard = Self::discard_button(body);
+            self.button(ui, discard, Hit::Pack(PackHit::Discard), "Discard", false);
+        }
         self.shaders.options = Some(options);
         self.shader_status_row(ui, status, mods);
+    }
+
+    /// The place of the button, left of `Reset` and `Apply`.
+    fn discard_button(bar: Rect) -> Rect {
+        Rect::new(bar.x + bar.w - 168.0, bar.y, 54.0, BAR_H)
+    }
+
+    fn pack_options_search(&mut self, ui: &mut Ui, rect: Rect) {
+        let hit = Hit::Pack(PackHit::Search);
+        let outer = self.clip;
+        self.set_clip(ui, Some(rect));
+        let search = &self.shaders.search;
+        let filled = !search.edit.is_empty();
+        TextBox {
+            edit: &search.edit,
+            text: &search.text,
+            hint: "Search all options",
+            hovered: search.focused || self.is_hovered(hit) || self.is_focused(hit),
+            left: 20.0,
+            caret: search.focused,
+        }
+        .draw(ui, rect, &self.palette);
+        let middle = rect.y + rect.h / 2.0;
+        search_icon(ui, (rect.x + 10.0, middle - 0.5), 2.6, self.palette.muted);
+        self.push(rect, hit);
+        if filled {
+            let hit = Hit::Pack(PackHit::SearchClear);
+            let button = Rect::new(rect.x + rect.w - rect.h, rect.y, rect.h, rect.h);
+            let color = if self.is_hovered(hit) || self.is_focused(hit) {
+                rgb(TEXT)
+            } else {
+                self.palette.muted
+            };
+            close_icon(ui, (button.x + button.w / 2.0, middle), 2.4, color);
+            self.push(button, hit);
+        }
+        self.set_clip(ui, outer);
     }
 
     fn pack_options_bar(&mut self, ui: &mut Ui, bar: Rect, options: &PackOptions) {
@@ -275,19 +487,26 @@ impl ModMenu {
         self.button(ui, apply, Hit::Pack(PackHit::Apply), "Apply", changed);
         let reset = Rect::new(apply.x - 52.0, bar.y, 46.0, bar.h);
         self.button(ui, reset, Hit::Pack(PackHit::Reset), "Reset", false);
-        let title = match self.shaders.screen() {
-            Some(screen) => self.shaders.screen_label(screen),
-            None => "Pack options".to_owned(),
+        let end = if changed {
+            Self::discard_button(bar).x
+        } else {
+            reset.x
         };
         let x = back.x + back.w + 8.0;
-        let title = fit(ui, &title, 6.4, Weight::SemiBold, reset.x - 8.0 - x);
-        let y = bar.y + (bar.h - ui.line_height(6.4)) / 2.0;
-        ui.text(x, y, &title, 6.4, Weight::SemiBold, rgb(TEXT));
+        let title = fit_trail(ui, &self.shaders.breadcrumb(), end - 8.0 - x);
+        let y = bar.y + (bar.h - ui.line_height(TITLE)) / 2.0;
+        ui.text(x, y, &title, TITLE, Weight::SemiBold, rgb(TEXT));
     }
 
     fn pack_options_grid(&mut self, ui: &mut Ui, list: Rect, options: &PackOptions) {
-        let screen = self.shaders.screen().map(str::to_owned);
-        let entries = options.entries(screen.as_deref());
+        let searching = self.shaders.search.active();
+        let screen = self.shaders.screen().filter(|_| !searching);
+        let screen = screen.map(str::to_owned);
+        let entries = if searching {
+            self.shaders.found(options)
+        } else {
+            options.entries(screen.as_deref())
+        };
         let width = list.w - 8.0;
         let most = ((width + ROW_GAP) / (CELL_MIN_W + ROW_GAP)).max(1.0) as usize;
         let columns = options.columns(screen.as_deref()).min(most);
@@ -295,6 +514,12 @@ impl ModMenu {
         let step = CELL_H + ROW_GAP;
         let content = entries.len().div_ceil(columns) as f32 * step - ROW_GAP;
         self.list_scroll.set_max(content - list.h);
+        if searching && entries.is_empty() {
+            let text = "No options match your search.";
+            let muted = self.palette.muted;
+            centered_text(ui, list, text, 6.5, Weight::Regular, muted);
+            return;
+        }
         let top = list.y - self.list_scroll.offset();
         self.set_clip(ui, Some(list));
         for (place, entry) in entries.iter().enumerate() {
@@ -418,5 +643,70 @@ impl ModMenu {
         let previous = Hit::Pack(PackHit::Option(option, -1));
         let control = Self::cell_control(cell, 13.0);
         self.choice_control(ui, control, (previous, next), &text);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    const PROPERTIES: &str = "screen=SIZE [LIGHT]\nscreen.LIGHT=BLOOM [DEEP]\nscreen.DEEP=SOFT";
+
+    fn panel() -> (tempfile::TempDir, ShaderPanel) {
+        let dir = tempfile::tempdir().unwrap();
+        let shaders = dir.path().join("glow/shaders");
+        std::fs::create_dir_all(shaders.join("lang")).unwrap();
+        let main = "#define SIZE 2 // [1 2 4]\n#define SOFT 1 // [1 2]\n#define BLOOM\n\
+            void main() { gl_FragColor = vec4(SIZE); }";
+        let lang = "option.SOFT=\u{a7}a\u{dc}ber Edges\nscreen.LIGHT=Lighting";
+        std::fs::write(shaders.join("final.fsh"), main).unwrap();
+        std::fs::write(shaders.join("shaders.properties"), PROPERTIES).unwrap();
+        std::fs::write(shaders.join("lang/en_US.lang"), lang).unwrap();
+        let options = PackOptions::open(dir.path(), "glow").unwrap().unwrap();
+        let mut panel = ShaderPanel::default();
+        panel.language = options.language("en_US");
+        panel.options = Some(options);
+        panel.trail = Some(Vec::new());
+        (dir, panel)
+    }
+
+    #[test]
+    fn search_finds_options_of_every_screen_by_both_names() {
+        let (_dir, mut panel) = panel();
+        let mut found = |text: &str| {
+            panel.search.query = search_query(text);
+            let entries = panel.found(panel.options.as_ref().unwrap());
+            let name = |entry: ScreenEntry| match entry {
+                ScreenEntry::Option(name) => name,
+                other => panic!("{other:?} is no option"),
+            };
+            entries.into_iter().map(name).collect::<Vec<_>>()
+        };
+        assert_eq!(found("bLoO"), ["BLOOM"], "on another screen");
+        assert_eq!(found("  EDGES "), ["SOFT"], "by its label");
+        assert_eq!(found("\u{fc}BER"), ["SOFT"], "not only ASCII");
+        assert_eq!(found("soft"), ["SOFT"], "by its real name");
+        assert_eq!(found("s"), ["SIZE", "SOFT"]);
+        assert!(found("lighting").is_empty(), "screens are not options");
+    }
+
+    #[test]
+    fn the_breadcrumb_has_every_screen_on_the_way() {
+        let (_dir, mut panel) = panel();
+        assert_eq!(panel.breadcrumb(), ["Main"]);
+        panel.trail = Some(vec![("LIGHT".into(), 0.0), ("DEEP".into(), 0.0)]);
+        let crumbs = panel.breadcrumb();
+        assert_eq!(crumbs.join(CRUMB), "Main > Lighting > DEEP");
+
+        let mut ui = Ui::new();
+        ui.begin(1280, 720, 3.0);
+        assert_eq!(
+            fit_trail(&mut ui, &crumbs, 1000.0),
+            "Main > Lighting > DEEP"
+        );
+        let short = "... > Lighting > DEEP";
+        let width = ui.text_width(short, TITLE, Weight::SemiBold);
+        assert_eq!(fit_trail(&mut ui, &crumbs, width + 0.1), short);
     }
 }
