@@ -37,11 +37,11 @@ use mako_protocol::v774::recipe_book::clientbound::{
 };
 use mako_protocol::v774::recipe_book::serverbound::{ChangeRecipeBookSettings, SeenRecipe};
 use mako_protocol::v774::recipe_book::{BOOK_SMOKER, BookSetting};
-use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, SetCursorItem,
 };
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::inventory::{MENU_CRAFTING, OpenContainer, PLAYER_MENU_SLOTS};
 use mako_world_v774::{
     AIR, BlockRegistry, Dimension, InventoryState, ItemRegistry,
@@ -2252,8 +2252,37 @@ impl Session {
             && overlaps(z - HALF_WIDTH, z + HALF_WIDTH, target.z)
     }
 
-    fn consume_held(&mut self, out: &mut Output) -> Result<(), SessionError> {
-        if self.config.game_mode != GameMode::Survival || self.config.item_blocks.is_empty() {
+    /// One point of wear on the held tool, which breaks at `durability`.
+    pub fn wear_held(&mut self, durability: i32, out: &mut Output) -> Result<(), SessionError> {
+        if self.config.game_mode != GameMode::Survival {
+            return Ok(());
+        }
+        let menu = HOTBAR_MENU_FIRST + usize::from(self.inventory.held_slot.min(8));
+        let slot = &mut self.inventory.player_slots[menu];
+        if slot.is_empty() {
+            return Ok(());
+        }
+        let worn = slot
+            .added
+            .iter()
+            .find_map(|component| match component {
+                DataComponent::Damage(damage) => Some(*damage),
+                _ => None,
+            })
+            .unwrap_or(0)
+            .saturating_add(1);
+        slot.added
+            .retain(|component| !matches!(component, DataComponent::Damage(_)));
+        if worn >= durability {
+            *slot = Slot::empty();
+        } else {
+            slot.added.push(DataComponent::Damage(worn));
+        }
+        self.send_slot_updates(&[menu], out)
+    }
+
+    pub fn consume_held(&mut self, out: &mut Output) -> Result<(), SessionError> {
+        if self.config.game_mode != GameMode::Survival {
             return Ok(());
         }
         let menu = HOTBAR_MENU_FIRST + usize::from(self.inventory.held_slot.min(8));

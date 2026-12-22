@@ -12,6 +12,7 @@ pub const COW_STEP: i32 = 426; // entity.cow.step
 pub const SHEEP_AMBIENT: i32 = 1377; // entity.sheep.ambient
 pub const SHEEP_HURT: i32 = 1379; // entity.sheep.hurt
 pub const SHEEP_DEATH: i32 = 1378; // entity.sheep.death
+pub const SHEEP_SHEAR: i32 = 1380; // entity.sheep.shear
 pub const SHEEP_STEP: i32 = 1381; // entity.sheep.step
 pub const CHICKEN_AMBIENT: i32 = 330; // entity.chicken.ambient
 pub const CHICKEN_HURT: i32 = 333; // entity.chicken.hurt

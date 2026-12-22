@@ -255,6 +255,12 @@ pub struct SavedMobV774 {
     pub age: u32,
     #[serde(default)]
     pub persistent: bool,
+    #[serde(default)]
+    pub colour: u8,
+    #[serde(default)]
+    pub sheared: bool,
+    #[serde(default)]
+    pub growth: i32,
 }
 
 impl SavedMobV774 {
@@ -1695,6 +1701,9 @@ mod tests {
             health: 7.5,
             age: 100,
             persistent: true,
+            colour: 0,
+            sheared: false,
+            growth: 0,
         };
         let data = SavedMobsV774 {
             mobs: vec![good.clone()],

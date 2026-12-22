@@ -17,7 +17,7 @@ use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 use super::chests::ChestStore;
 use super::items::{ItemDrop, ItemEntities};
 use super::maps::MapStore;
-use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
+use super::mobs::{Attacker, ItemUse, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
 use super::registries::{self, item_blocks};
 use super::save::{ItemPatch, PlayerDataV774, SaveTarget, SavedItemV774, SavedSlotV774};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
@@ -315,6 +315,8 @@ fn player_data(game_mode: GameMode, target: &SaveTarget, session: &Session) -> P
     }
     data
 }
+
+const SHEARS_DURABILITY: i32 = 238;
 
 struct State {
     config: ServerConfig,
@@ -761,6 +763,45 @@ impl State {
         true
     }
 
+    /// A use click on a mob with what the player holds. Returns true when it was about a mob.
+    fn use_on_mob(&mut self, id: u64, interact: &Interact) -> bool {
+        if !matches!(interact.kind, InteractKind::Interact { hand: 0 }) {
+            return false;
+        }
+        let Some(mob) = self.mobs.get(interact.target).map(|mob| mob.position) else {
+            return false;
+        };
+        let Some(peer) = self.peers.get_mut(&id) else {
+            return true;
+        };
+        let at = peer.session.position();
+        let near = (0..3)
+            .map(|axis| (mob[axis] - at[axis]).powi(2))
+            .sum::<f64>()
+            <= 36.0;
+        if peer.session.phase() != Phase::Play || peer.session.vitals().dead || !near {
+            return true;
+        }
+        let Some(item) = peer.session.held_item_name() else {
+            return true;
+        };
+        let mut out = MobOutput::default();
+        let used = self.mobs.use_item(interact.target, &item, &mut out);
+        let mut reply = Output::default();
+        let spent = match used {
+            ItemUse::Nothing => Ok(()),
+            ItemUse::Eaten => peer.session.consume_held(&mut reply),
+            ItemUse::Wore => peer.session.wear_held(SHEARS_DURABILITY, &mut reply),
+        };
+        if spent.is_ok() {
+            for payload in reply.own {
+                let _ = peer.tx.send(payload);
+            }
+        }
+        self.apply_mob_output(out);
+        true
+    }
+
     fn packet(&mut self, id: u64, payload: &[u8]) {
         if packet_id(payload).is_ok_and(|packet| packet == Interact::ID)
             && self
@@ -768,7 +809,7 @@ impl State {
                 .get(&id)
                 .is_some_and(|peer| peer.session.phase() == Phase::Play)
             && let Ok(interact) = Interact::decode(payload)
-            && self.attack_mob(id, &interact)
+            && (self.attack_mob(id, &interact) || self.use_on_mob(id, &interact))
         {
             return;
         }
