@@ -191,6 +191,18 @@ flag_details() {
     }'
 }
 
+grim_debug() {
+  local player="$1" marker="$2"
+  (
+    for _ in $(seq 1 200); do
+      tail -n +"$((marker + 1))" "$log" | grep -aqF "]: $player joined the game" && break
+      sleep 0.05
+    done
+    sleep 0.3
+    echo "grim consoledebug $player" >> "$dir/console.in"
+  ) &
+}
+
 exit_code=0
 rows=()
 for scenario in "${scenarios[@]}"; do
@@ -208,14 +220,17 @@ for scenario in "${scenarios[@]}"; do
   if [[ -n "$target_route" ]]; then
     "$exe" --connect "localhost:$port" "${client_version[@]}" --name "$target_name" --headless --bot-route "$target_route" --seconds 120 > "$runs/$scenario.target.log" 2>&1 &
     target_pid=$!
+    grim_debug "$target_name" "$marker"
     sleep 6
   fi
   if [[ -n "$second_route" ]]; then
     "$exe" --connect "localhost:$port" "${client_version[@]}" --name "${target_name}2" --headless --bot-route "$second_route" --seconds 120 > "$runs/$scenario.target2.log" 2>&1 &
     second_pid=$!
+    grim_debug "${target_name}2" "$marker"
     sleep 6
   fi
   client_exit=0
+  grim_debug "$name" "$marker"
   if [[ -f "$route_file" ]]; then
     "$exe" --connect "localhost:$port" "${client_version[@]}" --name "$name" --headless --bot-route "$route_file" > "$runs/$scenario.client.log" 2>&1 || client_exit=$?
   elif [[ "$modern" == 1 ]]; then
@@ -279,6 +294,8 @@ for scenario in "${scenarios[@]}"; do
   fi
   rows+=("$scenario|$status|$bot_flags|${bot_checks:--}|$tgt_flags|${tgt_checks:--}|${actions:--}")
   if [[ -n "${MAKO_TICK_TRACE:-}" && "$status" == FLAGGED ]]; then
+    echo "== $scenario grim debug"
+    tail -n +"$((marker + 1))" "$log" | grep -aE "(P|A): |O: |failed |joined the game|onsole output" || true
     echo "== $scenario tick trace"
     tail -n +"$((marker + 1))" "$log" | grep -aE " ($name|$target_name) failed " || true
     trace_of="s/^\\[[^T]*T([0-9:]+)Z[^]]*\\] tick trace/\\1 tick trace/"
