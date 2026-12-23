@@ -11,6 +11,8 @@ Turn it on before you start the game if you want GPU times: the graphics device 
 
 It records only while you are in a world and the game window has focus. Menus and a minimized window are skipped. Benchmark runs never record.
 
+A 1.21.11 game started from the title screen is recorded too: frame times, spikes and GPU times. It has no CPU stage, packet or chunk counts yet, so its spikes show `unmeasured` or `between frames`.
+
 ## Where the file goes
 
 - Windows: `%APPDATA%\mako-client\perf\<date>-<time>.jsonl`
