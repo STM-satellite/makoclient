@@ -1790,7 +1790,6 @@ impl LocalPlayer {
         self.player.pitch
     }
 
-    #[cfg(test)]
     pub(crate) fn ticks_and_clock(&self) -> (u64, u32) {
         (self.tick_count, self.clock_us)
     }
