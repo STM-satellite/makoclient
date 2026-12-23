@@ -8810,6 +8810,49 @@ impl App {
             )
     }
 
+    fn begin_hosted_frame(&mut self) {
+        let now = Instant::now();
+        self.sync_perf(now);
+        if let Some(perf) = &mut self.perf {
+            perf.begin(now);
+        }
+    }
+
+    fn end_hosted_frame(&mut self) {
+        let (Some(perf), Some(game)) = (self.perf.as_mut(), self.hosted.as_mut()) else {
+            return;
+        };
+        let view = game.perf_view();
+        let unfocused = self.window_activity.state().unfocused;
+        let options = &self.game_options;
+        let Some(renderer) = game.renderer_mut() else {
+            return;
+        };
+        let context = crate::perfrec::Context {
+            in_game: view.in_world,
+            unfocused,
+            gui_open: view.gui_open,
+            vsync: options.vsync,
+            fullscreen: match (options.fullscreen, options.fullscreen_mode) {
+                (false, _) => 0,
+                (true, crate::game_options::FullscreenMode::Borderless) => 1,
+                (true, crate::game_options::FullscreenMode::Exclusive) => 2,
+            },
+            render_distance: view.render_distance,
+            fps_limit: options.fps_limit().unwrap_or(0),
+            entities: view.entities,
+            players: 0,
+            chunks_loaded: 0,
+            mesh_pending: 0,
+            post: renderer.post_parts(),
+        };
+        renderer.drain_gpu_frames(|frame| perf.gpu(frame));
+        perf.set_gpu_frame(renderer.gpu_frame());
+        if perf.end(Instant::now(), context, 0, None) {
+            perf.set_slow(0, renderer.world().stats().draw_calls);
+        }
+    }
+
     fn sync_perf(&mut self, now: Instant) {
         let wanted = (self.game_options.perf_record || self.perf_env)
             && self.frame_stats.is_none()
@@ -8823,9 +8866,11 @@ impl App {
             self.perf_failed = false;
         } else if self.perf.is_none()
             && !self.perf_failed
-            && let Some(gfx) = &self.gfx
+            && let Some(renderer) = match &mut self.gfx {
+                Some(gfx) => Some(&mut gfx.renderer),
+                None => self.hosted.as_mut().and_then(|game| game.renderer_mut()),
+            }
         {
-            let renderer = &gfx.renderer;
             let gpu = crate::perfrec::GpuInfo::new(
                 renderer.adapter_info(),
                 renderer.present_mode(),
@@ -8837,10 +8882,13 @@ impl App {
             self.perf_failed = self.perf.is_none();
         }
         if self.perf.is_some()
-            && let Some(gfx) = &mut self.gfx
+            && let Some(renderer) = match &mut self.gfx {
+                Some(gfx) => Some(&mut gfx.renderer),
+                None => self.hosted.as_mut().and_then(|game| game.renderer_mut()),
+            }
         {
-            gfx.renderer.set_gpu_timing(true);
-            gfx.renderer.set_gpu_sample_every(1);
+            renderer.set_gpu_timing(true);
+            renderer.set_gpu_sample_every(1);
         }
         let on = self.perf.is_some();
         if let Some(net) = &mut self.net {
@@ -10136,12 +10184,21 @@ impl ApplicationHandler for App {
         window_id: WindowId,
         event: WindowEvent,
     ) {
-        if let Some(game) = &mut self.hosted {
+        if self.hosted.is_some() {
             self.window_activity.event(&event);
             if let WindowEvent::CursorMoved { position, .. } = event {
                 self.hosted_cursor = Some((position.x, position.y));
             }
-            game.window_event(event_loop, window_id, event);
+            let redraw = matches!(event, WindowEvent::RedrawRequested);
+            if redraw {
+                self.begin_hosted_frame();
+            }
+            if let Some(game) = &mut self.hosted {
+                game.window_event(event_loop, window_id, event);
+            }
+            if redraw {
+                self.end_hosted_frame();
+            }
             self.after_hosted(event_loop);
             return;
         }

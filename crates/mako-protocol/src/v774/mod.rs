@@ -13,6 +13,7 @@ pub mod metadata;
 pub mod nbt;
 pub mod play;
 pub mod recipe_book;
+pub mod record;
 pub mod screens;
 pub mod session;
 pub mod slot;

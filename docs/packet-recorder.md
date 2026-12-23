@@ -53,3 +53,21 @@ cargo run -p mako-client -- --connect 127.0.0.1:25599
 `MAKOREC2`, then one zlib stream. In the stream: protocol number (i32, little endian), then records of `time_ms` (u32), `direction` (u8: 0 = server to client, 1 = client to server), `length` (u32), `length` bytes. The bytes are one decompressed and decrypted packet: packet id as var int, then the body. `time_ms` counts from the end of the login, and both directions use the same clock. A file that was cut off (crash) still reads up to the cut. Readers check every length (1 to 8 MiB) and every direction byte.
 
 Older files start with `MAKOREC1`. They have no direction byte and every record is a server packet. Readers still accept them. Code: `crates/mako-protocol/src/recording.rs`.
+
+## 1.21.11
+
+The same setting records 1.21.11. Turn it on before you join; turning it on or off in the middle of a game does nothing for 1.21.11, and the chat shows no note. The file is in the same folder, named `<server>-<date>_<time>-1.21.11.makorec`. It stays on your PC.
+
+Inside:
+
+- The play packets of the server, without all chat, tab-complete answers, cookies, transfer, plugin messages, dialogs, resource pack requests and custom report details. The player list is kept without chat session keys and without the signatures of player profiles.
+- Of what your client sent, only movement, looking, teleport and keep-alive answers, and game actions (hands, items, inventory clicks, abilities, commands of the player such as sprint). Nothing that holds typed text: no chat, commands, tab-complete, signs, books, anvil names, cookie answers, chat session, plugin or custom click messages, and no creative inventory items.
+- Not inside: login, configuration, encryption and your tokens.
+
+Items, entities and blocks can hold another player's public skin data with Mojang's signature. It is kept as the server sent it.
+
+The file stops growing after 256 MiB of packets. `tools/replay-server.py` cannot replay 1.21.11 files yet; a developer reads them with `RecordingReader::for_protocol(file, 774)`. The format is the one below.
+
+## Position corrections in the log
+
+A 1.21.11 game writes one line to the log each time the server moves your player after the join: how far, whether you were on the ground, holding jump or flying, how many ticks since the last one, and how long the last frame took. At most 5 lines in 10 seconds. No server address is in the line.

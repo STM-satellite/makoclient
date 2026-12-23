@@ -27,6 +27,7 @@ use super::play::MAX_CHAT_COMMAND_CHARS;
 use super::play::clientbound::{self as play_cb, Login, PlayPacket, SyncPosition};
 use super::play::serverbound as play_sb;
 use super::recipe_book::clientbound as recipe_book_cb;
+use super::record::{self, send_tapped};
 use super::screens::clientbound as screens_cb;
 use super::slot::clientbound as slot_cb;
 use crate::client::{Reader, SessionJoin, Writer, start_encryption};
@@ -35,6 +36,7 @@ use crate::crypto::{CipherReader, CipherWriter};
 use crate::error::{Error, Result};
 use crate::frame::FrameCodec;
 use crate::packet::{Handshake, LoginDisconnect, NextState, Packet, SetCompression, packet_id};
+use crate::recording::{RecordSink, Recorder, RecordingError};
 use crate::status;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -214,11 +216,17 @@ pub struct PlaySender {
     writer: SharedWriter,
     codec: FrameCodec,
     chat: SharedChat,
+    tap: Option<RecordSink>,
 }
 
 impl PlaySender {
     pub fn send<P: Packet>(&self, packet: &P) -> Result<()> {
-        status::send(&mut self.writer.clone(), &self.codec, packet)
+        send_tapped(
+            self.tap.as_ref(),
+            &mut self.writer.clone(),
+            &self.codec,
+            packet,
+        )
     }
 
     pub fn has_chat_signing(&self) -> bool {
@@ -442,6 +450,7 @@ impl ConfiguredSession {
             _ => None,
         };
         Ok(PlaySession {
+            recorder: None,
             session: self,
             positioned: false,
             caller_replies: false,
@@ -639,6 +648,7 @@ pub struct PlaySession {
     /// sends from its game loop, like the vanilla client does on its main thread.
     caller_replies: bool,
     chat: SharedChat,
+    recorder: Option<Recorder>,
 }
 
 fn now_ms() -> Result<i64> {
@@ -671,11 +681,17 @@ impl PlaySession {
             writer: self.session.io.writer.clone(),
             codec: self.session.io.codec,
             chat: self.chat.clone(),
+            tap: self.recorder.as_ref().map(Recorder::sink),
         }
     }
 
+    pub fn record_to(&mut self, path: &std::path::Path) -> std::result::Result<(), RecordingError> {
+        self.recorder = Some(Recorder::create_for(path, PROTOCOL, record::MAX_BYTES)?);
+        Ok(())
+    }
+
     pub fn send<P: Packet>(&mut self, packet: &P) -> Result<()> {
-        status::send(&mut self.session.io.writer, &self.session.io.codec, packet)
+        self.sender().send(packet)
     }
 
     pub fn has_chat_signing(&self) -> bool {
@@ -737,6 +753,11 @@ impl PlaySession {
         }
         let io = &mut self.session.io;
         let payload = io.codec.read_frame(&mut io.reader)?;
+        let tap = self.recorder.as_ref().map(Recorder::sink);
+        let tap = tap.as_ref();
+        if let Some(sink) = tap {
+            record::incoming(sink, &payload);
+        }
         let decode_started = Instant::now();
         let packet = play_cb::decode(&payload)?;
         if matches!(packet, PlayPacket::ChunkData(_)) {
@@ -751,13 +772,19 @@ impl PlaySession {
                 if let Some(signer) = &chat.signer
                     && !signer.is_expired_at(now_ms()?)
                 {
-                    status::send(&mut io.writer, &io.codec, &signer.session_update_packet())?;
+                    send_tapped(
+                        tap,
+                        &mut io.writer,
+                        &io.codec,
+                        &signer.session_update_packet(),
+                    )?;
                 }
                 PlayEvent::Joined(login)
             }
             PlayPacket::SyncPosition(sync) => {
                 if !self.caller_replies {
-                    status::send(
+                    send_tapped(
+                        tap,
                         &mut io.writer,
                         &io.codec,
                         &play_sb::ConfirmTeleport {
@@ -769,12 +796,17 @@ impl PlaySession {
                 PlayEvent::Position(sync)
             }
             PlayPacket::KeepAlive(k) => {
-                status::send(&mut io.writer, &io.codec, &play_sb::KeepAlive { id: k.id })?;
+                send_tapped(
+                    tap,
+                    &mut io.writer,
+                    &io.codec,
+                    &play_sb::KeepAlive { id: k.id },
+                )?;
                 PlayEvent::Other(play_cb::KeepAlive::ID)
             }
             PlayPacket::Ping(p) if self.caller_replies => PlayEvent::Ping(p.id),
             PlayPacket::Ping(p) => {
-                status::send(&mut io.writer, &io.codec, &play_sb::Pong { id: p.id })?;
+                send_tapped(tap, &mut io.writer, &io.codec, &play_sb::Pong { id: p.id })?;
                 PlayEvent::Other(play_cb::Ping::ID)
             }
             PlayPacket::Disconnect(d) => return Err(Error::Kicked(d.reason.plain_text())),
@@ -785,7 +817,8 @@ impl PlaySession {
             },
             PlayPacket::ChunkBatchFinished(batch) => {
                 let chunks_per_tick = self.chunk_rate.finish_batch(batch.size);
-                status::send(
+                send_tapped(
+                    tap,
                     &mut io.writer,
                     &io.codec,
                     &play_sb::ChunkBatchReceived { chunks_per_tick },
@@ -793,13 +826,14 @@ impl PlaySession {
                 // A caller that answers for itself sends Player Loaded when its loading screen
                 // closes (the real client does that after every Join Game and Respawn).
                 if self.positioned && !self.loaded && !self.caller_replies {
-                    status::send(&mut io.writer, &io.codec, &play_sb::PlayerLoaded)?;
+                    send_tapped(tap, &mut io.writer, &io.codec, &play_sb::PlayerLoaded)?;
                     self.loaded = true;
                 }
                 PlayEvent::ChunkBatch(batch.size)
             }
             PlayPacket::StartConfiguration => {
-                status::send(
+                send_tapped(
+                    tap,
                     &mut io.writer,
                     &io.codec,
                     &play_sb::AcknowledgeConfiguration,
@@ -887,7 +921,7 @@ impl PlaySession {
                 let mut chat = self.chat.lock();
                 chat.track(&c);
                 if let Some(ack) = chat.last_seen.take_ack() {
-                    status::send(&mut io.writer, &io.codec, &ack)?;
+                    send_tapped(tap, &mut io.writer, &io.codec, &ack)?;
                 }
                 PlayEvent::PlayerChat(c)
             }
@@ -934,7 +968,8 @@ impl PlaySession {
             PlayPacket::ChunkBiomes(b) => PlayEvent::ChunkBiomes(b),
             PlayPacket::UpdateTags(t) => PlayEvent::UpdateTags(t.0.registries),
             PlayPacket::CookieRequest(request) => {
-                status::send(
+                send_tapped(
+                    tap,
                     &mut io.writer,
                     &io.codec,
                     &play_sb::CookieResponse(CookieResponse {

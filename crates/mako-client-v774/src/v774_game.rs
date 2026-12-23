@@ -68,6 +68,7 @@ use crate::v774_containers::{
     PlayerView, swings,
 };
 use crate::v774_controls::Controls;
+use crate::v774_corrections::{Correction, Corrections};
 use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
 use crate::v774_death::{Death, DeathClick};
@@ -335,6 +336,14 @@ pub enum Start {
     Singleplayer(Target),
     /// Joined already: the title screen connected on a worker thread.
     Connected(Target, Net),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PerfView {
+    pub in_world: bool,
+    pub gui_open: bool,
+    pub entities: u32,
+    pub render_distance: u8,
 }
 
 /// Why a game hosted by the title screen wants to end.
@@ -938,6 +947,8 @@ pub struct Game {
     /// The view follows the cursor instead of raw mouse motion (Raw Input off).
     cursor_look: bool,
     last_frame: Instant,
+    frame_ms: f32,
+    corrections: Corrections,
     gfx: Option<Gfx>,
     failure: Option<anyhow::Error>,
     render_distance: u32,
@@ -1260,6 +1271,8 @@ impl Game {
             grabbed: false,
             cursor_look: false,
             last_frame: Instant::now(),
+            frame_ms: 0.0,
+            corrections: Corrections::default(),
             gfx: None,
             failure: None,
             render_distance: DEFAULT_RENDER_DISTANCE,
@@ -3175,7 +3188,14 @@ impl Game {
             self.hud.locator.experience(experience.progress);
         }
         let slept = self.local.sleeping();
+        let before = (matches!(event, PlayEvent::Position(_))
+            && self.local.is_positioned()
+            && !self.loading.is_open())
+        .then(|| self.before_correction());
         let consumed = self.local.apply_event(&event, &mut self.outgoing);
+        if let Some(before) = before {
+            self.log_correction(before);
+        }
         // The score may arrive after the death it belongs to.
         if let PlayEvent::SetEntityData(data) = &event
             && data.entity_id == self.local.entity_id()
@@ -4250,6 +4270,29 @@ impl Game {
             .map(|entity| entity.position)
     }
 
+    fn before_correction(&self) -> ([f64; 3], Correction) {
+        let physics = self.local.physics();
+        let correction = Correction {
+            moved: 0.0,
+            on_ground: physics.on_ground,
+            jumping: self.playing() && self.controls.input().jump,
+            flying: physics.abilities.flying,
+            tick: self.local.ticks_and_clock().0,
+            frame_ms: self.frame_ms,
+        };
+        (self.local.position(), correction)
+    }
+
+    fn log_correction(&mut self, (from, mut correction): ([f64; 3], Correction)) {
+        let to = self.local.position();
+        correction.moved = (to[0] - from[0])
+            .hypot(to[1] - from[1])
+            .hypot(to[2] - from[2]);
+        if let Some(line) = self.corrections.note(Instant::now(), correction) {
+            log::info!("{line}");
+        }
+    }
+
     fn teleport(&mut self, sync: &SyncPosition) {
         let relative = |bit: u32| sync.relative & (1 << bit) != 0;
         let eye = self.camera.eye();
@@ -4821,6 +4864,7 @@ impl Game {
         let raw_dt = (now - self.last_frame).as_secs_f32();
         let dt = raw_dt.min(0.1);
         self.last_frame = now;
+        self.frame_ms = raw_dt * 1000.0;
         if let Some(hook) = ACTIVITY_HOOK.get() {
             hook(if self.worlds.is_some() {
                 0
@@ -8437,6 +8481,19 @@ impl Game {
             self.reload_packs();
         }
         Ok(())
+    }
+
+    pub fn renderer_mut(&mut self) -> Option<&mut Renderer> {
+        self.gfx.as_mut().map(|gfx| &mut gfx.renderer)
+    }
+
+    pub fn perf_view(&self) -> PerfView {
+        PerfView {
+            in_world: self.net.is_some() && self.worlds.is_none() && !self.loading.is_open(),
+            gui_open: !self.grabbed,
+            entities: u32::try_from(self.world.entities.iter().count()).unwrap_or(u32::MAX),
+            render_distance: u8::try_from(self.render_distance).unwrap_or(u8::MAX),
+        }
     }
 
     /// Set once the hosted game wants to end.
