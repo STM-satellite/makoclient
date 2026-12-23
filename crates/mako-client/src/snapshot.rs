@@ -1134,6 +1134,8 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         | "hud-editor-server-moved"
         | "inventory-hud-editor"
         | "hud-editor-sakura"
+        | "hud-editor-doll"
+        | "hud-editor-doll-large"
         | "hub-sakura" => Some(ModPage::HudEditor),
         "store" | "store-coins" | "store-explore" | "store-signed-out" | "store-offline" => {
             store_wallet(name);
@@ -1227,6 +1229,8 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
                     | mako_mods::COMPASS
                     | mako_mods::PLAYTIME
             )
+        } else if name.starts_with("hud-editor-doll") {
+            info.id == mako_mods::PAPER_DOLL
         } else {
             info.hud.is_some()
                 && name != "hud-editor-empty"
@@ -1277,6 +1281,28 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
     if name == "crosshair-editor" {
         config.set_enabled(mako_mods::CUSTOM_CROSSHAIR, true);
         config.set_crosshair_pixels(Some(mako_mods::CrosshairPixels::default()));
+    }
+    if name.starts_with("hud-editor-doll") {
+        config.set_value(
+            mako_mods::PAPER_DOLL,
+            "show",
+            mako_mods::SettingValue::Choice(1),
+        );
+    }
+    if name == "hud-editor-doll-large" {
+        config.set_placement(
+            mako_mods::PAPER_DOLL,
+            Some(mako_mods::Placement {
+                x: 0.2,
+                y: 0.3,
+                scale: 2.0,
+            }),
+        );
+        config.set_value(
+            mako_mods::PAPER_DOLL,
+            "side",
+            mako_mods::SettingValue::Choice(1),
+        );
     }
     if name == "hud-editor-resize" {
         config.set_placement(
@@ -4727,6 +4753,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     let mut sky_preview = None;
     let mut floating_hats = Vec::new();
     let mut preview_hat: Option<String> = None;
+    let mut dolls = Vec::new();
     if let Some((mods, menu)) = &mut mod_scene {
         let live = menu.as_ref().is_some_and(|menu| menu.shows_hud());
         if menu.is_none() || live {
@@ -4743,6 +4770,11 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             sky_preview = menu.sky_preview();
             floating_hats = menu.floating_hats().to_vec();
             preview_hat = menu.preview_hat().map(str::to_owned);
+            dolls = menu
+                .dolls()
+                .iter()
+                .map(|&spot| (spot.feet(), hud_mods::doll_turn(&mods.config), spot.scale))
+                .collect();
         }
     }
     if scene.name == Some("screenshot-panel") {
@@ -4953,6 +4985,18 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         renderer
             .gui_entities_mut()
             .gui_book(anchor, crate::app::ENCHANT_BOOK_SCALE, &pose);
+    }
+    for (anchor, turn, scale) in dolls {
+        let mut own = snapshot_player(Vec3::ZERO, 0.0, SkinModel::Classic, custom, textured);
+        own.pose = PlayerPose::default();
+        own.local = true;
+        own.armour = gear::armour_from(&gear::own_equipment(&inventory));
+        renderer.gui_entities_mut().inventory_player(
+            &own,
+            anchor,
+            (turn, 0.0),
+            mako_render::INVENTORY_MODEL_SCALE * scale,
+        );
     }
     if let Some(preview) = preview {
         let mut own = snapshot_player(Vec3::ZERO, 0.0, SkinModel::Classic, custom, textured);
