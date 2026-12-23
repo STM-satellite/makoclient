@@ -8422,6 +8422,10 @@ impl Game {
                 renderer.entities_mut().clear();
                 renderer.entities_v774_mut().clear();
                 renderer.hand_v774_mut().clear();
+                renderer.set_gui_v774_at(None);
+                renderer.gui_v774_mut().clear();
+                renderer.set_boss_darken(0.0);
+                renderer.set_camera_overlay_texture(None);
                 renderer.set_cracks(&[]);
                 renderer.set_face_cracks(&[]);
                 renderer.set_outline_boxes(&[]);
