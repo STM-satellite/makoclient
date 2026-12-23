@@ -184,6 +184,9 @@ public final class Oracle {
 	private float pitch;
 	private List<Map<String, Object>> packets = new ArrayList<>();
 	private boolean capturing;
+	private int frames;
+	private long runStart;
+	private long tickStart;
 	private final List<Entity> targets = new ArrayList<>();
 	private Entity mounted;
 	private GameType modeNow = GameType.SURVIVAL;
@@ -337,6 +340,8 @@ public final class Oracle {
 				FakePlayer.tick(mc.getSingleplayerServer());
 				applyInput(mc, scenario.inputAt(tick));
 				capturing = true;
+				tickStart = System.nanoTime();
+				stall();
 				break;
 			default:
 				releaseKeys(mc);
@@ -428,6 +433,7 @@ public final class Oracle {
 					lastHeld = mc.player.getInventory().getSelectedItem();
 					tick = 0;
 					packets = new ArrayList<>();
+					runStart = System.nanoTime();
 					capturing = true;
 					Capture.recordSounds(true);
 					ModelRecorder.start(scenario.recordModel);
@@ -451,6 +457,11 @@ public final class Oracle {
 				capturing = false;
 				Map<String, Object> state = snapshot(mc.player, tick);
 				state.put("packets", packets);
+				if (scenario.frameTimes) {
+					state.put("frame", frames);
+					state.put("millis", (tickStart - runStart) / 1_000_000L);
+					putFrameView(mc, state);
+				}
 				if (scenario.fovTrace || scenario.shotAfterFrame) {
 					state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
 				}
@@ -779,6 +790,7 @@ public final class Oracle {
 
 	/** Called once the frame is drawn: what the player holds now is what that frame shows. */
 	public void afterFrame(Minecraft mc) {
+		frames++;
 		if (lateShots.isEmpty() || mc.player == null) {
 			return;
 		}
@@ -786,6 +798,18 @@ public final class Oracle {
 			takeShot(mc, name);
 		}
 		lateShots.clear();
+	}
+
+	private void stall() {
+		for (Scenario.Event event : scenario.events) {
+			if (event.tick == tick && event.stallMs > 0) {
+				try {
+					Thread.sleep(event.stallMs);
+				} catch (InterruptedException e) {
+					throw new IllegalStateException(e);
+				}
+			}
+		}
 	}
 
 	private void putFrameView(Minecraft mc, Map<String, Object> state) {

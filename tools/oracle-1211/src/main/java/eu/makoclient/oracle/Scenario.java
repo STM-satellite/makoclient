@@ -160,6 +160,9 @@ final class Scenario {
 	/** Lists every other serverbound packet by class name too. */
 	@SerializedName("all_packets")
 	boolean allPackets;
+	/** Writes the frame each tick ran in, its time and the partial tick the frame left over. */
+	@SerializedName("frame_times")
+	boolean frameTimes;
 	/** Writes the position and motion of every scenario entity each tick. */
 	@SerializedName("record_targets")
 	boolean recordTargets;
@@ -303,6 +306,9 @@ final class Scenario {
 		/** The integrated server puts the item's cooldown group on cooldown. */
 		Cooldown cooldown;
 		int tick;
+		/** Holds the client thread this long, as a slow frame would. */
+		@SerializedName("stall_ms")
+		int stallMs;
 		@SerializedName("send_particles")
 		ParticleSpec sendParticles;
 		@SerializedName("entity_event")
