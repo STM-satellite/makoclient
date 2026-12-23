@@ -1511,12 +1511,24 @@ impl Renderer {
             (Some(old), Some(new)) => Arc::ptr_eq(&old.programs, &new.programs),
             _ => false,
         };
+        let pack_for_pack = self.shader_frame.is_some() && frame.is_some();
         self.shader_frame = frame;
-        if !same {
+        if same {
+        } else if pack_for_pack {
+            // Another pack in place of one: the scene targets stay as they are, and the pack drawn now keeps being
+            // drawn until the new one's pipelines are installed (`install_shaders`).
+            self.rebuild_shaders(self.scene_size());
+        } else {
             self.gate.wait_idle();
             self.queue.flush_deferred();
             self.rebuild_scene_targets();
         }
+    }
+
+    /// Whether the pipelines of the pack of the last `set_shaders` are still being made; until they are installed,
+    /// the pack before it or the stock picture is drawn.
+    pub fn shader_building(&self) -> bool {
+        self.shader_build.is_some()
     }
 
     /// Why the pack of the last `set_shaders` does not run.
@@ -2180,15 +2192,29 @@ impl Renderer {
                 }
             }
         }
-        self.drop_shaders();
         let Some(programs) = programs else {
+            self.drop_shaders();
             self.shader_build = None;
             self.shader_failure = None;
             return;
         };
         let failed = self.shader_failure.as_ref();
         if failed.is_some_and(|(failed, at, _)| Arc::ptr_eq(failed, &programs) && *at == size) {
+            // A pack that does not build leaves the stock picture, not the one before it.
+            self.drop_shaders();
             return;
+        }
+        // Another pack keeps being drawn until this one is installed, and is dropped then; it follows the size.
+        if let Some(shaders) = &mut self.shaders {
+            shaders.resize(&self.device, size);
+        }
+        if let Some(Err(error)) = self
+            .glsl
+            .as_mut()
+            .map(|glsl| glsl.resize(&self.device, size))
+        {
+            log::warn!("the shader pack before is dropped early: {error}");
+            self.drop_shaders();
         }
         self.shader_failure = None;
         // The size is fixed once they arrive.
@@ -2246,6 +2272,7 @@ impl Renderer {
             .spawn(job)
         {
             let error = format!("cannot start building the pipelines: {error}");
+            self.drop_shaders();
             self.shader_failure = Some((build.programs, size, error));
             return;
         }
@@ -2315,6 +2342,8 @@ impl Renderer {
         });
         match made {
             Ok(built) => {
+                // The pack drawn until now goes only here, so that a switch shows no stock frames in between.
+                self.drop_shaders();
                 self.queue.absorb(&build.queue);
                 match built {
                     BuiltShaders::Glsl(glsl) => {
@@ -2342,6 +2371,8 @@ impl Renderer {
             }
             Err(error) => {
                 log::error!("shader pack {name} does not build: {error}");
+                // The stock picture with the error, rather than a pack that is no longer the one picked.
+                self.drop_shaders();
                 self.shader_failure = Some((build.programs, size, error));
             }
         }
@@ -5096,6 +5127,180 @@ texture.gbuffers.noisetex=tex/b.png\n";
             "texture2D(colortex0, uv)",
         )?;
         assert_eq!(at(&ground, 0.5, 0.9), normal[..3]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_pack_keeps_being_drawn_until_the_next_is_installed() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no renderer")?;
+        let camera = furnish(&mut renderer);
+        let first = plain_glsl("first", "", "gl_FragColor = color;", &[])?;
+        let second = plain_glsl("second", "", "gl_FragColor = color;", &[])?;
+        renderer.set_shaders(shader_frame(first.clone()));
+        assert!(renderer.glsl.as_ref().is_some_and(|glsl| glsl.runs(&first)));
+        assert!(!renderer.shader_building());
+        // Another pack: the first is drawn while the second is made, and goes when the second is installed.
+        renderer.build_inline = false;
+        renderer.set_shaders(shader_frame(second.clone()));
+        assert!(renderer.shader_building());
+        assert!(renderer.glsl.as_ref().is_some_and(|glsl| glsl.runs(&first)));
+        assert!(renderer.capture(&camera).is_ok());
+        renderer.resize(96, 64);
+        assert!(
+            renderer.glsl.as_ref().is_some_and(|glsl| glsl.runs(&first)),
+            "it follows the size"
+        );
+        assert!(renderer.capture(&camera).is_ok());
+        assert!(renderer.wait_for_shaders().is_some());
+        assert!(
+            renderer
+                .glsl
+                .as_ref()
+                .is_some_and(|glsl| glsl.runs(&second))
+        );
+        assert!(!renderer.shader_building());
+        // A pack that does not build leaves the stock picture with its error, not the pack before.
+        let mut broken =
+            mako_shaderpack::CompiledPack::clone(second.glsl.as_ref().ok_or("no GLSL")?);
+        for program in &mut broken.programs {
+            if program.program == mako_shaderpack::Program::Final {
+                program.fragment_wgsl += "\nfn broken() -> f32 { return 1u; }\n";
+            }
+        }
+        let broken = Arc::new(ProgramSet {
+            glsl: Some(crate::shader_pack::GlslPack::new(broken)),
+            ..ProgramSet::clone(&second)
+        });
+        renderer.set_shaders(shader_frame(broken));
+        assert!(
+            renderer.glsl.is_some(),
+            "the pack before is drawn while it is made"
+        );
+        renderer.wait_for_shaders();
+        assert!(renderer.glsl.is_none() && renderer.shader_error().is_some());
+        assert!(renderer.capture(&camera).is_ok());
+        // None, and 1.21.11, take a pack away at once, also one that is being replaced.
+        renderer.build_inline = true;
+        renderer.set_shaders(shader_frame(first.clone()));
+        renderer.build_inline = false;
+        renderer.set_shaders(shader_frame(second.clone()));
+        renderer.set_shaders(None);
+        assert!(renderer.glsl.is_none() && !renderer.shader_building());
+        renderer.build_inline = true;
+        renderer.set_shaders(shader_frame(first.clone()));
+        renderer.build_inline = false;
+        renderer.set_shaders(shader_frame(second.clone()));
+        renderer.set_v774(true);
+        renderer.set_shaders(shader_frame(second));
+        assert!(renderer.glsl.is_none() && !renderer.shader_building());
+        Ok(())
+    }
+
+    /// A pack whose final program shows one color.
+    fn colored(name: &str, color: &str) -> Result<Arc<ProgramSet>, String> {
+        let fragment =
+            format!("#version 120\nvoid main() {{ gl_FragColor = vec4({color}, 1.0); }}");
+        let files = [
+            ("final.vsh", SCREEN_VERTEX),
+            ("final.fsh", fragment.as_str()),
+        ];
+        crate::glsl::fixtures::load(name, &files)
+    }
+
+    /// The GPU memory the allocator holds for the renderer's device, where the backend says.
+    fn allocated(renderer: &Renderer) -> Option<u64> {
+        let report = renderer.device.generate_allocator_report()?;
+        Some(report.total_allocated_bytes)
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn the_old_pack_draws_until_the_new_one_installs() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        renderer.resize(320, 240);
+        let camera = furnish(&mut renderer);
+        let middle = |renderer: &mut Renderer| -> Result<[u8; 3], String> {
+            let image = renderer
+                .capture(&camera)
+                .map_err(|error| error.to_string())?;
+            let at = ((image.height / 2 * image.width + image.width / 2) * 4) as usize;
+            let texel = image.rgba.get(at..at + 3).ok_or("no pixel")?;
+            Ok([texel[0], texel[1], texel[2]])
+        };
+        let stock = middle(&mut renderer)?;
+        let red = colored("red", "1.0, 0.0, 0.0")?;
+        let green = colored("green", "0.0, 1.0, 0.0")?;
+        renderer.set_shaders(shader_frame(red));
+        assert_eq!(middle(&mut renderer)?, [255, 0, 0]);
+        assert_ne!(stock, [255, 0, 0]);
+        renderer.build_inline = false;
+        renderer.set_shaders(shader_frame(green.clone()));
+        assert!(renderer.shader_building());
+        for _ in 0..3 {
+            assert_eq!(
+                middle(&mut renderer)?,
+                [255, 0, 0],
+                "the old pack, not stock"
+            );
+        }
+        renderer.wait_for_shaders();
+        assert_eq!(middle(&mut renderer)?, [0, 255, 0]);
+        renderer.set_shaders(None);
+        assert_eq!(middle(&mut renderer)?, stock, "None is at once");
+
+        // How much more GPU memory two packs take while they are both there, for MAKO_TEST_PACKS (or the two above).
+        renderer.build_inline = true;
+        let size = std::env::var("MAKO_TEST_SIZE").ok();
+        let (width, height) = size
+            .as_deref()
+            .and_then(|size| size.split_once('x'))
+            .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+            .unwrap_or((1920, 1080));
+        renderer.resize(width, height);
+        let packs = match std::env::var_os("MAKO_TEST_PACKS") {
+            Some(dir) => {
+                let dir = std::path::Path::new(&dir);
+                let names = std::env::var("MAKO_TEST_PACK_NAMES").unwrap_or_default();
+                let mut packs = Vec::new();
+                for name in names.split(',').filter(|name| !name.is_empty()) {
+                    packs.push(crate::glsl::fixtures::load_from(dir, name)?);
+                }
+                packs
+            }
+            None => vec![colored("red", "1.0, 0.0, 0.0")?, green],
+        };
+        let Some(base) = allocated(&renderer) else {
+            println!("the backend does not report its memory");
+            return Ok(());
+        };
+        for pair in packs.windows(2) {
+            let [old, new] = pair else { continue };
+            renderer.build_inline = true;
+            renderer.set_shaders(shader_frame(old.clone()));
+            middle(&mut renderer)?;
+            let one = allocated(&renderer).unwrap_or(0);
+            renderer.build_inline = false;
+            renderer.set_shaders(shader_frame(new.clone()));
+            // Made but not installed: both packs are there.
+            let build = renderer.shader_build.take().ok_or("not building")?;
+            let made = build.made.recv().map_err(|error| error.to_string())?;
+            let both = allocated(&renderer).unwrap_or(0);
+            renderer.install_shaders(build, made);
+            middle(&mut renderer)?;
+            let after = allocated(&renderer).unwrap_or(0);
+            let mib = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
+            println!(
+                "{width}x{height} {} -> {}: stock {:.1} MiB, old pack +{:.1} MiB, both +{:.1} MiB (peak extra {:.1} MiB), new pack +{:.1} MiB",
+                old.name,
+                new.name,
+                mib(base),
+                mib(one.saturating_sub(base)),
+                mib(both.saturating_sub(base)),
+                mib(both.saturating_sub(one)),
+                mib(after.saturating_sub(base)),
+            );
+            renderer.set_shaders(None);
+        }
         Ok(())
     }
 
