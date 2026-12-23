@@ -252,6 +252,10 @@ impl PackBrowser {
         );
     }
 
+    pub fn mark_icons_dirty(&mut self) {
+        self.icons_dirty = true;
+    }
+
     pub fn take_icons_dirty(&mut self) -> bool {
         std::mem::take(&mut self.icons_dirty)
     }

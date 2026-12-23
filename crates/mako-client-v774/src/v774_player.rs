@@ -51,7 +51,7 @@ use crate::v774_particles;
 const TICK_US: u32 = 50_000;
 #[cfg(test)]
 const TICK_SECONDS: f32 = 0.05;
-const MAX_TICKS_PER_FRAME: u32 = 5;
+const MAX_TICKS_PER_FRAME: u32 = 10;
 const MAX_PITCH_DEGREES: f32 = 90.0;
 const ABILITY_INVULNERABLE: i8 = 1 << 0;
 const ABILITY_FLYING: i8 = 1 << 1;
@@ -127,6 +127,28 @@ pub struct ActiveEffect {
     pub show_icon: bool,
     /// Flag 2: the effect swirls around the player.
     pub show_particles: bool,
+}
+
+/// The ticks each frame owes, as measured on the real client (`1.21.11-stall` traces): at most
+/// ten run, the whole ticks above that are dropped and the fraction carries over.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TickClock {
+    micros: u32,
+}
+
+impl TickClock {
+    pub fn advance(&mut self, dt: f32) -> u32 {
+        self.micros = self
+            .micros
+            .saturating_add((f64::from(dt.max(0.0)) * 1.0e6).round() as u32);
+        let ticks = self.micros / TICK_US;
+        self.micros %= TICK_US;
+        ticks.min(MAX_TICKS_PER_FRAME)
+    }
+
+    pub fn partial(self) -> f32 {
+        (self.micros as f32 / TICK_US as f32).clamp(0.0, 1.0)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -544,7 +566,7 @@ pub struct LocalPlayer {
     chunk_ack: ChunkAck,
     /// Time since the last tick in whole microseconds: a float clock rounds 0.05 s steps so
     /// that some calls run no tick and the next two.
-    clock_us: u32,
+    clock: TickClock,
     interactor: Interactor,
     interaction_scratch: Vec<InteractionPacket>,
     /// Scratch for crosshair raycasts; `crosshair_hit` only has `&self` in frame paths.
@@ -1541,7 +1563,7 @@ impl LocalPlayer {
             previous: [0.0; 3],
             positioned: false,
             chunk_ack: ChunkAck::Idle,
-            clock_us: 0,
+            clock: TickClock::default(),
             interactor: Interactor::new(),
             interaction_scratch: Vec::new(),
             raycast_scratch: RefCell::new(Vec::new()),
@@ -1790,9 +1812,8 @@ impl LocalPlayer {
         self.player.pitch
     }
 
-    #[cfg(test)]
-    fn ticks_and_clock(&self) -> (u64, u32) {
-        (self.tick_count, self.clock_us)
+    pub(crate) fn ticks_and_clock(&self) -> (u64, u32) {
+        (self.tick_count, self.clock.micros)
     }
 
     /// How far into the next tick the clock is, from 0 to 1.
@@ -1801,7 +1822,7 @@ impl LocalPlayer {
         if let Some(partial) = self.shot_partial {
             return partial;
         }
-        (self.clock_us as f32 / TICK_US as f32).clamp(0.0, 1.0)
+        self.clock.partial()
     }
 
     pub fn position(&self) -> [f64; 3] {
@@ -3587,41 +3608,34 @@ impl LocalPlayer {
         } else {
             input
         };
-        self.clock_us = self
-            .clock_us
-            .saturating_add((f64::from(dt.max(0.0)) * 1.0e6).round() as u32);
+        let ticks = self.clock.advance(dt);
         let boxes = std::mem::take(&mut self.vehicle_boxes);
         // Blocks placed by a use before the move are in the player's world for that move, as in
         // the real client; the owner of the world commits them after this call.
         let cells = std::sync::Arc::clone(&self.predicted_cells);
-        let mut ticks = 0;
-        while self.clock_us >= TICK_US {
-            self.clock_us -= TICK_US;
-            if ticks < MAX_TICKS_PER_FRAME {
-                let [px, _, pz] = self.player.position;
-                let here = world.is_loaded((px.floor() as i32) >> 4, (pz.floor() as i32) >> 4);
-                self.chunk_ack = match (self.chunk_ack, here) {
-                    (_, false) => ChunkAck::Unloaded,
-                    (ChunkAck::Unloaded, true) => ChunkAck::WaitingForPing(0),
-                    // A server without an anticheat sends no ping: stop waiting anyway.
-                    (ChunkAck::WaitingForPing(n), true) if n + 1 >= CHUNK_PING_WAIT_TICKS => {
-                        ChunkAck::Idle
-                    }
-                    (ChunkAck::WaitingForPing(n), true) => ChunkAck::WaitingForPing(n + 1),
-                    (state, true) => state,
-                };
-                let shown = PredictedCells {
-                    world,
-                    cells: &cells,
-                    hold_chunk: matches!(self.chunk_ack, ChunkAck::WaitingForPing(_)),
-                };
-                let moving = WithEntityBoxes {
-                    world: &shown,
-                    boxes: &boxes,
-                };
-                self.tick(input, &shown, &moving, out);
-            }
-            ticks += 1;
+        for _ in 0..ticks {
+            let [px, _, pz] = self.player.position;
+            let here = world.is_loaded((px.floor() as i32) >> 4, (pz.floor() as i32) >> 4);
+            self.chunk_ack = match (self.chunk_ack, here) {
+                (_, false) => ChunkAck::Unloaded,
+                (ChunkAck::Unloaded, true) => ChunkAck::WaitingForPing(0),
+                // A server without an anticheat sends no ping: stop waiting anyway.
+                (ChunkAck::WaitingForPing(n), true) if n + 1 >= CHUNK_PING_WAIT_TICKS => {
+                    ChunkAck::Idle
+                }
+                (ChunkAck::WaitingForPing(n), true) => ChunkAck::WaitingForPing(n + 1),
+                (state, true) => state,
+            };
+            let shown = PredictedCells {
+                world,
+                cells: &cells,
+                hold_chunk: matches!(self.chunk_ack, ChunkAck::WaitingForPing(_)),
+            };
+            let moving = WithEntityBoxes {
+                world: &shown,
+                boxes: &boxes,
+            };
+            self.tick(input, &shown, &moving, out);
         }
         self.vehicle_boxes = boxes;
         self.predict_breaks(world, out);
@@ -5061,6 +5075,69 @@ mod tests {
             .filter(|packet| matches!(packet, Outgoing::TickEnd(_)))
             .count();
         assert_eq!(ends, 3);
+    }
+
+    fn tick_ends(out: &[Outgoing]) -> usize {
+        out.iter()
+            .filter(|packet| matches!(packet, Outgoing::TickEnd(_)))
+            .count()
+    }
+
+    #[test]
+    fn slow_frames_run_the_ticks_they_took() {
+        for (dt, ticks) in [(0.2, 4), (0.5, 10), (3.0, 10)] {
+            let (mut local, _) = joined();
+            let mut out = Vec::new();
+            local.advance(dt, Input::default(), &world(), &mut out);
+            assert_eq!(tick_ends(&out), ticks, "{dt} s");
+        }
+    }
+
+    #[test]
+    fn the_fraction_of_a_tick_carries_over() {
+        let mut clock = TickClock::default();
+        assert_eq!(clock.advance(0.12), 2);
+        assert!((clock.partial() - 0.4).abs() < 1.0e-4);
+        assert_eq!(clock.advance(0.03), 1);
+        assert_eq!(clock.advance(3.02), MAX_TICKS_PER_FRAME);
+        assert!((clock.partial() - 0.4).abs() < 1.0e-4);
+        assert_eq!(clock.advance(0.03), 1);
+    }
+
+    #[test]
+    fn slow_frames_keep_real_time() {
+        let mut clock = TickClock::default();
+        let ticks: u32 = (0..100).map(|_| clock.advance(0.137)).sum();
+        assert_eq!(ticks, 274);
+    }
+
+    #[test]
+    fn a_caught_up_frame_sends_what_single_tick_frames_send() {
+        let forward = Input {
+            forward: true,
+            ..Input::default()
+        };
+        let (mut one, _) = joined();
+        let mut together = Vec::new();
+        one.advance(0.5, forward, &world(), &mut together);
+        let (mut each, _) = joined();
+        let mut apart = Vec::new();
+        for _ in 0..10 {
+            each.advance(TICK_SECONDS, forward, &world(), &mut apart);
+        }
+        assert_eq!(together, apart);
+        let ticks: Vec<&[Outgoing]> = together
+            .split_inclusive(|packet| matches!(packet, Outgoing::TickEnd(_)))
+            .collect();
+        assert_eq!(ticks.len(), 10);
+        for tick in ticks {
+            assert!(matches!(tick.last(), Some(Outgoing::TickEnd(_))));
+            let moves = tick
+                .iter()
+                .filter(|packet| matches!(packet, Outgoing::Move(_)))
+                .count();
+            assert_eq!(moves, 1);
+        }
     }
 
     #[test]

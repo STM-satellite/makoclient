@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use mako_auth::{Auth, AuthError, Endpoints, GameSession, PlayerCertificates};
 use mako_protocol::v774::{self, ChatKeys, ConnectOptions, PlayEvent, PlaySession};
 
-use crate::net_types::{Target, parse_uuid};
+use crate::net_types::{Target, parse_uuid, recording_file};
 
 const RETRY_AFTER_FAILURE_MS: i64 = 5 * 60 * 1000;
 const MIN_REFRESH_GAP_MS: i64 = 60 * 1000;
@@ -184,7 +184,22 @@ pub fn connect(target: &Target, options: &ConnectOptions) -> Result<PlaySession>
         ),
     }
     .with_context(|| format!("cannot configure {}:{}", target.host, target.port))?;
-    configured.play().context("cannot enter the play state")
+    let mut play = configured.play().context("cannot enter the play state")?;
+    if target.record_packets {
+        start_recording(&mut play, target);
+    }
+    Ok(play)
+}
+
+fn start_recording(play: &mut PlaySession, target: &Target) {
+    let Some(path) = recording_file(&target.host, target.port, "-1.21.11") else {
+        log::warn!("packet recording could not start: no data folder");
+        return;
+    };
+    match play.record_to(&path) {
+        Ok(()) => log::info!("recording 1.21.11 packets to the recordings folder"),
+        Err(error) => log::warn!("packet recording could not start: {error}"),
+    }
 }
 
 pub fn run(target: &Target, seconds: u64) -> Result<()> {

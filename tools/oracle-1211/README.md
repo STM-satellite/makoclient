@@ -90,6 +90,10 @@ Same skeleton as oracle-189, with modern block states:
   `hand` (per tick `hand`: both first-person hand heights and their previous
   values, the drawn items, the held items with a component fingerprint
   without durability, and the lagging view angles).
+- `frame_times` (per tick `frame`, the number of the drawn frame it ran in, `millis` since the
+  run began, and `partial_tick`); with the event field `stall_ms`, which holds the client thread
+  that long, it records how the client catches up after a slow frame
+  (`1.21.11-stall`).
 - `events[]`: `tick`, `held_slot`, `effect`, `remove_effect`, `abilities`
   (allow/flying/fly_speed/walk_speed/invulnerable), `attribute`
   (name/uuid/amount/operation/remove), `gamemode`, `velocity` ([x, y, z]

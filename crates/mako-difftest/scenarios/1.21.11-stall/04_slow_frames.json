@@ -1,0 +1,135 @@
+{
+ "name": "slow_frames",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    90
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "all_packets": true,
+ "frame_times": true,
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "W"
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "stall_ms": 130
+  },
+  {
+   "tick": 12,
+   "stall_ms": 130
+  },
+  {
+   "tick": 14,
+   "stall_ms": 130
+  },
+  {
+   "tick": 16,
+   "stall_ms": 130
+  },
+  {
+   "tick": 18,
+   "stall_ms": 130
+  },
+  {
+   "tick": 20,
+   "stall_ms": 130
+  },
+  {
+   "tick": 22,
+   "stall_ms": 130
+  },
+  {
+   "tick": 24,
+   "stall_ms": 130
+  },
+  {
+   "tick": 26,
+   "stall_ms": 130
+  },
+  {
+   "tick": 28,
+   "stall_ms": 130
+  },
+  {
+   "tick": 30,
+   "stall_ms": 130
+  },
+  {
+   "tick": 32,
+   "stall_ms": 130
+  },
+  {
+   "tick": 34,
+   "stall_ms": 130
+  },
+  {
+   "tick": 36,
+   "stall_ms": 130
+  },
+  {
+   "tick": 38,
+   "stall_ms": 130
+  },
+  {
+   "tick": 40,
+   "stall_ms": 130
+  },
+  {
+   "tick": 42,
+   "stall_ms": 130
+  },
+  {
+   "tick": 44,
+   "stall_ms": 130
+  },
+  {
+   "tick": 46,
+   "stall_ms": 130
+  },
+  {
+   "tick": 48,
+   "stall_ms": 130
+  },
+  {
+   "tick": 50,
+   "stall_ms": 130
+  },
+  {
+   "tick": 52,
+   "stall_ms": 130
+  },
+  {
+   "tick": 54,
+   "stall_ms": 130
+  },
+  {
+   "tick": 56,
+   "stall_ms": 130
+  },
+  {
+   "tick": 58,
+   "stall_ms": 130
+  }
+ ]
+}

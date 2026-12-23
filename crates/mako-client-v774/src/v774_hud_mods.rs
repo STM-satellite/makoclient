@@ -23,7 +23,8 @@ use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups};
 use crate::chat::Translations;
 use crate::font::BitmapFont;
 use crate::hud_mods::{
-    self, HudFrame, Keys, ModernItems, ModernStack, PotionLine, SprintState, modern_counter_item,
+    self, DollSpot, HudFrame, Keys, ModernItems, ModernStack, PotionLine, SprintState,
+    modern_counter_item,
 };
 use crate::items::ItemIcons;
 use crate::mods::Mods;
@@ -172,9 +173,6 @@ pub fn supported(id: &str) -> bool {
 }
 
 /// What the game knows this frame, in the widgets' terms.
-/// The paper doll turns this far (as mouse pixels) towards its side.
-const DOLL_TURN: f32 = 30.0;
-
 /// Where the paper doll's model stands this frame (from the last drawn layout).
 #[derive(Debug, Clone, Copy)]
 pub struct DollView {
@@ -459,28 +457,30 @@ impl ModHud {
     /// logical GUI pixels, the mouse offset that turns it, and its pixels per block. `None` when
     /// the doll is off or hidden.
     pub fn doll_view(&self, pitch_degrees: f32) -> Option<DollView> {
+        self.doll_spot()
+            .map(|spot| self.view_of(spot, pitch_degrees))
+    }
+
+    pub fn doll_spot(&self) -> Option<DollSpot> {
         if !self.mods.active(mako_mods::PAPER_DOLL) || !self.doll {
             return None;
         }
-        let (_, rect, scale) = self
-            .layout
+        self.layout
             .iter()
-            .find(|(id, ..)| *id == mako_mods::PAPER_DOLL)?;
-        let (x, y) = hud_mods::DOLL_FEET;
-        let left = self.mods.config.choice(mako_mods::PAPER_DOLL, "side") == 1;
+            .find(|(id, ..)| *id == mako_mods::PAPER_DOLL)
+            .map(|&(_, rect, scale)| DollSpot { rect, scale })
+    }
+
+    pub fn view_of(&self, spot: DollSpot, pitch_degrees: f32) -> DollView {
         let pitch = pitch_degrees.clamp(-75.0, 75.0).to_radians();
-        let side = rect.w - hud_mods::DOLL_SIZE.0 * scale;
-        Some(DollView {
-            at: (
-                rect.x + side / 2.0 + x * scale,
-                rect.y + side / 2.0 + y * scale,
-            ),
+        DollView {
+            at: spot.feet(),
             look: (
-                if left { DOLL_TURN } else { -DOLL_TURN },
+                hud_mods::doll_turn(&self.mods.config),
                 (-pitch.tan() * 40.0).round(),
             ),
-            scale: mako_render::player_model::INVENTORY_MODEL_SCALE * scale,
-        })
+            scale: mako_render::player_model::INVENTORY_MODEL_SCALE * spot.scale,
+        }
     }
 
     /// Keeps what the menu's input handling needs from the frame being drawn.
@@ -505,7 +505,8 @@ impl ModHud {
         now: Instant,
     ) {
         let doll = self.mods.active(mako_mods::PAPER_DOLL)
-            && (self.mods.config.choice(mako_mods::PAPER_DOLL, "show") == 0
+            && (sample
+                || self.mods.config.choice(mako_mods::PAPER_DOLL, "show") == 0
                 || input.sprint != SprintState::Idle
                 || input.flying);
         self.doll = doll;

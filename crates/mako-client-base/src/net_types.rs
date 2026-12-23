@@ -1,3 +1,6 @@
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
 use anyhow::{Context, Result};
 use mako_auth::GameSession;
 use mako_protocol::client::ClientSettingsConfig;
@@ -40,6 +43,34 @@ impl Target {
     }
 }
 
+pub fn recording_file(host: &str, port: u16, suffix: &str) -> Option<PathBuf> {
+    let dir = mako_mods::config_dir()?.join("recordings");
+    let stamp = crate::screenshot::file_stem(SystemTime::now());
+    Some(free_recording_path(&dir, host, port, &stamp, suffix))
+}
+
+fn free_recording_path(dir: &Path, host: &str, port: u16, stamp: &str, suffix: &str) -> PathBuf {
+    let server: String = format!("{host}-{port}")
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(64)
+        .collect();
+    let mut path = dir.join(format!("{server}-{stamp}{suffix}.makorec"));
+    for n in 1..100 {
+        if !path.exists() {
+            break;
+        }
+        path = dir.join(format!("{server}-{stamp}{suffix}_{n}.makorec"));
+    }
+    path
+}
+
 pub fn parse_uuid(text: &str) -> Option<u128> {
     let hex: String = text.chars().filter(|&c| c != '-').collect();
     if hex.len() != 32 {
@@ -62,4 +93,18 @@ pub enum UiEvent {
         name: Option<String>,
         health: Option<f32>,
     },
+}
+
+#[cfg(test)]
+mod recording_tests {
+    use super::*;
+
+    #[test]
+    fn the_name_carries_the_server_and_the_version() {
+        let path = free_recording_path(Path::new("x"), "mc/example", 25565, "now", "-1.21.11");
+        assert_eq!(
+            path,
+            Path::new("x").join("mc_example-25565-now-1.21.11.makorec")
+        );
+    }
 }

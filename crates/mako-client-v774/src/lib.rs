@@ -26,6 +26,7 @@ pub mod v774_chat_events;
 mod v774_command_line;
 pub mod v774_containers;
 pub mod v774_controls;
+mod v774_corrections;
 pub mod v774_crafting;
 pub mod v774_creative;
 pub mod v774_credits;

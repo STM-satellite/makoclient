@@ -68,6 +68,7 @@ use crate::v774_containers::{
     PlayerView, swings,
 };
 use crate::v774_controls::Controls;
+use crate::v774_corrections::{Correction, Corrections};
 use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
 use crate::v774_death::{Death, DeathClick};
@@ -337,6 +338,14 @@ pub enum Start {
     Connected(Target, Net),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PerfView {
+    pub in_world: bool,
+    pub gui_open: bool,
+    pub entities: u32,
+    pub render_distance: u8,
+}
+
 /// Why a game hosted by the title screen wants to end.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Exit {
@@ -497,6 +506,7 @@ struct PreviewPlace {
     scale: f32,
 }
 
+#[derive(Clone, Copy)]
 struct PreviewInput {
     place: Option<PreviewPlace>,
     /// The skin is not drawn (invisible or spectator).
@@ -519,6 +529,21 @@ fn refresh_player_preview(
     renderer: &mut Renderer,
 ) {
     use std::hash::{Hash, Hasher};
+    // The model holds the selected item, which needs its texture cell like a mob's.
+    let held = input
+        .place
+        .and_then(|_| {
+            let menu = hotbar_menu(input.selected);
+            world.inventory.player_slots.get(menu)
+        })
+        .filter(|stack| !stack.is_empty())
+        .and_then(|stack| world.item_name(stack.item_id));
+    if let Some(name) = held {
+        entities.item_icon_origin(name, &mut |name| {
+            let dir = MinecraftDir::locate().ok()?;
+            dir.version(VERSION_ID).ok()?.held_item_v774(name)
+        });
+    }
     let Some(place) = input.place else {
         if *last != 0 {
             *last = 0;
@@ -922,6 +947,8 @@ pub struct Game {
     /// The view follows the cursor instead of raw mouse motion (Raw Input off).
     cursor_look: bool,
     last_frame: Instant,
+    frame_ms: f32,
+    corrections: Corrections,
     gfx: Option<Gfx>,
     failure: Option<anyhow::Error>,
     render_distance: u32,
@@ -1244,6 +1271,8 @@ impl Game {
             grabbed: false,
             cursor_look: false,
             last_frame: Instant::now(),
+            frame_ms: 0.0,
+            corrections: Corrections::default(),
             gfx: None,
             failure: None,
             render_distance: DEFAULT_RENDER_DISTANCE,
@@ -3159,7 +3188,14 @@ impl Game {
             self.hud.locator.experience(experience.progress);
         }
         let slept = self.local.sleeping();
+        let before = (matches!(event, PlayEvent::Position(_))
+            && self.local.is_positioned()
+            && !self.loading.is_open())
+        .then(|| self.before_correction());
         let consumed = self.local.apply_event(&event, &mut self.outgoing);
+        if let Some(before) = before {
+            self.log_correction(before);
+        }
         // The score may arrive after the death it belongs to.
         if let PlayEvent::SetEntityData(data) = &event
             && data.entity_id == self.local.entity_id()
@@ -4234,6 +4270,29 @@ impl Game {
             .map(|entity| entity.position)
     }
 
+    fn before_correction(&self) -> ([f64; 3], Correction) {
+        let physics = self.local.physics();
+        let correction = Correction {
+            moved: 0.0,
+            on_ground: physics.on_ground,
+            jumping: self.playing() && self.controls.input().jump,
+            flying: physics.abilities.flying,
+            tick: self.local.ticks_and_clock().0,
+            frame_ms: self.frame_ms,
+        };
+        (self.local.position(), correction)
+    }
+
+    fn log_correction(&mut self, (from, mut correction): ([f64; 3], Correction)) {
+        let to = self.local.position();
+        correction.moved = (to[0] - from[0])
+            .hypot(to[1] - from[1])
+            .hypot(to[2] - from[2]);
+        if let Some(line) = self.corrections.note(Instant::now(), correction) {
+            log::info!("{line}");
+        }
+    }
+
     fn teleport(&mut self, sync: &SyncPosition) {
         let relative = |bit: u32| sync.relative & (1 << bit) != 0;
         let eye = self.camera.eye();
@@ -4442,7 +4501,7 @@ impl Game {
         DEV_PLAYER_UUID
     }
 
-    fn step_player(&mut self, dt: f32) {
+    fn step_player(&mut self, dt: f32, elapsed: f32) {
         // A scenario on the harness tick clock runs the hurt tilt in scenario ticks, as the
         // entity animations do (the frames of a shot run fast and carry no wall time).
         let hurt_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
@@ -4496,19 +4555,19 @@ impl Game {
         // tick, whatever the speed of the renderer (a fast frame carried so little wall time that
         // 30 frames of swimming moved the player 0.26 blocks).
         #[cfg(feature = "dev")]
-        let dt = if self.shots.is_some()
+        let elapsed = if self.shots.is_some()
             && entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed)
         {
             0.05
         } else {
-            dt
+            elapsed
         };
         if !held {
             // On the harness tick clock the player lives in scenario ticks, as the entities do.
             let local_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
                 std::mem::take(&mut self.shot_local_seconds)
             } else {
-                dt
+                elapsed
             };
             self.local
                 .advance(local_dt, input, &collider, &mut self.outgoing);
@@ -4805,6 +4864,7 @@ impl Game {
         let raw_dt = (now - self.last_frame).as_secs_f32();
         let dt = raw_dt.min(0.1);
         self.last_frame = now;
+        self.frame_ms = raw_dt * 1000.0;
         if let Some(hook) = ACTIVITY_HOOK.get() {
             hook(if self.worlds.is_some() {
                 0
@@ -4828,7 +4888,7 @@ impl Game {
             };
             self.camera.translate(self.controls.movement(), dt, speed);
         } else {
-            self.step_player(dt);
+            self.step_player(dt, raw_dt);
         }
         self.update_view();
         let eye = self.view_cam.eye();
@@ -5616,6 +5676,8 @@ impl Game {
             if self.shots.is_some() {
                 preview_uuid = 0;
             }
+            let menu_dolls =
+                !self.inventory_open && self.mod_menu.as_ref().is_some_and(|menu| menu.is_open());
             let place = if preview_shown {
                 let origin = crate::v774_hud::inventory_origin(
                     self.recipe_book.layout(width as f32 / scale),
@@ -5654,38 +5716,29 @@ impl Game {
             } else {
                 None
             };
-            // The model holds the selected item, which needs its texture cell like a mob's.
-            let held = place
-                .and_then(|_| {
-                    let menu = hotbar_menu(self.local.selected_slot());
-                    self.world.inventory.player_slots.get(menu)
-                })
-                .filter(|stack| !stack.is_empty())
-                .and_then(|stack| self.world.item_name(stack.item_id));
-            if let Some(name) = held {
-                self.entities.item_icon_origin(name, &mut |name| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID).ok()?.held_item_v774(name)
-                });
+            // The real client's inventory shows the skin of its session uuid (0 in the
+            // oracle: slim Alex), not of the offline uuid the server knows it by.
+            let preview_input = PreviewInput {
+                place,
+                uuid: preview_uuid,
+                selected: self.local.selected_slot(),
+                hidden: crate::v774_hand::own_skin_hidden(
+                    self.local.has_effect("minecraft:invisibility"),
+                    self.local.game_mode() == 3,
+                ),
+                left_handed: self.options.modern.int(Setting::MainHand) == 0,
+            };
+            if menu_dolls {
+                gfx.renderer.set_gui_v774_at(None);
+            } else {
+                refresh_player_preview(
+                    preview_input,
+                    &self.world,
+                    &mut self.entities,
+                    &mut self.preview_shown,
+                    &mut gfx.renderer,
+                );
             }
-            refresh_player_preview(
-                PreviewInput {
-                    place,
-                    // The real client's inventory shows the skin of its session uuid (0 in the
-                    // oracle: slim Alex), not of the offline uuid the server knows it by.
-                    uuid: preview_uuid,
-                    selected: self.local.selected_slot(),
-                    hidden: crate::v774_hand::own_skin_hidden(
-                        self.local.has_effect("minecraft:invisibility"),
-                        self.local.game_mode() == 3,
-                    ),
-                    left_handed: self.options.modern.int(Setting::MainHand) == 0,
-                },
-                &self.world,
-                &mut self.entities,
-                &mut self.preview_shown,
-                &mut gfx.renderer,
-            );
             let renderer = &gfx.renderer;
             if self.pause.is_open() {
                 let icons = &mut self.assets.icons;
@@ -6728,6 +6781,39 @@ impl Game {
                 self.mod_hud.with_seen(now, |mods, frame| {
                     menu.draw(ui, menu_screen, mods, frame);
                 });
+            }
+            if menu_dolls {
+                let behind = self.mod_menu.as_ref().and_then(|menu| {
+                    if !menu.shows_hud() || self.hud_hidden || debug_snapshot.is_some() {
+                        return None;
+                    }
+                    self.mod_hud
+                        .doll_spot()
+                        .filter(|spot| !menu.covers(spot.rect))
+                });
+                let place = self
+                    .mod_menu
+                    .as_ref()
+                    .and_then(|menu| menu.dolls().last().copied())
+                    .or(behind)
+                    .map(|spot| {
+                        let view = self.mod_hud.view_of(spot, self.local.pitch());
+                        PreviewPlace {
+                            at: view.at,
+                            look: view.look,
+                            scale: view.scale,
+                        }
+                    });
+                refresh_player_preview(
+                    PreviewInput {
+                        place,
+                        ..preview_input
+                    },
+                    &self.world,
+                    &mut self.entities,
+                    &mut self.preview_shown,
+                    &mut gfx.renderer,
+                );
             }
             let zoom = &mut self.mod_hud.mods.zoom;
             if zoom.is_held() && !zoom_playing {
@@ -8397,6 +8483,19 @@ impl Game {
         Ok(())
     }
 
+    pub fn renderer_mut(&mut self) -> Option<&mut Renderer> {
+        self.gfx.as_mut().map(|gfx| &mut gfx.renderer)
+    }
+
+    pub fn perf_view(&self) -> PerfView {
+        PerfView {
+            in_world: self.net.is_some() && self.worlds.is_none() && !self.loading.is_open(),
+            gui_open: !self.grabbed,
+            entities: u32::try_from(self.world.entities.iter().count()).unwrap_or(u32::MAX),
+            render_distance: u8::try_from(self.render_distance).unwrap_or(u8::MAX),
+        }
+    }
+
     /// Set once the hosted game wants to end.
     pub fn take_exit(&mut self) -> Option<Exit> {
         self.exit.take()
@@ -8422,6 +8521,10 @@ impl Game {
                 renderer.entities_mut().clear();
                 renderer.entities_v774_mut().clear();
                 renderer.hand_v774_mut().clear();
+                renderer.set_gui_v774_at(None);
+                renderer.gui_v774_mut().clear();
+                renderer.set_boss_darken(0.0);
+                renderer.set_camera_overlay_texture(None);
                 renderer.set_cracks(&[]);
                 renderer.set_face_cracks(&[]);
                 renderer.set_outline_boxes(&[]);

@@ -1,0 +1,39 @@
+{
+ "name": "stall_3000",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    90
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "all_packets": true,
+ "frame_times": true,
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "W"
+  }
+ ],
+ "events": [
+  {
+   "tick": 20,
+   "stall_ms": 3000
+  }
+ ]
+}

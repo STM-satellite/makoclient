@@ -18,6 +18,8 @@ type Loaded = (String, Option<Image>);
 #[derive(Debug)]
 pub struct CatalogIcons {
     slots: HashMap<String, u16>,
+    images: Vec<(u16, Image)>,
+    stale: bool,
     asked: HashSet<String>,
     next: u16,
     tx: Sender<Loaded>,
@@ -29,6 +31,8 @@ impl Default for CatalogIcons {
         let (tx, rx) = channel();
         Self {
             slots: HashMap::new(),
+            images: Vec::new(),
+            stale: false,
             asked: HashSet::new(),
             next: 0,
             tx,
@@ -66,7 +70,12 @@ impl CatalogIcons {
         });
     }
 
+    pub fn reupload(&mut self) {
+        self.stale = true;
+    }
+
     pub fn pump(&mut self, renderer: &Renderer) {
+        self.upload_stale(&mut |slot, image| renderer.set_server_icon(slot, image));
         while let Ok((id, image)) = self.rx.try_recv() {
             match image {
                 Some(image) => self.place(renderer, id, &image),
@@ -78,11 +87,33 @@ impl CatalogIcons {
     }
 
     pub fn place(&mut self, renderer: &Renderer, id: String, image: &Image) {
+        self.place_with(
+            &mut |slot, image| renderer.set_server_icon(slot, image),
+            id,
+            image,
+        );
+    }
+
+    fn upload_stale(&mut self, upload: &mut dyn FnMut(u16, &Image) -> bool) {
+        if std::mem::take(&mut self.stale) {
+            for (slot, image) in &self.images {
+                upload(*slot, image);
+            }
+        }
+    }
+
+    fn place_with(
+        &mut self,
+        upload: &mut dyn FnMut(u16, &Image) -> bool,
+        id: String,
+        image: &Image,
+    ) {
         if self.next >= PEAKSTONE_ICON_SLOTS || self.slots.contains_key(&id) {
             return;
         }
         let slot = PEAKSTONE_ICON_BASE + self.next;
-        if renderer.set_server_icon(slot, image) {
+        if upload(slot, image) {
+            self.images.push((slot, image.clone()));
             self.next += 1;
             self.slots.insert(id, slot);
         }
@@ -149,5 +180,21 @@ mod tests {
         assert!(decode(b"not an image").is_none());
         assert!(decode(&[0xff, 0xd8, 0xff, 0x00]).is_none());
         assert!(decode(b"\x89PNG\r\n\x1a\nbroken").is_none());
+    }
+
+    #[test]
+    fn placed_icons_are_uploaded_again() {
+        let mut icons = CatalogIcons::default();
+        let mut uploads = Vec::new();
+        let mut upload = |slot: u16, _: &Image| {
+            uploads.push(slot);
+            true
+        };
+        icons.place_with(&mut upload, "mod".into(), &solid(64));
+        icons.upload_stale(&mut upload);
+        icons.reupload();
+        icons.upload_stale(&mut upload);
+        icons.upload_stale(&mut upload);
+        assert_eq!(uploads, vec![PEAKSTONE_ICON_BASE; 2]);
     }
 }
