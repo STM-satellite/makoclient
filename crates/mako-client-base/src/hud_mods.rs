@@ -54,14 +54,32 @@ const KEY: f32 = 20.0;
 const GAP: f32 = 2.0;
 pub const DOLL_SIZE: (f32, f32) = (40.0, 66.0);
 pub const DOLL_FEET: (f32, f32) = (20.0, 62.0);
-const DOLL_SHAPE: [(f32, f32, f32, f32); 6] = [
-    (12.5, 6.0, 15.0, 15.0),
-    (12.5, 22.0, 15.0, 21.0),
-    (4.0, 22.0, 7.5, 21.0),
-    (28.5, 22.0, 7.5, 21.0),
-    (12.5, 44.0, 7.0, 18.0),
-    (20.5, 44.0, 7.0, 18.0),
-];
+const DOLL_TURN: f32 = 30.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DollSpot {
+    pub rect: Rect,
+    pub scale: f32,
+}
+
+impl DollSpot {
+    pub fn feet(self) -> (f32, f32) {
+        let side = self.rect.w - DOLL_SIZE.0 * self.scale;
+        (
+            self.rect.x + side / 2.0 + DOLL_FEET.0 * self.scale,
+            self.rect.y + side / 2.0 + DOLL_FEET.1 * self.scale,
+        )
+    }
+}
+
+pub fn doll_turn(config: &ModConfig) -> f32 {
+    if config.choice(mako_mods::PAPER_DOLL, "side") == 1 {
+        DOLL_TURN
+    } else {
+        -DOLL_TURN
+    }
+}
+
 const DURATION_MAX: i32 = 32767;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -1067,11 +1085,6 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
                 return None;
             }
             p.grow(DOLL_SIZE.0, DOLL_SIZE.1);
-            if frame.sample {
-                for (x, y, w, h) in DOLL_SHAPE {
-                    p.rect(Rect::new(x, y, w, h), rgba(p.ink, 0.35), 1.0);
-                }
-            }
         }
         mako_mods::ACTION_BAR => {
             let sample;

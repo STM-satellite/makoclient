@@ -18,7 +18,7 @@ use crate::brand;
 use crate::cosmetics::{CapeChoice, Claim};
 use crate::crosshair::Crosshair;
 use crate::game_options::{GameOptions, PerformancePreset, Slider};
-use crate::hud_mods::{self, HudFrame};
+use crate::hud_mods::{self, DollSpot, HudFrame};
 use crate::importer::{self, Importer, Status};
 use crate::keybinds::{RESERVED_CODE, bind_label, code_label};
 use crate::menu_theme::Palette;
@@ -1199,6 +1199,8 @@ pub struct ModMenu {
     help_time: f32,
     help_now: bool,
     frame_rect: Rect,
+    dolls: Vec<DollSpot>,
+    covered: Vec<Rect>,
     game_changed: bool,
     pending_save: bool,
     columns: usize,
@@ -2012,6 +2014,8 @@ impl ModMenu {
             help_time: 0.0,
             help_now: false,
             frame_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+            dolls: Vec::new(),
+            covered: Vec::new(),
             game_changed: false,
             pending_save: false,
             columns: 4,
@@ -2105,6 +2109,14 @@ impl ModMenu {
 
     pub fn locker_preview(&self) -> Option<LockerPreview> {
         self.locker_preview
+    }
+
+    pub fn dolls(&self) -> &[DollSpot] {
+        if self.open { &self.dolls } else { &[] }
+    }
+
+    pub fn covers(&self, rect: Rect) -> bool {
+        self.covered.iter().any(|over| intersects(*over, rect))
     }
 
     pub fn sky_preview(&self) -> Option<SkyPreview> {
@@ -3963,6 +3975,8 @@ impl ModMenu {
         self.sky_preview = None;
         self.float_hats.clear();
         self.preview_hat = None;
+        self.dolls.clear();
+        self.covered.clear();
         if !self.open {
             return None;
         }
@@ -4017,6 +4031,12 @@ impl ModMenu {
             | Page::Peakstone => {
                 self.animate();
                 let preview = self.draw_panel(ui, size, mods, frame, base);
+                let covered = if self.shop_frame() || self.themes_only {
+                    Rect::new(0.0, 0.0, size.0, size.1)
+                } else {
+                    self.frame_rect
+                };
+                self.covered.push(scaled_rect(covered, menu / base));
                 self.set_clip(ui, None);
                 self.draw_pressed(ui);
                 preview
@@ -4269,7 +4289,7 @@ impl ModMenu {
         self.frame_rect = p;
         match self.picker {
             Some(picker) => self.draw_picker(ui, picker, (w, h)),
-            None if self.help_visible() => self.draw_help(ui, mods, frame),
+            None if self.help_visible() => self.draw_help(ui, mods, frame, gui_scale),
             None => {}
         }
         preview
@@ -4286,7 +4306,7 @@ impl ModMenu {
             .map(|(rect, _)| *rect)
     }
 
-    fn draw_help(&mut self, ui: &mut Ui, mods: &Mods, frame: &HudFrame) {
+    fn draw_help(&mut self, ui: &mut Ui, mods: &Mods, frame: &HudFrame, gui_scale: f32) {
         let Some(help) = self.help else {
             return;
         };
@@ -4329,6 +4349,8 @@ impl ModMenu {
         let well_h = size.map_or(0.0, |(w, h)| (inner * h / w).clamp(28.0, 110.0) + 6.0);
         let height = 8.0 + title_h + 2.0 + lines as f32 * text_line + well_h + 8.0;
         let panel = place_beside(anchor, (HELP_W, height), self.frame_rect);
+        self.covered
+            .push(scaled_rect(panel, ui.scale() / gui_scale));
         ui.rect(
             panel.x + 1.0,
             panel.y + 2.0,
@@ -4353,9 +4375,16 @@ impl ModMenu {
         if let (Some(id), Some(size)) = (preview, size) {
             let well = Rect::new(x, y + 6.0, inner, well_h - 6.0);
             ui.rect(well.x, well.y, well.w, well.h, self.palette.well, 4.0);
-            fitted(ui, well, size, 2.5, |ui, origin| {
+            let spot = fitted(ui, well, size, 2.5, |ui, origin| {
                 hud_mods::paint(ui, id, &mods.config, &sample, origin, size);
+                doll_spot(id, origin, size, ui.scale() / gui_scale)
             });
+            if let Some(spot) = spot {
+                let over = scaled_rect(panel, ui.scale() / gui_scale);
+                self.dolls.retain(|doll| !intersects(over, doll.rect));
+                self.dolls.push(spot);
+                ui.split_for_models();
+            }
         }
     }
 
@@ -6160,7 +6189,11 @@ impl ModMenu {
                 HealthPreview::new(ui, origin, self.cursor, gui_scale)
             }))
         } else {
-            preview(ui, well, info, mods, frame, self.palette.muted);
+            let muted = self.palette.muted;
+            if let Some(spot) = preview(ui, well, info, mods, frame, muted, gui_scale) {
+                self.dolls.push(spot);
+                ui.split_for_models();
+            }
             None
         };
         ui.text(
@@ -6390,10 +6423,18 @@ impl ModMenu {
         });
         self.editor_hover = hovered;
         for &(id, rect, scale) in &self.elements {
-            let active = hovered == Some(id);
             ui.swap_mc_font();
             hud_mods::draw_scaled(ui, id, &mods.config, &editing, rect, scale);
             ui.swap_mc_font();
+            if id == mako_mods::PAPER_DOLL {
+                self.dolls.push(DollSpot { rect, scale });
+            }
+        }
+        if !self.dolls.is_empty() {
+            ui.split_for_models();
+        }
+        for &(id, rect, scale) in &self.elements {
+            let active = hovered == Some(id);
             let edge = if active {
                 self.palette.accent
             } else {
@@ -6620,16 +6661,40 @@ fn sky_rect(scale: f32, well: Rect) -> [u32; 4] {
     ]
 }
 
-fn preview(ui: &mut Ui, well: Rect, info: &ModInfo, mods: &Mods, frame: &HudFrame, muted: Color) {
+fn scaled_rect(rect: Rect, by: f32) -> Rect {
+    Rect::new(rect.x * by, rect.y * by, rect.w * by, rect.h * by)
+}
+
+fn intersects(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+fn doll_spot(id: &str, (x, y): (f32, f32), (w, h): (f32, f32), by: f32) -> Option<DollSpot> {
+    (id == mako_mods::PAPER_DOLL).then(|| DollSpot {
+        rect: scaled_rect(Rect::new(x, y, w, h), by),
+        scale: by,
+    })
+}
+
+fn preview(
+    ui: &mut Ui,
+    well: Rect,
+    info: &ModInfo,
+    mods: &Mods,
+    frame: &HudFrame,
+    muted: Color,
+    gui_scale: f32,
+) -> Option<DollSpot> {
     let sample = HudFrame {
         sample: true,
         ..*frame
     };
     if let Some(size) = hud_mods::element_size(info.id, &mods.config, &sample) {
-        fitted(ui, well, size, 2.5, |ui, origin| {
+        return fitted(ui, well, size, 2.5, |ui, origin| {
             ui.swap_mc_font();
             hud_mods::paint(ui, info.id, &mods.config, &sample, origin, size);
             ui.swap_mc_font();
+            doll_spot(info.id, origin, size, ui.scale() / gui_scale)
         });
     } else if let Some(size) = mod_preview::size(info.id) {
         fitted(ui, well, size, 4.0, |ui, origin| {
@@ -6647,6 +6712,7 @@ fn preview(ui: &mut Ui, well: Rect, info: &ModInfo, mods: &Mods, frame: &HudFram
             y += ui.line_height(5.5);
         }
     }
+    None
 }
 
 fn fitted<R>(
@@ -7268,6 +7334,47 @@ mod tests {
         assert!(menu.shows_hud());
         assert!(menu.hits.iter().all(|&(_, hit)| hit != Hit::EditHud));
         assert!(menu.back().closed);
+    }
+
+    #[test]
+    fn the_hud_editor_places_the_paper_doll_from_the_edited_layout() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        mods.toggle(mako_mods::PAPER_DOLL);
+        assert!(
+            mods.config
+                .set_value(mako_mods::PAPER_DOLL, "show", SettingValue::Choice(1))
+        );
+        let mut menu = ModMenu::new();
+        assert!(menu.dolls().is_empty());
+        menu.open(Page::HudEditor);
+        draw(&mut menu, &mods, &fixture);
+        let (_, rect, scale) = menu.elements[0];
+        assert_eq!(menu.dolls(), [DollSpot { rect, scale }]);
+        mods.config.set_placement(
+            mako_mods::PAPER_DOLL,
+            Some(Placement {
+                x: 0.1,
+                y: 0.1,
+                scale: 2.0,
+            }),
+        );
+        draw(&mut menu, &mods, &fixture);
+        let moved = menu.dolls()[0];
+        assert_eq!(moved.scale, 2.0);
+        assert!(moved.rect.x < rect.x && moved.rect.w > rect.w, "{moved:?}");
+        menu.show(Page::Mods);
+        draw(&mut menu, &mods, &fixture);
+        assert!(menu.dolls().is_empty());
+        let index = BUILTIN
+            .iter()
+            .position(|info| info.id == mako_mods::PAPER_DOLL)
+            .unwrap_or_default();
+        menu.show(Page::Mod(index));
+        draw(&mut menu, &mods, &fixture);
+        assert_eq!(menu.dolls().len(), 1);
+        menu.close();
+        assert!(menu.dolls().is_empty());
     }
 
     #[test]
