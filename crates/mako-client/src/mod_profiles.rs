@@ -4,7 +4,7 @@ use std::path::Path;
 
 use mako_mods::{
     BUILTIN, CHUNK_BORDERS, CPS, CUSTOM_SKY, ENVIRONMENT, FPS, HEALTH_INDICATOR, MENU_BLUR,
-    MOTION_BLUR, ModConfig, PARTICLE_CHANGER,
+    MOTION_BLUR, ModConfig, PARTICLE_CHANGER, SHADERS,
 };
 use serde_json::{Map, Value};
 
@@ -16,8 +16,9 @@ pub const LOW_END_NAME: &str = "Low-end";
 const MAX_FILE_BYTES: u64 = MAX_PROFILES as u64 * mako_mods::MAX_CONFIG_BYTES;
 const VERSION: u64 = 1;
 const LOW_END_KEEP: [&str; 2] = [FPS, CPS];
-const LOW_END_OFF: [&str; 7] = [
+const LOW_END_OFF: [&str; 8] = [
     MOTION_BLUR,
+    SHADERS,
     PARTICLE_CHANGER,
     MENU_BLUR,
     ENVIRONMENT,

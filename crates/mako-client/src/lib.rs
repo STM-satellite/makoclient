@@ -86,6 +86,7 @@ mod sandbox;
 mod saves;
 mod screen_effects;
 mod settings;
+mod shader_options;
 mod shader_packs;
 mod sim;
 mod snapshot;

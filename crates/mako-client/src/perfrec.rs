@@ -386,12 +386,13 @@ pub struct Context {
     pub post: u8,
 }
 
-const POST_NAMES: [(u8, &str); 5] = [
+const POST_NAMES: [(u8, &str); 6] = [
     (mako_render::gpu::POST_MOTION_BLUR, "motion_blur"),
     (mako_render::gpu::POST_PANORAMA, "panorama"),
     (mako_render::gpu::POST_MENU_BLUR, "menu_blur"),
     (mako_render::gpu::POST_HUD_BLUR, "hud_blur"),
     (mako_render::gpu::POST_RENDER_SCALE, "render_scale"),
+    (mako_render::gpu::POST_SHADERS, "shaders"),
 ];
 
 impl Context {

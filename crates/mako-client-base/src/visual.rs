@@ -2,7 +2,8 @@ use glam::{Mat4, Vec3};
 use mako_mods::{
     BLOCK_OUTLINE, CUSTOM_SKY, FOV_CHANGER, FULLBRIGHT, GLINT_COLOR, GlintStyle, HIT_COLOUR,
     HURT_CAM, HitParticles, LOW_FIRE, LOW_HEALTH, MENU_BLUR, MOTION_BLUR, MenuBlur, ModConfig,
-    OLD_ANIMATIONS, OldAnimations, PARTICLE_CHANGER, SettingValue, VIEW_MODEL,
+    OLD_ANIMATIONS, OldAnimations, PARTICLE_CHANGER, SHADERS, SettingValue, ShaderSettings,
+    VIEW_MODEL,
 };
 use mako_physics::{SLOWNESS_POTION_UUID, SPEED_POTION_UUID, SPRINT_UUID};
 use mako_render::BlurLook;
@@ -13,7 +14,7 @@ use mako_render::outline::OutlineStyle;
 const FIRE_DROP: f32 = 0.4;
 const HAND_PIVOT: Vec3 = Vec3::new(0.56, -0.52, -0.72);
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Visual {
     pub hurt_scale: f32,
     pub outline: OutlineStyle,
@@ -24,6 +25,7 @@ pub struct Visual {
     pub custom_fov: Option<f32>,
     pub glint: GlintStyle,
     pub motion_blur: Option<f32>,
+    pub shaders: Option<ShaderSettings>,
     pub old: OldAnimations,
     pub fullbright: f32,
     pub hit_particles: HitParticles,
@@ -70,6 +72,7 @@ impl Default for Visual {
             custom_fov: None,
             glint: GlintStyle::default(),
             motion_blur: None,
+            shaders: None,
             old: OldAnimations::default(),
             fullbright: 0.0,
             hit_particles: HitParticles::default(),
@@ -114,6 +117,7 @@ impl Visual {
         visual.glint = GlintStyle::resolve(config, active(GLINT_COLOR));
         visual.old = OldAnimations::resolve(config, active(OLD_ANIMATIONS));
         visual.motion_blur = mako_mods::motion_blur_strength(config, active(MOTION_BLUR));
+        visual.shaders = mako_mods::shaders::resolve(config, active(SHADERS));
         visual.hit_particles = HitParticles::resolve(config, active(PARTICLE_CHANGER));
         visual.menu_blur = MenuBlur::resolve(config, active(MENU_BLUR));
         if active(LOW_FIRE) {

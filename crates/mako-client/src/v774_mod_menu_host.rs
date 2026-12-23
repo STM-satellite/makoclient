@@ -18,6 +18,11 @@ impl Host {
     pub(crate) fn new() -> Self {
         let mut menu = ModMenu::new();
         menu.limit_to(crate::v774_mod_menu::has);
+        // The renderer runs no shader pack in 1.21.11; the Shaders page says so.
+        menu.set_shader_state(crate::mod_menu::ShaderState {
+            unavailable: true,
+            ..Default::default()
+        });
         Self {
             menu,
             clipboard: SystemClipboard::new(),
@@ -102,5 +107,22 @@ impl ModMenuHost for Host {
             }
         }
         self.menu.skip_animation();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shaders_page_of_1_21_11_says_they_do_not_run_there() {
+        assert!(crate::v774_mod_menu::has(mako_mods::SHADERS));
+        let host = Host::new();
+        let mods = Mods::new(mako_mods::ModConfig::default(), None);
+        let (text, error) = host.menu.shader_status_text(&mods);
+        assert!(
+            !error && text.contains("not available in 1.21.11"),
+            "{text}"
+        );
     }
 }

@@ -35,8 +35,11 @@ mod peakstone;
 mod profiles;
 mod shop;
 pub use profiles::ClipboardRequest;
+mod pack_options;
 mod settings_search;
+mod shaders;
 mod theme_share;
+pub(crate) use shaders::{ShaderState, shader_packs_dir};
 use theme_share::ThemeHit;
 pub(crate) use theme_share::themes_dir;
 
@@ -180,6 +183,8 @@ enum SliderTarget {
     PanelOpacity,
     Game(Slider),
     Range(usize, usize),
+    /// The option at this place in the shader pack's list.
+    PackOption(usize),
     Scale(usize),
     Hue,
     Saturation,
@@ -201,6 +206,9 @@ enum Item {
     Setting(usize),
     Scale,
     NickText,
+    ShaderPack,
+    ShaderOptions,
+    ShaderStatus,
 }
 
 fn rgb_to_hsv(rgb: u32) -> [f32; 3] {
@@ -786,6 +794,11 @@ enum Hit {
     NickField,
     Profile(profiles::ProfileHit),
     ThemeShare(theme_share::ThemeHit),
+    /// A row of the list; the first is for no pack.
+    ShaderPack(usize),
+    ShaderList,
+    ShaderReload,
+    Pack(pack_options::PackHit),
     Flag(Flag),
     Cycle(Cycle, i8),
     Section(usize),
@@ -812,6 +825,7 @@ enum Help {
     Section(usize),
     Setting(usize, usize),
     Row(Row),
+    Pack(pack_options::PackHelp),
 }
 
 fn help_target(hit: Hit) -> Option<Help> {
@@ -824,6 +838,10 @@ fn help_target(hit: Hit) -> Option<Help> {
         | Hit::KeyChip(i, slot)
         | Hit::Slider(SliderTarget::Range(i, slot))
         | Hit::Swatch(ColorTarget::Mod(i, slot)) => Some(Help::Setting(i, slot)),
+        Hit::Pack(hit) => hit.help().map(Help::Pack),
+        Hit::Slider(SliderTarget::PackOption(option)) => {
+            Some(Help::Pack(pack_options::PackHelp::Option(option)))
+        }
         Hit::Flag(flag) => Some(Help::Row(Row::Flag(flag))),
         Hit::Cycle(cycle, _) => Some(Help::Row(Row::Cycle(cycle))),
         Hit::Slider(SliderTarget::Game(slider)) => Some(Help::Row(Row::Slider(slider))),
@@ -945,6 +963,9 @@ impl Hit {
                 | Self::CrosshairTab(_)
                 | Self::NickField
                 | Self::ThemeShare(_)
+                | Self::ShaderPack(_)
+                | Self::ShaderReload
+                | Self::Pack(_)
                 | Self::Flag(_)
                 | Self::Cycle(..)
                 | Self::Section(_)
@@ -1229,6 +1250,7 @@ pub struct ModMenu {
     nick_edit: Option<Field>,
     profiles: profiles::Profiles,
     theme_share: theme_share::ThemeShare,
+    shaders: shaders::ShaderPanel,
     from_editor: bool,
     importer: Option<Importer>,
 }
@@ -1859,6 +1881,8 @@ fn setting_text(info: &ModInfo, slot: usize, mods: &Mods) -> String {
                 || info.id == mako_mods::CUSTOM_SKY
             {
                 format!("{v:.0}%")
+            } else if info.id == mako_mods::SHADERS {
+                format!("{:.0}%", v * 100.0)
             } else {
                 format!("{v:.1}")
             }
@@ -2044,6 +2068,7 @@ impl ModMenu {
             nick_edit: None,
             profiles: profiles::Profiles::default(),
             theme_share: theme_share::ThemeShare::default(),
+            shaders: shaders::ShaderPanel::default(),
             from_editor: false,
             importer: None,
         }
@@ -2402,6 +2427,7 @@ impl ModMenu {
                     _ => 0.0,
                 }
             }
+            SliderTarget::PackOption(option) => self.shaders.option_fraction(option),
             SliderTarget::Scale(i) => mods.config.placement(BUILTIN[i].id).map_or(0.0, |p| {
                 fraction(p.scale, Placement::MIN_SCALE, Placement::MAX_SCALE)
             }),
@@ -2435,6 +2461,10 @@ impl ModMenu {
                         SettingValue::Number(min + (max - min) * t),
                     );
                 }
+            }
+            SliderTarget::PackOption(option) => {
+                self.shaders.set_option_fraction(option, t);
+                return;
             }
             SliderTarget::Scale(i) => {
                 let id = BUILTIN[i].id;
@@ -2657,6 +2687,7 @@ impl ModMenu {
             Some(dt) => {
                 self.grid_scroll.step(dt);
                 self.list_scroll.step(dt);
+                self.shaders.pack_scroll.step(dt);
                 self.drawer = approach(self.drawer, target, dt / DRAWER_SECONDS);
                 self.tab_anim = approach(self.tab_anim, tab, dt / TAB_SECONDS);
                 self.locker_anim = approach(self.locker_anim, locker, dt / TAB_SECONDS);
@@ -2676,6 +2707,7 @@ impl ModMenu {
             None => {
                 self.grid_scroll.finish();
                 self.list_scroll.finish();
+                self.shaders.pack_scroll.finish();
                 self.drawer = target;
                 self.tab_anim = tab;
                 self.locker_anim = locker;
@@ -2749,6 +2781,8 @@ impl ModMenu {
             self.store_from_tab = false;
         }
         self.page = page;
+        self.shaders.leave_options();
+        self.shaders.reveal_pack = true;
         self.search_target = None;
         self.from_settings_search = false;
         self.focus = None;
@@ -3064,6 +3098,9 @@ impl ModMenu {
         };
         if button == MouseButton::Left {
             self.pressed = hit.filter(|hit| hit.pressable() && !editor_first);
+            if hit != Some(Hit::Pack(pack_options::PackHit::Search)) {
+                self.shaders.unfocus_search();
+            }
         }
         if editor_first && button == MouseButton::Left {
             self.editor_layout(view, mods, frame);
@@ -3175,6 +3212,15 @@ impl ModMenu {
                 ..Outcome::default()
             };
         }
+        if button == MouseButton::Right
+            && let Some(Help::Pack(pack_options::PackHelp::Option(option))) =
+                hit.and_then(help_target)
+        {
+            return Outcome {
+                click: self.shaders.reset_option(option),
+                ..Outcome::default()
+            };
+        }
         if button != MouseButton::Left {
             return Outcome::default();
         }
@@ -3269,7 +3315,13 @@ impl ModMenu {
                 mods.save();
             }
             Page::Mod(_) | Page::Settings => {
-                wheel(&mut self.list_scroll);
+                let over = self.hit_at(self.menu_point(view));
+                let packs = matches!(over, Some(Hit::ShaderList | Hit::ShaderPack(_)));
+                if packs && self.shaders.pack_scroll.max() > 0.0 {
+                    wheel(&mut self.shaders.pack_scroll);
+                } else {
+                    wheel(&mut self.list_scroll);
+                }
                 self.picker = None;
             }
             Page::Locker | Page::Peakstone => wheel(&mut self.list_scroll),
@@ -3282,6 +3334,9 @@ impl ModMenu {
             return Outcome::default();
         }
         if self.page == Page::Store && self.store_back() {
+            return Outcome::default();
+        }
+        if self.pack_options_back() {
             return Outcome::default();
         }
         if self.themes_only {
@@ -3364,6 +3419,9 @@ impl ModMenu {
             }
         }
         self.finish_edit(mods);
+        if self.shaders.search_focused() && self.pack_search_key(code, text) {
+            return Outcome::default();
+        }
         let focusable: Vec<Hit> = self
             .hits
             .iter()
@@ -3473,6 +3531,9 @@ impl ModMenu {
                 }
             }
         }
+        if let Some(Hit::ShaderPack(row)) = self.focus.and_then(|f| focusable.get(f).copied()) {
+            self.shaders.reveal_row(row);
+        }
         if let Some(Hit::Toggle(i) | Hit::Gear(i) | Hit::Favorite(i)) =
             self.focus.and_then(|f| focusable.get(f).copied())
             && let Some(position) = self.visible.iter().position(|&v| v == i)
@@ -3490,6 +3551,10 @@ impl ModMenu {
         select: bool,
         clipboard: &mut dyn Clipboard,
     ) -> bool {
+        if self.shaders.search_focused() {
+            self.edit_pack_search(key, word, select, clipboard);
+            return true;
+        }
         if !matches!(
             self.page,
             Page::Mods | Page::Peakstone | Page::Store | Page::Settings
@@ -3533,6 +3598,7 @@ impl ModMenu {
             | Hit::Picker
             | Hit::Drawer
             | Hit::Help(_)
+            | Hit::ShaderList
             | Hit::Slider(_) => outcome.click = false,
             Hit::SearchClear => self.clear_settings_search(),
             Hit::SearchResult(target) => match target {
@@ -3788,6 +3854,9 @@ impl ModMenu {
                 );
             }
             Hit::ThemeShare(action) => self.theme_action(action, mods),
+            Hit::ShaderPack(row) => self.pick_shader_pack(row, mods),
+            Hit::ShaderReload => self.reload_shaders(),
+            Hit::Pack(hit) => self.pack_options_hit(hit, delta, mods),
             Hit::NickField => {
                 let text = codes_to_ampersand(mods.config.nick_text());
                 self.nick_edit = Some(Field::new(&text, MAX_NICK_CHARS));
@@ -4321,7 +4390,15 @@ impl ModMenu {
         let Some(anchor) = self.help_anchor(help) else {
             return;
         };
+        let pack_help = match help {
+            Help::Pack(help) => self.shaders.help(help),
+            _ => None,
+        };
         let (title, text, preview) = match help {
+            Help::Pack(_) => match &pack_help {
+                Some((title, text)) => (title.as_str(), text.as_str(), None),
+                None => return,
+            },
             Help::Mod(i) => {
                 let info = &BUILTIN[i];
                 let text = mods.reason(info.id).unwrap_or(info.description);
@@ -5948,6 +6025,9 @@ impl ModMenu {
         let mut items = Vec::new();
         if !general.is_empty() {
             items.push(Item::Section("Options"));
+            if info.id == mako_mods::SHADERS {
+                items.extend([Item::ShaderPack, Item::ShaderOptions, Item::ShaderStatus]);
+            }
             items.extend(general.into_iter().map(Item::Setting));
             if info.id == NICK_HIDER {
                 items.push(Item::NickText);
@@ -5966,7 +6046,12 @@ impl ModMenu {
     fn item_height(item: Item) -> f32 {
         match item {
             Item::Section(_) => SECTION_H,
-            Item::Setting(_) | Item::Scale | Item::NickText => ROW_H + ROW_GAP,
+            Item::Setting(_)
+            | Item::Scale
+            | Item::NickText
+            | Item::ShaderOptions
+            | Item::ShaderStatus => ROW_H + ROW_GAP,
+            Item::ShaderPack => shaders::PACK_CARD_H + ROW_GAP,
         }
     }
 
@@ -6072,9 +6157,24 @@ impl ModMenu {
                 return None;
             }
         }
+        if info.id == mako_mods::SHADERS {
+            self.shader_sync(mods);
+            if self.shaders.options_open() {
+                let rest = Rect::new(body.x, y, body.w, body.y + body.h - y);
+                self.draw_pack_options(ui, rest, mods);
+                return None;
+            }
+        }
         let column = (body.w * 0.58).floor();
         let list = Rect::new(body.x, y, column, body.y + body.h - y);
-        let items = Self::mod_items(info);
+        let mut items = Self::mod_items(info);
+        if !self.shaders.has_options() && !self.shaders.reading_options() {
+            items.retain(|&item| item != Item::ShaderOptions);
+        }
+        if self.shaders.unavailable() {
+            // Nothing picked or changed here would run: the page only says why.
+            items.retain(|&item| !matches!(item, Item::ShaderPack | Item::ShaderOptions));
+        }
         let content = items
             .iter()
             .map(|&item| Self::item_height(item))
@@ -6105,6 +6205,12 @@ impl ModMenu {
                 Item::Section(title) => self.section(ui, (row.x, row_y), row.w, title),
                 Item::Setting(slot) => self.draw_setting(ui, row, index, slot, mods),
                 Item::NickText => self.nick_row(ui, row, mods),
+                Item::ShaderPack => {
+                    let card = Rect::new(row.x, row.y, row.w, shaders::PACK_CARD_H);
+                    self.shader_pack_list(ui, card, mods);
+                }
+                Item::ShaderOptions => self.pack_options_row(ui, row),
+                Item::ShaderStatus => self.shader_status_row(ui, row, mods),
                 Item::Scale => {
                     self.setting_row(ui, row, "Scale", None);
                     let track = Self::right_control(row, SLIDER_W, SLIDER_H);
@@ -9224,5 +9330,312 @@ mod tests {
         for info in BUILTIN {
             assert!(mods.active(info.id));
         }
+    }
+
+    fn shader_page(properties: &str) -> (tempfile::TempDir, Mods, ModMenu) {
+        let dir = tempfile::tempdir().unwrap();
+        let shaders = dir.path().join("shaderpacks/glow/shaders");
+        std::fs::create_dir_all(shaders.join("lang")).unwrap();
+        let main = "#define SIZE 2 // [1 2 4]\n#define SOFT 1 // [1 2]\n#define BLOOM\n\
+            void main() { gl_FragColor = vec4(SIZE); }";
+        std::fs::write(shaders.join("final.fsh"), main).unwrap();
+        std::fs::write(shaders.join("shaders.properties"), properties).unwrap();
+        let lang = "option.SIZE=\u{a7}aSize\noption.SIZE.comment=How big\noption.SOFT=Shadow edges\n\
+            profile.HIGH=Best\nscreen.LIGHT=Light";
+        std::fs::write(shaders.join("lang/en_US.lang"), lang).unwrap();
+        let path = dir.path().join("mods/player.json");
+        std::fs::create_dir_all(dir.path().join("mods")).unwrap();
+        let mut mods = Mods::new(ModConfig::default(), Some(path));
+        mods.config.set_shader_pack(Some("glow"));
+        let page = BUILTIN
+            .iter()
+            .position(|info| info.id == mako_mods::SHADERS);
+        let mut menu = ModMenu::new();
+        menu.shaders.read_inline = true;
+        menu.open(Page::Mods);
+        menu.show(Page::Mod(page.unwrap()));
+        (dir, mods, menu)
+    }
+
+    const SCREENS: &str = "profile.LOW=SIZE=1\nprofile.HIGH=SIZE=4\nsliders=SIZE\n\
+        screen=<profile> <empty> SIZE [LIGHT] *\nscreen.LIGHT=BLOOM\nscreen.LIGHT.columns=1";
+
+    #[test]
+    fn pack_options_are_changed_applied_and_reset() {
+        use pack_options::PackHit;
+        let fixture = Fixture::new();
+        let (dir, mut mods, mut menu) = shader_page(SCREENS);
+        let saved = || std::fs::read_to_string(dir.path().join("shaderpacks/glow.txt"));
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Open));
+        let options = |menu: &ModMenu| menu.shaders.options.clone().unwrap();
+        assert_eq!(options(&menu).profile(), None, "neither has SIZE 2");
+        let next = Hit::Pack(PackHit::Profile(1));
+        click(&mut menu, &mut mods, &fixture, next);
+        click(&mut menu, &mut mods, &fixture, next);
+        assert_eq!(options(&menu).profile(), Some("HIGH"));
+
+        // By name: BLOOM, SIZE, SOFT.
+        let size = SliderTarget::PackOption(1);
+        drag_slider_to(&mut menu, &mut mods, &fixture, size, 0.5);
+        assert_eq!(options(&menu).value("SIZE"), Some("2"));
+        drag_slider_to(&mut menu, &mut mods, &fixture, size, 1.0);
+        let soft = Hit::Pack(PackHit::Option(2, 1));
+        click(&mut menu, &mut mods, &fixture, soft);
+
+        let light = Hit::Pack(PackHit::Screen(3));
+        click(&mut menu, &mut mods, &fixture, light);
+        let bloom = Hit::Pack(PackHit::Option(0, 1));
+        click(&mut menu, &mut mods, &fixture, bloom);
+        assert!(!menu.hits.iter().any(|&(_, hit)| hit == soft));
+        assert!(saved().is_err() && !menu.take_shader_reload());
+
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Apply));
+        assert_eq!(saved().unwrap(), "BLOOM=false\nSIZE=4\nSOFT=2\n");
+        assert!(menu.take_shader_reload());
+        menu.set_shader_state(ShaderState {
+            error: Some("glow: final.fsh:1: bad"),
+            ..ShaderState::default()
+        });
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Reset));
+        assert_eq!(saved().unwrap(), "");
+        assert!(menu.take_shader_reload());
+        assert!(menu.shaders.options_open(), "the screen stays open");
+
+        // Back goes one screen at a time.
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Back));
+        assert!(menu.hits.iter().any(|&(_, hit)| hit == light));
+        menu.key(KeyCode::Escape, None, false, &mut mods);
+        assert!(!menu.shaders.options_open());
+        assert!(matches!(menu.page, Page::Mod(_)));
+    }
+
+    #[test]
+    fn pack_options_use_the_names_of_the_pack() {
+        use pack_options::PackHelp;
+        let fixture = Fixture::new();
+        let (_dir, mods, mut menu) = shader_page(SCREENS);
+        draw(&mut menu, &mods, &fixture);
+        let help = |option| menu.shaders.help(PackHelp::Option(option));
+        assert_eq!(help(1), Some(("Size".into(), "How big".into())));
+        assert_eq!(help(0), None, "nothing to say");
+    }
+
+    #[test]
+    fn pack_options_hide_without_any_and_leave_with_the_pack() {
+        use pack_options::PackHit;
+        let fixture = Fixture::new();
+        let (dir, mut mods, mut menu) = shader_page("");
+        let open = Hit::Pack(PackHit::Open);
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, open);
+        assert!(menu.shaders.options_open());
+        let main = "void main() { gl_FragColor = vec4(1.0); }";
+        let plain = dir.path().join("shaderpacks/plain/shaders");
+        std::fs::create_dir_all(&plain).unwrap();
+        std::fs::write(plain.join("final.fsh"), main).unwrap();
+        for pack in [Some("plain"), None] {
+            mods.config.set_shader_pack(pack);
+            draw(&mut menu, &mods, &fixture);
+            assert!(!menu.shaders.options_open());
+            assert!(!menu.hits.iter().any(|&(_, hit)| hit == open));
+        }
+    }
+
+    fn type_text(menu: &mut ModMenu, mods: &mut Mods, fixture: &Fixture, text: &str) {
+        let mut buf = [0u8; 4];
+        for c in text.chars() {
+            let typed = c.encode_utf8(&mut buf);
+            menu.key(KeyCode::KeyA, Some(typed), false, mods);
+        }
+        draw(menu, mods, fixture);
+    }
+
+    fn right_click(menu: &mut ModMenu, mods: &mut Mods, fixture: &Fixture, hit: Hit) -> Outcome {
+        let (x, y) = center_of(menu, hit);
+        menu.cursor(x, y, VIEW, mods, &fixture.frame());
+        let outcome = menu.press(MouseButton::Right, VIEW, mods, &fixture.frame());
+        menu.release(MouseButton::Right, mods);
+        draw(menu, mods, fixture);
+        outcome
+    }
+
+    #[test]
+    fn pack_options_are_searched_across_screens() {
+        use pack_options::PackHit;
+        let fixture = Fixture::new();
+        let (_dir, mut mods, mut menu) = shader_page(SCREENS);
+        let shows = |menu: &ModMenu, hit| menu.hits.iter().any(|&(_, h)| h == hit);
+        let search = Hit::Pack(PackHit::Search);
+        let light = Hit::Pack(PackHit::Screen(3));
+        let bloom = Hit::Pack(PackHit::Option(0, 1));
+        let soft = Hit::Pack(PackHit::Option(2, 1));
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Open));
+        assert!(shows(&menu, light) && !shows(&menu, bloom));
+
+        click(&mut menu, &mut mods, &fixture, search);
+        type_text(&mut menu, &mut mods, &fixture, "bLoO");
+        assert!(shows(&menu, bloom), "it is on another screen");
+        assert!(!shows(&menu, soft) && !shows(&menu, light));
+        click(&mut menu, &mut mods, &fixture, bloom);
+        let options = menu.shaders.options.as_ref().unwrap();
+        assert_eq!(options.value("BLOOM"), Some("false"));
+        assert!(!menu.shaders.search_focused(), "the click was elsewhere");
+
+        // The first Escape only leaves the search.
+        assert!(!menu.key(KeyCode::Escape, None, false, &mut mods).closed);
+        draw(&mut menu, &mods, &fixture);
+        assert!(menu.shaders.options_open() && shows(&menu, light));
+
+        // The same from another screen, by the label, with an empty box at the end.
+        click(&mut menu, &mut mods, &fixture, light);
+        click(&mut menu, &mut mods, &fixture, search);
+        type_text(&mut menu, &mut mods, &fixture, "SHADOWx");
+        assert!(!shows(&menu, soft) && !shows(&menu, bloom));
+        menu.key(KeyCode::Backspace, None, false, &mut mods);
+        draw(&mut menu, &mods, &fixture);
+        assert!(shows(&menu, soft) && !shows(&menu, bloom));
+        click(
+            &mut menu,
+            &mut mods,
+            &fixture,
+            Hit::Pack(PackHit::SearchClear),
+        );
+        assert!(shows(&menu, bloom) && !shows(&menu, soft), "LIGHT is back");
+        click(&mut menu, &mut mods, &fixture, search);
+        assert!(menu.shaders.search_focused());
+        menu.key(KeyCode::Escape, None, false, &mut mods);
+        draw(&mut menu, &mods, &fixture);
+        assert!(!menu.shaders.search_focused() && shows(&menu, bloom));
+        menu.key(KeyCode::Escape, None, false, &mut mods);
+        draw(&mut menu, &mods, &fixture);
+        assert!(shows(&menu, light), "then Escape goes back as before");
+    }
+
+    #[test]
+    fn right_click_resets_one_pack_option_and_discard_all_changes() {
+        use pack_options::PackHit;
+        let fixture = Fixture::new();
+        let (dir, mut mods, mut menu) = shader_page(SCREENS);
+        let saved = || std::fs::read_to_string(dir.path().join("shaderpacks/glow.txt"));
+        let value = |menu: &ModMenu, name: &str| {
+            let options = menu.shaders.options.as_ref().unwrap();
+            options.value(name).unwrap().to_owned()
+        };
+        let soft = Hit::Pack(PackHit::Option(2, 1));
+        let size = SliderTarget::PackOption(1);
+        let discard = Hit::Pack(PackHit::Discard);
+        let shows = |menu: &ModMenu, hit| menu.hits.iter().any(|&(_, h)| h == hit);
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Open));
+        assert!(!shows(&menu, discard), "nothing to discard");
+        assert!(!right_click(&mut menu, &mut mods, &fixture, soft).click);
+        assert_eq!(value(&menu, "SOFT"), "1", "it does not step");
+
+        click(&mut menu, &mut mods, &fixture, soft);
+        drag_slider_to(&mut menu, &mut mods, &fixture, size, 1.0);
+        assert!(right_click(&mut menu, &mut mods, &fixture, soft).click);
+        assert_eq!(value(&menu, "SOFT"), "1");
+        assert_eq!(value(&menu, "SIZE"), "4");
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Apply));
+        assert!(menu.take_shader_reload() && !shows(&menu, discard));
+
+        assert!(right_click(&mut menu, &mut mods, &fixture, Hit::Slider(size)).click);
+        click(&mut menu, &mut mods, &fixture, soft);
+        assert_eq!(value(&menu, "SIZE"), "2");
+        click(&mut menu, &mut mods, &fixture, discard);
+        assert_eq!(value(&menu, "SIZE"), "4");
+        assert_eq!(value(&menu, "SOFT"), "1");
+        assert!(!shows(&menu, discard) && !menu.take_shader_reload());
+        assert_eq!(saved().unwrap(), "SIZE=4\n");
+    }
+
+    #[test]
+    fn the_pack_list_scrolls_and_picks() {
+        let fixture = Fixture::new();
+        let (dir, mut mods, mut menu) = shader_page("");
+        for n in 10..22 {
+            let pack = dir.path().join(format!("shaderpacks/a{n}/shaders"));
+            std::fs::create_dir_all(pack).unwrap();
+        }
+        // None, a10 to a21, glow.
+        let (first, last) = (Hit::ShaderPack(0), Hit::ShaderPack(13));
+        let on_screen = |menu: &ModMenu, hit| {
+            let found = menu.hits.iter().find(|&&(_, h)| h == hit);
+            found.is_some_and(|(rect, _)| rect.h > 0.0)
+        };
+        draw(&mut menu, &mods, &fixture);
+        assert!(on_screen(&menu, last), "it starts at the picked pack");
+        assert!(!on_screen(&menu, first));
+
+        let (x, y) = center_of(&menu, last);
+        menu.cursor(x, y, VIEW, &mut mods, &fixture.frame());
+        for _ in 0..10 {
+            menu.scroll(lines(1.0), false, VIEW, &mut mods, &fixture.frame());
+        }
+        settle(&mut menu);
+        draw(&mut menu, &mods, &fixture);
+        assert!(on_screen(&menu, first) && !on_screen(&menu, last));
+        assert_eq!(menu.list_scroll.offset(), 0.0, "the page stays");
+
+        click(&mut menu, &mut mods, &fixture, Hit::ShaderPack(2));
+        assert_eq!(mods.config.shader_pack(), Some("a11"));
+        assert!(on_screen(&menu, first), "a click does not scroll");
+        click(&mut menu, &mut mods, &fixture, first);
+        assert_eq!(mods.config.shader_pack(), None);
+
+        // The keyboard gets to the packs that are scrolled away.
+        for _ in 0..64 {
+            if menu.is_focused(last) {
+                break;
+            }
+            menu.key(KeyCode::ArrowDown, None, false, &mut mods);
+        }
+        settle(&mut menu);
+        draw(&mut menu, &mods, &fixture);
+        assert!(menu.is_focused(last) && on_screen(&menu, last));
+        menu.key(KeyCode::Enter, None, false, &mut mods);
+        assert_eq!(mods.config.shader_pack(), Some("glow"));
+        click(&mut menu, &mut mods, &fixture, Hit::ShaderReload);
+        assert!(menu.take_shader_reload());
+    }
+
+    #[test]
+    fn the_1_21_11_shaders_page_only_says_they_do_not_run_there() {
+        use pack_options::PackHit;
+        let fixture = Fixture::new();
+        let (_dir, mods, mut menu) = shader_page(SCREENS);
+        menu.set_shader_state(ShaderState {
+            unavailable: true,
+            ..ShaderState::default()
+        });
+        draw(&mut menu, &mods, &fixture);
+        let shows = |menu: &ModMenu, hit| menu.hits.iter().any(|&(_, h)| h == hit);
+        for hit in [
+            Hit::ShaderReload,
+            Hit::ShaderPack(0),
+            Hit::ShaderPack(1),
+            Hit::Pack(PackHit::Open),
+        ] {
+            assert!(!shows(&menu, hit), "{hit:?}");
+        }
+        assert!(
+            menu.shaders.options.is_none(),
+            "nothing is read for options"
+        );
+    }
+
+    #[test]
+    fn options_that_cannot_be_saved_say_so() {
+        use pack_options::PackHit;
+        let fixture = Fixture::new();
+        let (dir, mut mods, mut menu) = shader_page(SCREENS);
+        std::fs::create_dir(dir.path().join("shaderpacks/glow.txt")).unwrap();
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Open));
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Apply));
+        assert!(menu.shaders.save_error.is_some());
+        assert!(!menu.take_shader_reload());
     }
 }

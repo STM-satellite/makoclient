@@ -42,6 +42,7 @@ const ICONS: &[(&str, &[u8])] = table!(
     NAMETAG => "nametag",
     GLINT_COLOR => "glint-color",
     MOTION_BLUR => "motion-blur",
+    SHADERS => "shaders",
     PARTICLE_CHANGER => "particle-changer",
     MENU_BLUR => "menu-blur",
     SPEEDOMETER => "speedometer",

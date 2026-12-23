@@ -130,8 +130,15 @@ pub fn host() -> Option<Box<dyn ModMenuHost>> {
     HOST.get().map(|make| make())
 }
 
-/// The mods 1.21.11 has: its HUD widgets and the other mods its drawing reads.
+/// The mods 1.21.11 has: its HUD widgets and the other mods its drawing reads. Shaders are listed although they
+/// do not run in 1.21.11, so that their page can say so instead of the mod being missing.
 pub fn has(id: &str) -> bool {
     crate::v774_hud_mods::supported(id)
-        || [mako_mods::ZOOM, mako_mods::NAMETAG, mako_mods::TAB_LIST].contains(&id)
+        || [
+            mako_mods::ZOOM,
+            mako_mods::NAMETAG,
+            mako_mods::TAB_LIST,
+            mako_mods::SHADERS,
+        ]
+        .contains(&id)
 }

@@ -427,8 +427,9 @@ pub struct App {
     theme_file_path: Option<(String, Option<std::path::PathBuf>)>,
     /// The theme load whose in-game colours are in `mods.config.hud_theme` (`launcher_look` generation).
     hud_theme_generation: u64,
-    shader_name: Option<String>,
     shader_packs: crate::shader_packs::ShaderPacks,
+    /// Whether the renderer was last handed a shader pack, so that turning it off is passed on once.
+    shaders_drawn: bool,
     panorama_loaded: bool,
     fps: u32,
     fps_shown: u32,
@@ -1745,11 +1746,8 @@ impl App {
             system_dark: None,
             theme_file_path: None,
             hud_theme_generation: 0,
-            // Opt-in for renderer testing without a dependency on the mod/menu.
-            shader_name: std::env::var("MAKO_SHADER_PACK")
-                .ok()
-                .filter(|name| !name.is_empty()),
             shader_packs: crate::shader_packs::ShaderPacks::default(),
+            shaders_drawn: false,
             panorama_loaded: false,
             fps: 0,
             fps_shown: 0,
@@ -3673,6 +3671,75 @@ impl App {
         let packets =
             mako_inventory::creative::pick_block(&mut self.world.inventory, creative, item, damage);
         self.send_window_packets(packets);
+    }
+
+    /// Hands the renderer the shader pack the Shaders mod picked, made on the loader's thread, and tells the menu
+    /// how that goes. Without the mod on, or out of a 1.8.9 world, the renderer gets none and nothing else is done.
+    fn update_shaders(&mut self, render_camera: &Camera) {
+        if self.mod_menu.take_shader_reload() {
+            self.shader_packs.reload();
+        }
+        let v774 = self.modern.is_some();
+        let in_world = self.in_game && !v774;
+        let shaders = self.mods.visual.shaders.as_ref();
+        let picked = shaders.and_then(|shaders| shaders.pack.as_deref());
+        if picked.is_none() && self.shader_packs.idle() && !self.shaders_drawn {
+            // Shaders off: the renderer was told once already; the menu only learns where the player is.
+            self.mod_menu
+                .set_shader_state(crate::mod_menu::ShaderState {
+                    unavailable: v774,
+                    in_world,
+                    ..Default::default()
+                });
+            return;
+        }
+        if picked.is_none() {
+            // Off or None in the menu: nothing of a pack stays, also not the programs kept for the next world.
+            self.shader_packs.forget();
+        }
+        // Out of a world (the title screen), a pack the renderer has stays with it, so that joining again in the same
+        // dimension draws it at once instead of making its pipelines again; a 1.21.11 world takes it away.
+        let name = crate::shader_packs::wanted(picked, in_world, self.shaders_drawn, v774);
+        let programs = self
+            .shader_packs
+            .select(name, dimension_id(self.dimension), || {
+                crate::mod_menu::shader_packs_dir(&self.mods)
+            })
+            .cloned();
+        let frame = shaders.zip(programs).map(|(shaders, programs)| {
+            let feet = if self.physics_active() && self.camera_entity.is_none() {
+                DVec3::from(self.sim.player.interpolated_position(self.sim.alpha()))
+            } else {
+                render_camera.eye() - DVec3::Y * f64::from(PLAYER_EYE_HEIGHT)
+            };
+            mako_render::ShaderFrame {
+                programs,
+                strength: shaders.strength,
+                debug_view: shaders.debug_view,
+                feet,
+                player: shader_player(&self.world, render_camera.eye(), self.hud.hidden),
+            }
+        });
+        self.shaders_drawn = frame.is_some();
+        let drawn = self.shaders_drawn;
+        let (renderer_error, building) = match &mut self.gfx {
+            Some(gfx) => {
+                gfx.renderer.set_shaders(frame);
+                // The renderer keeps a failure for the pack and size it was, to try again at another size; it is
+                // only this pack's while this pack is handed over.
+                let error = gfx.renderer.shader_error().filter(|_| drawn);
+                (error.map(str::to_owned), gfx.renderer.shader_building())
+            }
+            None => (None, false),
+        };
+        let state = self.shader_packs.menu_state(
+            name.is_some(),
+            renderer_error.as_deref(),
+            building,
+            v774,
+            in_world,
+        );
+        self.mod_menu.set_shader_state(state);
     }
 
     fn physics_active(&self) -> bool {
@@ -9281,45 +9348,7 @@ impl App {
             }
         }
         let render_camera = self.render_camera(dt);
-        if self.shader_name.is_some() {
-            let name = self
-                .shader_name
-                .as_deref()
-                .filter(|_| self.in_game && self.modern.is_none());
-            let programs = self
-                .shader_packs
-                .select(name, dimension_id(self.dimension), || {
-                    std::env::var_os("MAKO_SHADER_PACKS_DIR")
-                        .map(std::path::PathBuf::from)
-                        .or_else(|| {
-                            Some(
-                                self.mods
-                                    .path()?
-                                    .parent()?
-                                    .parent()?
-                                    .join(mako_render::shader_pack::SHADER_PACKS_DIR),
-                            )
-                        })
-                })
-                .cloned();
-            let frame = programs.map(|programs| {
-                let feet = if self.physics_active() && self.camera_entity.is_none() {
-                    DVec3::from(self.sim.player.interpolated_position(self.sim.alpha()))
-                } else {
-                    render_camera.eye() - DVec3::Y * f64::from(PLAYER_EYE_HEIGHT)
-                };
-                mako_render::ShaderFrame {
-                    programs,
-                    strength: 1.0,
-                    debug_view: false,
-                    feet,
-                    player: shader_player(&self.world, render_camera.eye(), self.hud.hidden),
-                }
-            });
-            if let Some(gfx) = &mut self.gfx {
-                gfx.renderer.set_shaders(frame);
-            }
-        }
+        self.update_shaders(&render_camera);
         #[cfg(feature = "frame-log")]
         let camera_read = Instant::now();
         let cps = (

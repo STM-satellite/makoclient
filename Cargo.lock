@@ -4592,6 +4592,7 @@ dependencies = [
  "mako-physics-v774",
  "mako-protocol",
  "mako-render",
+ "mako-shaderpack",
  "mako-sysmem",
  "mako-world",
  "mako-world-v774",

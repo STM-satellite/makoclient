@@ -32,6 +32,7 @@ mako-physics.workspace = true
 mako-physics-v774.workspace = true
 mako-protocol.workspace = true
 mako-render.workspace = true
+mako-shaderpack.workspace = true
 mako-sysmem.workspace = true
 mako-world.workspace = true
 mako-world-v774.workspace = true
