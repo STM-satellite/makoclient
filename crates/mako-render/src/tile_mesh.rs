@@ -381,15 +381,36 @@ pub fn beam_segments(world: &World, at: [i32; 3]) -> Vec<BeamSegment> {
     segments
 }
 
-struct Painter<'a> {
-    out: &'a mut Vec<TileVertex>,
+// Specialize the stock path so it never normalizes or records a normal.
+trait Normals {
+    fn quad(&mut self, normal: impl FnOnce() -> Vec3, shade: f32);
+}
+
+impl Normals for () {
+    fn quad(&mut self, _: impl FnOnce() -> Vec3, _: f32) {}
+}
+
+impl Normals for &mut Vec<[f32; 4]> {
+    fn quad(&mut self, normal: impl FnOnce() -> Vec3, shade: f32) {
+        self.extend_from_slice(&[normal().normalize_or(Vec3::Y).extend(shade).to_array(); 6]);
+    }
+}
+
+struct Output<'a, N> {
+    vertices: &'a mut Vec<TileVertex>,
+    normals: N,
+}
+
+struct Painter<'a, N> {
+    vertices: &'a mut Vec<TileVertex>,
+    normals: &'a mut N,
     light: [f32; 2],
     tint: [f32; 4],
     sheet: SheetRect,
     texture: (f32, f32),
 }
 
-impl Painter<'_> {
+impl<N: Normals> Painter<'_, N> {
     fn uv(&self, u: f32, v: f32) -> [f32; 2] {
         [
             (self.sheet.x as f32 + u) / SHEET_W,
@@ -397,7 +418,14 @@ impl Painter<'_> {
         ]
     }
 
-    fn face(&mut self, corners: [Vec3; 4], uvs: [[f32; 2]; 4], shade: f32) {
+    fn face(
+        &mut self,
+        corners: [Vec3; 4],
+        uvs: [[f32; 2]; 4],
+        normal: impl FnOnce() -> Vec3,
+        shade: f32,
+    ) {
+        self.normals.quad(normal, shade);
         let color = [
             self.tint[0] * shade,
             self.tint[1] * shade,
@@ -405,7 +433,7 @@ impl Painter<'_> {
             self.tint[3],
         ];
         for index in [0, 1, 2, 0, 2, 3] {
-            self.out.push(TileVertex {
+            self.vertices.push(TileVertex {
                 position: corners[index].to_array(),
                 uv: uvs[index],
                 color,
@@ -429,8 +457,8 @@ impl Painter<'_> {
             self.uv(u, v + h),
         ];
         let world = corners.map(|corner| matrix.transform_point3(corner / 16.0));
-        let shade = face_shade(&world, matrix.transform_point3(centre / 16.0));
-        self.face(world, uvs, shade);
+        let (normal, shade) = face_look(&world, matrix.transform_point3(centre / 16.0));
+        self.face(world, uvs, || normal, shade);
     }
 
     fn cuboid(
@@ -494,16 +522,16 @@ impl Painter<'_> {
     }
 }
 
-/// Light factor of a block entity face. The real client lights block entities like entities, not
-/// like blocks. The direction is the one away from the box centre `centre` (world space), so it
-/// does not depend on the winding or on a mirrored matrix.
-fn face_shade(corners: &[Vec3; 4], centre: Vec3) -> f32 {
+/// The unnormalized normal and the light factor of a block entity face. The real client lights block entities like
+/// entities, not like blocks. The direction is the one away from the box centre `centre` (world space), so it does not
+/// depend on the winding or on a mirrored matrix.
+fn face_look(corners: &[Vec3; 4], centre: Vec3) -> (Vec3, f32) {
     let mut normal = (corners[1] - corners[0]).cross(corners[3] - corners[0]);
     let middle = (corners[0] + corners[2]) * 0.5;
     if normal.dot(middle - centre) < 0.0 {
         normal = -normal;
     }
-    entity_shade(normal)
+    (normal, entity_shade(normal))
 }
 
 fn rotation_y(degrees: f32) -> Mat4 {
@@ -605,13 +633,13 @@ impl TileBuilder {
         &self.sheet
     }
 
-    fn painter<'a>(
+    fn painter<'a, N: Normals>(
         &self,
-        out: &'a mut Vec<TileVertex>,
+        out: &'a mut Output<'_, N>,
         name: &str,
         light: [f32; 2],
         tint: [f32; 4],
-    ) -> Option<Painter<'a>> {
+    ) -> Option<Painter<'a, N>> {
         let sheet = self.sheet.rect(name)?;
         Some(painter_on(out, sheet, light, tint))
     }
@@ -625,11 +653,40 @@ impl TileBuilder {
         world: &World,
         mesh: &mut StaticMesh,
         (eye, origin): ([f32; 3], IVec3),
+        font: (Option<&UnicodeFont>, impl FnMut(SheetRect, &Image) -> bool),
+        banner_slot: impl FnMut(u8, &[(String, u8)]) -> Option<usize>,
+    ) {
+        self.build_static_into(world, mesh, (), (eye, origin), font, banner_slot);
+    }
+
+    /// Also emit one outward normal (xyz) and baked shade (w) per opaque vertex.
+    pub fn build_static_with_normals(
+        &self,
+        world: &World,
+        (mesh, normals): (&mut StaticMesh, &mut Vec<[f32; 4]>),
+        (eye, origin): ([f32; 3], IVec3),
+        font: (Option<&UnicodeFont>, impl FnMut(SheetRect, &Image) -> bool),
+        banner_slot: impl FnMut(u8, &[(String, u8)]) -> Option<usize>,
+    ) {
+        normals.clear();
+        self.build_static_into(world, mesh, normals, (eye, origin), font, banner_slot);
+    }
+
+    fn build_static_into(
+        &self,
+        world: &World,
+        mesh: &mut StaticMesh,
+        normals: impl Normals,
+        (eye, origin): ([f32; 3], IVec3),
         (unicode, mut glyph_region): (Option<&UnicodeFont>, impl FnMut(SheetRect, &Image) -> bool),
         mut banner_slot: impl FnMut(u8, &[(String, u8)]) -> Option<usize>,
     ) {
         mesh.clear();
         mesh.origin = origin;
+        let mut out = Output {
+            vertices: &mut mesh.opaque,
+            normals,
+        };
         let mut glyphs = self.glyphs.lock().unwrap_or_else(|e| e.into_inner());
         let mut font = SignFont {
             unicode,
@@ -647,18 +704,18 @@ impl TileBuilder {
                     if chest_animating(world, at, tile.block) {
                         continue;
                     }
-                    self.chest(world, (at, place), tile.block, 0.0, light, &mut mesh.opaque);
+                    self.chest(world, (at, place), tile.block, 0.0, light, &mut out);
                 }
                 TileKind::Sign => {
                     if let TileData::Sign { lines } = &tile.data {
-                        self.sign(place, tile.block, lines, light, &mut mesh.opaque, &mut font);
+                        self.sign(place, tile.block, lines, light, &mut out, &mut font);
                     } else {
                         self.sign(
                             place,
                             tile.block,
                             &Default::default(),
                             light,
-                            &mut mesh.opaque,
+                            &mut out,
                             &mut font,
                         );
                     }
@@ -676,7 +733,7 @@ impl TileBuilder {
                     if kind == PLAYER_SKULL && has_owner {
                         mesh.heads.push((at, matrix));
                     } else {
-                        self.skull(&matrix, kind, light, &mut mesh.opaque);
+                        self.skull(&matrix, kind, light, &mut out);
                     }
                 }
                 TileKind::Banner => {
@@ -686,7 +743,7 @@ impl TileBuilder {
                     };
                     let model = banner_model(place, tile.block);
                     let standing = tile.block.id() == STANDING_BANNER;
-                    self.banner_stand(&model, standing, light, &mut mesh.opaque);
+                    self.banner_stand(&model, standing, light, &mut out);
                     mesh.banners.push(BannerCloth {
                         at,
                         model,
@@ -702,10 +759,10 @@ impl TileBuilder {
                     }
                 }
                 TileKind::EnchantingTable => {
-                    self.table(place, light, &mut mesh.opaque);
+                    self.table(place, light, &mut out);
                     mesh.books.push(at);
                 }
-                TileKind::EndPortal => self.portal(at, place, &mut mesh.opaque),
+                TileKind::EndPortal => self.portal(at, place, &mut out),
                 TileKind::FlowerPot => {}
                 TileKind::Spawner => {
                     let id = match &tile.data {
@@ -727,7 +784,53 @@ impl TileBuilder {
         eye: [f32; 3],
         out: &mut Vec<TileVertex>,
     ) {
-        out.clear();
+        self.build_dynamic_into(
+            world,
+            mesh,
+            partial,
+            time,
+            eye,
+            &mut Output {
+                vertices: out,
+                normals: (),
+            },
+        );
+    }
+
+    /// Animated counterpart of `build_static_with_normals`.
+    pub fn build_dynamic_with_normals(
+        &self,
+        world: &World,
+        mesh: &StaticMesh,
+        partial: f32,
+        time: f32,
+        eye: [f32; 3],
+        (out, normals): (&mut Vec<TileVertex>, &mut Vec<[f32; 4]>),
+    ) {
+        normals.clear();
+        self.build_dynamic_into(
+            world,
+            mesh,
+            partial,
+            time,
+            eye,
+            &mut Output {
+                vertices: out,
+                normals,
+            },
+        );
+    }
+
+    fn build_dynamic_into(
+        &self,
+        world: &World,
+        mesh: &StaticMesh,
+        partial: f32,
+        time: f32,
+        eye: [f32; 3],
+        out: &mut Output<'_, impl Normals>,
+    ) {
+        out.vertices.clear();
         for (&at, lid) in world.tiles.animating() {
             if !in_range(at, eye) {
                 continue;
@@ -753,7 +856,7 @@ impl TileBuilder {
         }
     }
 
-    fn banner_cloth(&self, cloth: &BannerCloth, time: f32, out: &mut Vec<TileVertex>) {
+    fn banner_cloth(&self, cloth: &BannerCloth, time: f32, out: &mut Output<'_, impl Normals>) {
         let painter = match cloth.texture {
             Some(rect) => Some(painter_on(out, rect, cloth.light, [1.0; 4])),
             None => {
@@ -786,7 +889,7 @@ impl TileBuilder {
         block: BlockState,
         angle: f32,
         light: [f32; 2],
-        out: &mut Vec<TileVertex>,
+        out: &mut Output<'_, impl Normals>,
     ) {
         let Some(kind) = mako_world::tiles::kind_of(block.id()) else {
             return;
@@ -841,7 +944,7 @@ impl TileBuilder {
         block: BlockState,
         lines: &[String; 4],
         light: [f32; 2],
-        out: &mut Vec<TileVertex>,
+        out: &mut Output<'_, impl Normals>,
         font: &mut SignFont<'_, impl FnMut(SheetRect, &Image) -> bool>,
     ) {
         let standing = block.id() == STANDING_SIGN;
@@ -889,7 +992,7 @@ impl TileBuilder {
         matrix: &Mat4,
         lines: &[String; 4],
         light: [f32; 2],
-        out: &mut Vec<TileVertex>,
+        out: &mut Output<'_, impl Normals>,
         font: &mut SignFont<'_, impl FnMut(SheetRect, &Image) -> bool>,
     ) {
         let Some(ascii) = self.sheet.rect("font") else {
@@ -898,6 +1001,8 @@ impl TileBuilder {
         let cell = ascii.width as f32 / 16.0;
         let widths = &self.sheet.font_widths;
         let unicode = font.unicode;
+        // Out of the front of the board. Text has no shade.
+        let normal = || matrix.transform_vector3(Vec3::Z);
         for (row, line) in lines.iter().enumerate() {
             let (width, end) = sign_line_fit(line, widths, unicode);
             let mut pen = -(width - 1.0).max(0.0) / 2.0;
@@ -961,8 +1066,9 @@ impl TileBuilder {
                             Vec3::new(x, y + h, 0.0),
                         ]
                         .map(|corner| matrix.transform_point3(corner));
+                        out.normals.quad(normal, 1.0);
                         for index in [0, 1, 2, 0, 2, 3] {
-                            out.push(TileVertex {
+                            out.vertices.push(TileVertex {
                                 position: corners[index].to_array(),
                                 uv: uvs[index],
                                 color: [r, g, b, 1.0],
@@ -976,7 +1082,7 @@ impl TileBuilder {
         }
     }
 
-    fn skull(&self, matrix: &Mat4, kind: u8, light: [f32; 2], out: &mut Vec<TileVertex>) {
+    fn skull(&self, matrix: &Mat4, kind: u8, light: [f32; 2], out: &mut Output<'_, impl Normals>) {
         let name = match kind {
             1 => "skull/wither",
             2 => "skull/zombie",
@@ -1004,7 +1110,7 @@ impl TileBuilder {
         model: &Mat4,
         standing: bool,
         light: [f32; 2],
-        out: &mut Vec<TileVertex>,
+        out: &mut Output<'_, impl Normals>,
     ) {
         let Some(mut painter) = self.painter(out, "banner_base", light, [1.0; 4]) else {
             return;
@@ -1027,9 +1133,10 @@ impl TileBuilder {
         );
     }
 
-    fn table(&self, at: [i32; 3], light: [f32; 2], out: &mut Vec<TileVertex>) {
+    fn table(&self, at: [i32; 3], light: [f32; 2], out: &mut Output<'_, impl Normals>) {
         let (x, y, z) = (at[0] as f32, at[1] as f32, at[2] as f32);
         let top = 0.75;
+        let centre = Vec3::new(x + 0.5, y + top / 2.0, z + 0.5);
         let faces: [(&str, [Vec3; 4], f32); 6] = [
             (
                 "block/enchanting_table_top",
@@ -1115,11 +1222,11 @@ impl TileBuilder {
                     [uvs[0][0], uvs[3][1]],
                 ]
             };
-            painter.face(corners, uvs, shade);
+            painter.face(corners, uvs, || face_look(&corners, centre).0, shade);
         }
     }
 
-    fn portal(&self, at: [i32; 3], place: [i32; 3], out: &mut Vec<TileVertex>) {
+    fn portal(&self, at: [i32; 3], place: [i32; 3], out: &mut Output<'_, impl Normals>) {
         let Some(mut painter) = self.painter(out, "end_sky", [1.0, 1.0], [0.35, 0.55, 0.5, 1.0])
         else {
             return;
@@ -1143,6 +1250,7 @@ impl TileBuilder {
                 Vec3::new(x, y, z + 1.0),
             ],
             uvs,
+            || Vec3::Y,
             1.0,
         );
     }
@@ -1200,14 +1308,15 @@ impl TileBuilder {
     }
 }
 
-fn painter_on(
-    out: &mut Vec<TileVertex>,
+fn painter_on<'a, N: Normals>(
+    out: &'a mut Output<'_, N>,
     sheet: SheetRect,
     light: [f32; 2],
     tint: [f32; 4],
-) -> Painter<'_> {
+) -> Painter<'a, N> {
     Painter {
-        out,
+        vertices: out.vertices,
+        normals: &mut out.normals,
         light,
         tint,
         sheet,
@@ -1531,6 +1640,18 @@ mod tests {
         let (mut a, mut b) = (Vec::new(), Vec::new());
         builder.build_dynamic(&world, &mesh, 0.0, 0.0, [2.0, 5.0, 2.0], &mut a);
         builder.build_dynamic(&world, &mesh, 0.0, 25.0, [2.0, 5.0, 2.0], &mut b);
+        let mut animated = Vec::new();
+        let mut normals = vec![[0.0; 4]];
+        builder.build_dynamic_with_normals(
+            &world,
+            &mesh,
+            0.0,
+            0.0,
+            [2.0, 5.0, 2.0],
+            (&mut animated, &mut normals),
+        );
+        assert_eq!(animated, a);
+        assert_eq!(normals.len(), a.len());
         assert_eq!(a.len(), 72);
         assert_ne!(a[0].position, b[0].position);
         let slot = tile_banner_rect(7).unwrap();
@@ -1794,13 +1915,19 @@ mod tests {
     }
 
     #[test]
+    fn stock_tile_vertex_is_eleven_floats() {
+        assert_eq!(std::mem::size_of::<TileVertex>(), 44);
+    }
+
+    #[test]
     fn block_entity_faces_are_lit_like_entities() {
         let up = [Vec3::ZERO, Vec3::Z, Vec3::new(1.0, 0.0, 1.0), Vec3::X];
         let below = Vec3::new(0.5, -0.5, 0.5);
-        assert_eq!(face_shade(&up, below), 1.0);
+        assert_eq!(face_look(&up, below), (Vec3::Y, 1.0));
         let down = [up[0], up[3], up[2], up[1]];
-        assert_eq!(face_shade(&down, below), 1.0);
-        let bottom = face_shade(&down, Vec3::new(0.5, 0.5, 0.5));
+        assert_eq!(face_look(&down, below), (Vec3::Y, 1.0));
+        let (normal, bottom) = face_look(&down, Vec3::new(0.5, 0.5, 0.5));
+        assert_eq!(normal, Vec3::NEG_Y);
         assert!((bottom - 0.4).abs() < 1e-6, "{bottom}");
         let north = [Vec3::ZERO, Vec3::X, Vec3::new(1.0, 1.0, 0.0), Vec3::Y];
         let east = [
@@ -1810,8 +1937,13 @@ mod tests {
             Vec3::new(1.0, 1.0, 0.0),
         ];
         let centre = Vec3::splat(0.5);
-        assert!((face_shade(&north, centre) - 0.74).abs() < 0.005);
-        assert!((face_shade(&east, centre) - 0.497).abs() < 0.005);
+        assert!((face_look(&north, centre).1 - 0.74).abs() < 0.005);
+        assert!((face_look(&east, centre).1 - 0.497).abs() < 0.005);
+        // A pack gets the same normal and light, in its own stream.
+        let (normal, shade) = face_look(&up, below);
+        let mut stream = Vec::new();
+        (&mut stream).quad(|| normal, shade);
+        assert_eq!(stream, [[0.0, 1.0, 0.0, 1.0]; 6]);
     }
 
     #[test]
@@ -1833,6 +1965,111 @@ mod tests {
             (5, Vec3::X),
         ] {
             assert_eq!(face(BlockState::new(144, meta), 0), away, "wall {meta}");
+        }
+    }
+
+    #[test]
+    fn stock_skips_shader_normal_work() {
+        ().quad(|| panic!("stock evaluated a shader normal"), 1.0);
+    }
+
+    /// How blocks shade their faces; the enchanting table is drawn so.
+    fn block_shade(normal: Vec3) -> f32 {
+        let [x, y, z] = normal.to_array();
+        if y.abs() >= x.abs().max(z.abs()) {
+            if y > 0.0 { 1.0 } else { 0.5 }
+        } else if z.abs() >= x.abs() {
+            0.8
+        } else {
+            0.6
+        }
+    }
+
+    /// `vertices` are whole boxes, whose faces look away from their centres and are shaded by `shade_of`.
+    fn check_boxes(vertices: &[(TileVertex, [f32; 4])], shade_of: fn(Vec3) -> f32) {
+        let at = |v: &(TileVertex, [f32; 4])| Vec3::from(v.0.position);
+        for solid in vertices.chunks(36) {
+            let centre = solid.iter().map(at).sum::<Vec3>() / 36.0;
+            for quad in solid.chunks(6) {
+                let [x, y, z, shade] = quad[0].1;
+                let normal = Vec3::new(x, y, z);
+                assert!((normal.length() - 1.0).abs() < 1e-5, "{normal}");
+                let middle = quad.iter().map(at).sum::<Vec3>() / 6.0;
+                let out = (middle - centre).normalize();
+                assert!(out.dot(normal) > 0.999, "{out} {normal}");
+                assert_eq!(shade, shade_of(normal), "{normal}");
+                for v in quad {
+                    assert_eq!(v.1, quad[0].1);
+                    assert_eq!(v.0.color, [shade, shade, shade, 1.0]);
+                    assert!((at(v) - middle).dot(normal).abs() < 1e-4);
+                }
+            }
+        }
+    }
+
+    fn built(world: &World, names: &[&str]) -> Vec<(TileVertex, [f32; 4])> {
+        let mut mesh = StaticMesh::default();
+        let builder = TileBuilder::new(sheet_with(names));
+        let mut normals = vec![[0.0; 4]];
+        builder.build_static_with_normals(
+            world,
+            (&mut mesh, &mut normals),
+            ([4.0, 5.0, 4.0], IVec3::ZERO),
+            no_font(),
+            no_slots,
+        );
+        assert_eq!(mesh.opaque.len(), normals.len());
+        let mut stock = StaticMesh::default();
+        builder.build_static(
+            world,
+            &mut stock,
+            ([4.0, 5.0, 4.0], IVec3::ZERO),
+            no_font(),
+            no_slots,
+        );
+        assert_eq!(mesh.opaque, stock.opaque);
+        mesh.opaque.into_iter().zip(normals).collect()
+    }
+
+    #[test]
+    fn normals_of_boxes_look_outward_and_agree_with_the_shade() {
+        for meta in 2..=5 {
+            let mut world = world_with_column();
+            world.set_block(4, 5, 4, BlockState::new(54, meta));
+            let chest = built(&world, &["chest/normal"]);
+            assert_eq!(chest.len(), 36 * 3);
+            check_boxes(&chest, entity_shade);
+        }
+        let mut world = world_with_column();
+        world.set_block(4, 5, 4, BlockState::new(116, 0));
+        let sides = ["top", "bottom", "side"].map(|side| format!("block/enchanting_table_{side}"));
+        let table = built(&world, &sides.each_ref().map(String::as_str));
+        assert_eq!(table.len(), 36);
+        check_boxes(&table, block_shade);
+    }
+
+    #[test]
+    fn the_text_of_a_turned_sign_looks_out_of_its_front() {
+        for meta in [1, 3, 9] {
+            let mut world = world_with_column();
+            world.set_block(4, 5, 4, BlockState::new(STANDING_SIGN, meta));
+            world.tiles.set_data(
+                [4, 5, 4],
+                TileData::Sign {
+                    lines: ["a".into(), String::new(), String::new(), String::new()],
+                },
+            );
+            let sign = built(&world, &["sign", "font"]);
+            assert_eq!(sign.len(), 36 * 2 + 6);
+            let (boxes, text) = sign.split_at(36 * 2);
+            check_boxes(boxes, entity_shade);
+            let front = rotation_y(-f32::from(meta) * 22.5).transform_vector3(Vec3::Z);
+            let centre = Vec3::new(4.5, 0.0, 4.5);
+            for &(v, [x, y, z, shade]) in text {
+                assert!(Vec3::new(x, y, z).abs_diff_eq(front, 1e-4));
+                assert_eq!(shade, 1.0);
+                assert!((Vec3::from(v.position) - centre).dot(front) > 0.0);
+            }
         }
     }
 }

@@ -1051,6 +1051,7 @@ impl MesherV774 {
             face_counts,
             connectivity,
             tints,
+            blocks: Vec::new(),
         }
     }
 }
@@ -1504,6 +1505,7 @@ mod tests {
         });
         let bottom = SectionPos { x: 0, y: -4, z: 0 };
         let mesh = mesher.mesh_section(&world, &reg, &models, bottom);
+        assert_eq!(mesh.blocks.capacity(), 0);
 
         assert_eq!(mesh.counts[PASS_OPAQUE], 9 * 4);
         assert_eq!(mesh.counts[PASS_CUTOUT], 6 * 4);

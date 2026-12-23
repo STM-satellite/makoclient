@@ -152,6 +152,109 @@ pub fn checker_atlas() -> BlockAtlas {
     }
 }
 
+pub(crate) const FLAT_NORMAL: [u8; 4] = [128, 128, 255, 255];
+pub(crate) const NO_SPECULAR: [u8; 4] = [0; 4];
+
+/// Keep the stock packer (including its texture budget and downsampling). Only when a
+/// pack samples a companion, copy its already decoded tiles to the base tiles' UVs.
+pub(crate) fn companion(atlas: &BlockAtlas, suffix: &str, default: [u8; 4]) -> Option<Image> {
+    let base = &atlas.image;
+    let mut image = None;
+    let rect = |uv: &UvRect| {
+        // Stock UVs are inset by half a texel, checker UVs use integer edges.
+        let x = |u: f32| u * base.width as f32;
+        let y = |v: f32| v * base.height as f32;
+        (
+            x(uv.u0).floor() as usize,
+            y(uv.v0).floor() as usize,
+            x(uv.u1).ceil() as usize,
+            y(uv.v1).ceil() as usize,
+        )
+    };
+    let stride = base.width as usize;
+    for (name, target) in &atlas.tiles {
+        let source = atlas.tiles.get(&format!("{name}{suffix}")).or_else(|| {
+            let leaves = name.strip_suffix("_opaque")?;
+            atlas.tiles.get(&format!("{leaves}{suffix}"))
+        });
+        let Some(source) = source else { continue };
+        let (x, y, end, bottom) = rect(target);
+        let (u, v, right, down) = rect(source);
+        if end > stride
+            || right > stride
+            || bottom > base.height as usize
+            || down > base.height as usize
+            || x >= end
+            || y >= bottom
+            || u >= right
+            || v >= down
+        {
+            continue;
+        }
+        let dest = image.get_or_insert_with(|| Image {
+            width: base.width,
+            height: base.height,
+            rgba: default.repeat(base.rgba.len() / 4),
+        });
+        let bytes = (end - x).min(right - u) * 4;
+        for dy in 0..(bottom - y).min(down - v) {
+            let from = ((v + dy) * stride + u) * 4;
+            let to = ((y + dy) * stride + x) * 4;
+            dest.rgba
+                .get_mut(to..to + bytes)?
+                .copy_from_slice(base.rgba.get(from..from + bytes)?);
+        }
+    }
+    image
+}
+
+/// Like [`mip_chain`], for textures whose channels are plain numbers. There, alpha does not say how much a pixel
+/// counts.
+pub fn data_mip_chain(base: &Image, levels: u8) -> Vec<Image> {
+    let mut chain = vec![base.clone()];
+    for _ in 0..levels {
+        let Some(last) = chain
+            .last()
+            .filter(|last| last.width > 1 || last.height > 1)
+        else {
+            break;
+        };
+        let next = average(last);
+        chain.push(next);
+    }
+    chain
+}
+
+/// Half the size, every channel for itself.
+fn average(src: &Image) -> Image {
+    let (width, height) = ((src.width / 2).max(1), (src.height / 2).max(1));
+    let texel = |x: u32, y: u32| {
+        let (x, y) = (x.min(src.width - 1), y.min(src.height - 1));
+        (y as usize * src.width as usize + x as usize) * 4
+    };
+    let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+    for (x, y) in (0..height).flat_map(|y| (0..width).map(move |x| (2 * x, 2 * y))) {
+        let group = [
+            texel(x, y),
+            texel(x + 1, y),
+            texel(x, y + 1),
+            texel(x + 1, y + 1),
+        ];
+        for channel in 0..4 {
+            let sum: u32 = group
+                .iter()
+                .map(|at| u32::from(src.rgba[at + channel]))
+                .sum();
+            rgba.push(((sum + 2) / 4) as u8);
+        }
+    }
+    Image {
+        width,
+        height,
+        rgba,
+    }
+}
+
 pub fn mip_chain(base: &Image, levels: u8) -> Vec<Image> {
     let mut chain = vec![base.clone()];
     for _ in 0..levels {
@@ -257,6 +360,23 @@ impl TileMips {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn data_mips_do_not_weigh_by_alpha() {
+        let base = Image {
+            width: 2,
+            height: 2,
+            rgba: vec![
+                100, 0, 255, 0, 200, 0, 255, 255, //
+                100, 0, 255, 0, 200, 0, 255, 255,
+            ],
+        };
+        let chain = data_mip_chain(&base, 4);
+        assert_eq!(chain.len(), 2);
+        assert_eq!(chain[0], base);
+        assert_eq!(chain[1].rgba, [150, 0, 255, 128]);
+        assert_eq!(data_mip_chain(&base, 0).len(), 1);
+    }
 
     #[test]
     fn checker_atlas_is_consistent() {

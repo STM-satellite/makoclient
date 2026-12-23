@@ -21,9 +21,11 @@ pub mod first_person;
 pub mod frame_arena;
 pub mod frame_uniforms;
 pub mod frustum;
+mod glsl;
 pub mod gpu;
 pub mod gpu_timing;
 pub mod hearts;
+mod lightmap;
 pub mod lod;
 pub mod lod_cache;
 pub mod lod_layout;
@@ -47,6 +49,9 @@ mod quad_indices;
 pub mod queue_gate;
 mod render_scale;
 pub mod screen_overlay;
+pub mod shader_pack;
+mod shader_pipeline;
+mod shadow_pass;
 pub mod shadows;
 pub mod skin_mesh;
 pub mod sky;
@@ -70,7 +75,7 @@ pub use camera::{Camera, MoveInput, world_far};
 pub use clouds::{CloudSettings, Weather};
 pub use cosmetic_animation::Animation;
 pub use cosmetic_model::{Attach, CosmeticModel, ModelError};
-pub use daylight::{DayClock, Dimension, Lighting, SkyState, TorchFlicker, WeatherView};
+pub use daylight::{DayClock, Dimension, Lamp, Lighting, SkyState, TorchFlicker, WeatherView};
 pub use entities::{
     Armour, COSMETIC_TEXTURE_SIZE, COSMETIC_TEXTURES, Cape, EntityMesh, FrameContent,
     HD_CAPE_FRONT, HD_CAPE_HEIGHT, HD_CAPE_SCALE, HD_CAPE_WIDTH, HD_CAPES, HandArm, HeadItem,
@@ -79,6 +84,7 @@ pub use entities::{
     skull_gui_uv_shift,
 };
 pub use frustum::{Frustum, OriginFrustum};
+pub use glsl::ShaderPlayer;
 pub use gpu::{
     EarlyGpu, OpenedGpu, Presented, RenderError, RenderTimings, Renderer, Screenshot,
     backend_candidates, backend_candidates_preferring, gpu_timing_requested, instance_flags,
@@ -106,6 +112,7 @@ pub use player_model::{
     ARMOUR_SLOTS, ArmPose, CAPE_SEGMENTS, CapeShape, CapeSwing, INVENTORY_MODEL_SCALE, PlayerPose,
     name_tag_anchor,
 };
+pub use shader_pipeline::ShaderFrame;
 pub use shadows::{ShadowCaster, ShadowRenderer, Shadows};
 pub use tile_mesh::{StaticMesh, TileBuilder, TileVertex};
 pub use ui::{Color, Particle, TextStyle, Ui, Weight, mc_factor, rgb, rgba};

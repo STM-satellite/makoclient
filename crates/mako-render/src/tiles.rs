@@ -19,6 +19,20 @@ struct FrameUniform {
     origin: [f32; 4],
 }
 
+pub(crate) const TILE_VERTICES: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: VERTEX_SIZE,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![
+        0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2
+    ],
+};
+
+pub(crate) const TILE_NORMALS: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: std::mem::size_of::<[f32; 4]>() as u64,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![4 => Float32x4],
+};
+
 struct Stream {
     buffer: Option<wgpu::Buffer>,
     capacity: u64,
@@ -34,12 +48,12 @@ impl Stream {
         }
     }
 
-    fn upload(
+    fn upload<T: Pod>(
         &mut self,
         device: &wgpu::Device,
         queue: &GatedQueue,
         label: &str,
-        vertices: &[TileVertex],
+        vertices: &[T],
     ) {
         self.count = vertices.len() as u32;
         if vertices.is_empty() {
@@ -49,7 +63,7 @@ impl Stream {
         if self.buffer.is_none() || bytes.len() as u64 > self.capacity {
             let capacity = (bytes.len() as u64)
                 .next_power_of_two()
-                .max(VERTEX_SIZE * 1024);
+                .max(std::mem::size_of::<T>() as u64 * 1024);
             self.buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
                 size: capacity,
@@ -60,6 +74,21 @@ impl Stream {
         }
         if let Some(buffer) = &self.buffer {
             queue.write_buffer(buffer, 0, bytes);
+        }
+    }
+
+    fn draw_with_normals(&self, pass: &mut wgpu::RenderPass<'_>, normals: &Stream) {
+        // A pack can be activated before the client has rebuilt this mesh.
+        // Never bind missing or stale attributes in that interval.
+        if self.count == 0 || normals.count != self.count {
+            return;
+        }
+        if let Some(buffer) = &normals.buffer {
+            pass.set_vertex_buffer(
+                1,
+                buffer.slice(..u64::from(self.count) * TILE_NORMALS.array_stride),
+            );
+            self.draw(pass);
         }
     }
 
@@ -78,12 +107,16 @@ struct Pipelines {
 
 pub struct TileRenderer {
     pipelines: Deferred<Pipelines>,
+    layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     sheet: wgpu::Texture,
+    sheet_view: wgpu::TextureView,
     fog: wgpu::Buffer,
     statics: Stream,
     dynamics: Stream,
     beams: Stream,
+    static_normals: Stream,
+    dynamic_normals: Stream,
     /// The integer block all tile vertices are relative to (`StaticMesh::origin`).
     origin: IVec3,
 }
@@ -195,13 +228,7 @@ impl TileRenderer {
                             module: &shader,
                             entry_point: Some(vertex),
                             compilation_options: Default::default(),
-                            buffers: &[Some(wgpu::VertexBufferLayout {
-                                array_stride: VERTEX_SIZE,
-                                step_mode: wgpu::VertexStepMode::Vertex,
-                                attributes: &wgpu::vertex_attr_array![
-                                    0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2
-                                ],
-                            })],
+                            buffers: &[Some(TILE_VERTICES)],
                         },
                         primitive: wgpu::PrimitiveState::default(),
                         depth_stencil: Some(wgpu::DepthStencilState {
@@ -239,12 +266,16 @@ impl TileRenderer {
         };
         Self {
             pipelines,
+            layout,
             bind_group,
             sheet,
+            sheet_view: view,
             fog,
             statics: Stream::new(),
             dynamics: Stream::new(),
             beams: Stream::new(),
+            static_normals: Stream::new(),
+            dynamic_normals: Stream::new(),
             origin: IVec3::ZERO,
         }
     }
@@ -326,6 +357,7 @@ impl TileRenderer {
         (opaque, beams): (&[TileVertex], &[TileVertex]),
         origin: IVec3,
     ) {
+        self.static_normals.count = 0;
         self.origin = origin;
         self.statics.upload(device, queue, "tile entities", opaque);
         self.beams.upload(device, queue, "beacon beams", beams);
@@ -337,8 +369,36 @@ impl TileRenderer {
         queue: &GatedQueue,
         vertices: &[TileVertex],
     ) {
+        self.dynamic_normals.count = 0;
         self.dynamics
             .upload(device, queue, "animated tile entities", vertices);
+    }
+
+    /// Pair these normals with the static mesh just uploaded. Any subsequent
+    /// vertex upload invalidates them, even if the vertex count is unchanged.
+    pub(crate) fn upload_static_normals(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &GatedQueue,
+        normals: &[[f32; 4]],
+    ) {
+        self.static_normals
+            .upload(device, queue, "tile normals", normals);
+    }
+
+    pub(crate) fn upload_dynamic_normals(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &GatedQueue,
+        normals: &[[f32; 4]],
+    ) {
+        self.dynamic_normals
+            .upload(device, queue, "animated tile normals", normals);
+    }
+
+    pub(crate) fn clear_normals(&mut self) {
+        self.static_normals = Stream::new();
+        self.dynamic_normals = Stream::new();
     }
 
     pub fn prepare(
@@ -360,14 +420,45 @@ impl TileRenderer {
         uniforms.set(Slot::Tiles, bytemuck::bytes_of(&uniform));
     }
 
+    pub(crate) fn layout(&self) -> &wgpu::BindGroupLayout {
+        &self.layout
+    }
+
+    pub(crate) fn sheet_view(&self) -> &wgpu::TextureView {
+        &self.sheet_view
+    }
+
+    fn has_opaque(&self) -> bool {
+        self.statics.count > 0 || self.dynamics.count > 0
+    }
+
     pub fn draw_opaque(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.statics.count == 0 && self.dynamics.count == 0 {
+        if self.has_opaque() {
+            pass.set_pipeline(&self.pipelines.opaque);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            self.statics.draw(pass);
+            self.dynamics.draw(pass);
+        }
+    }
+
+    /// Draws with the pipeline of a shader pack, which has the tiles' own bind group at `group`.
+    pub(crate) fn draw_opaque_with(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipeline: &wgpu::RenderPipeline,
+        group: u32,
+    ) {
+        if !self.has_opaque() {
             return;
         }
-        pass.set_pipeline(&self.pipelines.opaque);
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        self.statics.draw(pass);
-        self.dynamics.draw(pass);
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(group, &self.bind_group, &[]);
+        self.statics.draw_with_normals(pass, &self.static_normals);
+        self.dynamics.draw_with_normals(pass, &self.dynamic_normals);
+    }
+
+    pub(crate) fn has_beams(&self) -> bool {
+        self.beams.count > 0
     }
 
     pub fn draw_beams(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -377,5 +468,20 @@ impl TileRenderer {
         pass.set_pipeline(&self.pipelines.beams);
         pass.set_bind_group(0, &self.bind_group, &[]);
         self.beams.draw(pass);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shader_attribute_is_in_a_separate_stream() {
+        assert_eq!(TILE_VERTICES.array_stride, 44);
+        assert_eq!(TILE_VERTICES.attributes.len(), 4);
+        assert_eq!(TILE_NORMALS.array_stride, 16);
+        assert_eq!(TILE_NORMALS.attributes.len(), 1);
+        assert_eq!(TILE_NORMALS.attributes[0].shader_location, 4);
+        assert_eq!(TILE_NORMALS.attributes[0].offset, 0);
     }
 }

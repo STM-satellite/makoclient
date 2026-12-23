@@ -7,7 +7,7 @@ use mako_assets::{
 };
 use mako_render::tile_mesh::spawner_transform;
 use mako_render::{
-    EntityMesh, MobInstance, MobLook, Renderer, StaticMesh, TileBuilder, TileVertex, mob_kind,
+    EntityMesh, Lamp, MobInstance, MobLook, Renderer, StaticMesh, TileBuilder, TileVertex, mob_kind,
 };
 use mako_world::{SkullOwner, TileData, World};
 
@@ -25,6 +25,7 @@ pub struct TileView {
     builder: Option<TileBuilder>,
     mesh: StaticMesh,
     dynamic: Vec<TileVertex>,
+    normals: Option<Vec<[f32; 4]>>,
     version: Option<(u64, usize)>,
     font: Option<(u32, bool)>,
     built_at: Option<(Instant, [f32; 3])>,
@@ -40,6 +41,7 @@ impl Default for TileView {
             builder: None,
             mesh: StaticMesh::default(),
             dynamic: Vec::new(),
+            normals: None,
             version: None,
             font: None,
             built_at: None,
@@ -136,6 +138,12 @@ impl TileView {
         let Some(builder) = &self.builder else {
             return;
         };
+        let need_normals = renderer.needs_tile_normals();
+        if need_normals != self.normals.is_some() {
+            // Never reuse an attribute stream from the previous layout.
+            self.normals = need_normals.then(Vec::new);
+            self.built_at = None;
+        }
         let ticks = self.started.elapsed().as_secs_f32() * 20.0;
         let version = (world.tiles.version(), world.tiles.len());
         // Sign text follows the unicode font and the forced-unicode option, so a change of either rebuilds it.
@@ -154,30 +162,51 @@ impl TileView {
             let banners = &mut self.banners;
             banners.begin();
             let renderer_ref = &*renderer;
-            builder.build_static(
-                world,
-                &mut self.mesh,
-                (eye, origin),
-                (unicode, |rect, image| {
-                    renderer_ref.set_tile_region(rect, image)
-                }),
-                |base, patterns| {
-                    let spec = BannerSpec::placed(base, patterns);
-                    banners.slot(spec.key(), |slot| {
-                        tile_banner_rect(slot)
-                            .zip(spec.compose(builder.sheet()))
-                            .is_some_and(|(rect, image)| renderer_ref.set_tile_region(rect, &image))
-                    })
-                },
-            );
+            let font_data = (unicode, |rect, image: &mako_assets::Image| {
+                renderer_ref.set_tile_region(rect, image)
+            });
+            let banner = |base, patterns: &[(String, u8)]| {
+                let spec = BannerSpec::placed(base, patterns);
+                banners.slot(spec.key(), |slot| {
+                    tile_banner_rect(slot)
+                        .zip(spec.compose(builder.sheet()))
+                        .is_some_and(|(rect, image)| renderer_ref.set_tile_region(rect, &image))
+                })
+            };
+            if let Some(normals) = &mut self.normals {
+                builder.build_static_with_normals(
+                    world,
+                    (&mut self.mesh, normals),
+                    (eye, origin),
+                    font_data,
+                    banner,
+                );
+            } else {
+                builder.build_static(world, &mut self.mesh, (eye, origin), font_data, banner);
+            }
             self.font = font;
             renderer.set_tiles_static(&self.mesh.opaque, &self.mesh.beams, self.mesh.origin);
+            if let Some(normals) = &self.normals {
+                renderer.set_static_normals(normals);
+            }
             self.version = Some(version);
             self.built_at = Some((now, eye));
         }
         let animated = world.tiles.animating_count() > 0 || !self.mesh.banners.is_empty();
         if animated {
-            builder.build_dynamic(world, &self.mesh, partial, ticks, eye, &mut self.dynamic);
+            if let Some(normals) = &mut self.normals {
+                builder.build_dynamic_with_normals(
+                    world,
+                    &self.mesh,
+                    partial,
+                    ticks,
+                    eye,
+                    (&mut self.dynamic, normals),
+                );
+                renderer.set_dynamic_normals(normals);
+            } else {
+                builder.build_dynamic(world, &self.mesh, partial, ticks, eye, &mut self.dynamic);
+            }
             renderer.set_tiles_dynamic(&self.dynamic);
         } else if self.drew_dynamic {
             self.dynamic.clear();
@@ -197,7 +226,7 @@ impl TileView {
         eye: [f32; 3],
         mobs: bool,
         skin: impl Fn(&SkullOwner) -> Option<u16>,
-        lamp: impl Fn(Vec3) -> [f32; 3],
+        lamp: impl Fn(Vec3) -> Lamp,
     ) {
         if self.builder.is_none() {
             return;

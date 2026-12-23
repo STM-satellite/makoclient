@@ -122,6 +122,45 @@ impl Writes {
         self.writes.is_empty()
     }
 
+    /// Adds `other`'s writes after these, in their order.
+    fn append(&mut self, mut other: Writes) {
+        let base = self.bytes.len();
+        self.bytes.extend_from_slice(&other.bytes);
+        let moved = |bytes: Range<usize>| bytes.start + base..bytes.end + base;
+        for write in other.writes.drain(..) {
+            self.writes.push(match write {
+                Write::Buffer {
+                    buffer,
+                    offset,
+                    bytes,
+                } => Write::Buffer {
+                    buffer,
+                    offset,
+                    bytes: moved(bytes),
+                },
+                Write::Texture {
+                    texture,
+                    mip_level,
+                    origin,
+                    aspect,
+                    layout,
+                    size,
+                    bytes,
+                } => Write::Texture {
+                    texture,
+                    mip_level,
+                    origin,
+                    aspect,
+                    layout,
+                    size,
+                    bytes: moved(bytes),
+                },
+                owned @ Write::OwnedBuffer { .. } => owned,
+                shared @ Write::Shared { .. } => shared,
+            });
+        }
+    }
+
     fn swap_owned(&mut self, data: &mut Vec<u8>) -> Vec<u8> {
         let spare = self.owned_spares.pop().unwrap_or_default();
         std::mem::replace(data, spare)
@@ -214,6 +253,30 @@ impl GatedQueue {
     pub fn take_deferred(&self, spare: Writes) -> Writes {
         let mut deferred = self.deferred.lock().unwrap_or_else(PoisonError::into_inner);
         std::mem::replace(&mut *deferred, spare)
+    }
+
+    /// A queue for work on another thread: it only records, so that thread never waits for the gate and nothing
+    /// it writes reaches the GPU before [`GatedQueue::absorb`] hands it over.
+    pub fn recording(&self) -> Self {
+        let queue = Self::new(self.queue.clone(), self.gate.clone());
+        queue.defer.store(true, Ordering::Release);
+        queue
+    }
+
+    /// Writes what a [`GatedQueue::recording`] queue saved, as this queue writes anything.
+    pub fn absorb(&self, recorded: &GatedQueue) {
+        let writes = recorded.take_deferred(Writes::default());
+        if writes.is_empty() {
+            return;
+        }
+        if self.defer.load(Ordering::Acquire) {
+            let mut deferred = self.deferred.lock().unwrap_or_else(PoisonError::into_inner);
+            deferred.append(writes);
+        } else {
+            self.gate.wait_idle();
+            let mut writes = writes;
+            writes.apply(&self.queue);
+        }
     }
 
     pub fn flush_deferred(&self) {

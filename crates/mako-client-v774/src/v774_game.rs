@@ -2327,6 +2327,7 @@ impl Game {
 
     /// Uploads everything the 1.21.11 world, HUD and screens draw with.
     fn install(&mut self, renderer: &mut Renderer) {
+        renderer.set_v774(true);
         renderer.set_low_latency(self.options.low_latency);
         renderer.set_cloud_settings(cloud_settings(&self.options));
         renderer.ui_mut().set_mc_font(self.assets.text_font.clone());
@@ -8516,6 +8517,7 @@ impl Game {
                  mut renderer,
              }| {
                 renderer.ui_mut().set_mc_font(None);
+                renderer.set_v774(false);
                 renderer.world_mut().forget_tile_table();
                 renderer.set_block_animations(mako_assets::Animator::new(Vec::new()));
                 renderer.entities_mut().clear();

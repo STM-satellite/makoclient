@@ -469,6 +469,9 @@ pub struct SectionMesh {
     pub connectivity: Connectivity,
     pub tints: [u32; PALETTE_SIZE],
     pub bounds: [[i8; 3]; 2],
+    /// The 1.8.9 block state (`(id << 4) | meta`) of each quad. Empty unless
+    /// requested via [`Mesher::set_block_ids`], and always empty for 1.21.11.
+    pub blocks: Vec<u16>,
 }
 
 pub const SECTION_BOUNDS: [[i8; 3]; 2] = [[0; 3], [16; 3]];
@@ -482,6 +485,7 @@ impl Default for SectionMesh {
             connectivity: Connectivity::OPEN,
             tints: [WHITE_TINT; PALETTE_SIZE],
             bounds: SECTION_BOUNDS,
+            blocks: Vec::new(),
         }
     }
 }
@@ -715,6 +719,8 @@ pub struct Mesher {
     padded: Box<[BlockState; PAD_VOLUME]>,
     light: Box<[u8; PAD_VOLUME]>,
     lists: [[Vec<PackedVertex>; FACE_SLOTS]; 3],
+    /// The block state of each quad in `lists`.
+    blocks: Option<Box<[[Vec<u16>; FACE_SLOTS]; 3]>>,
     tables: &'static RenderTables,
     flags: &'static [u32],
     flood_stack: Vec<u16>,
@@ -740,6 +746,7 @@ impl Mesher {
             padded: Box::new([BlockState::AIR; PAD_VOLUME]),
             light: Box::new([0; PAD_VOLUME]),
             lists: Default::default(),
+            blocks: None,
             tables: render_tables(),
             flags: neighbour_flags(),
             flood_stack: Vec::new(),
@@ -758,6 +765,15 @@ impl Mesher {
     pub fn with_models(mut self, models: &'static ModelSet) -> Self {
         self.models = Some(models);
         self
+    }
+
+    /// Only packs reading the terrain block attribute need per-quad states.
+    pub fn set_block_ids(&mut self, enabled: bool) {
+        if enabled {
+            self.blocks.get_or_insert_with(Box::default);
+        } else {
+            self.blocks = None;
+        }
     }
 
     pub fn set_settings(&mut self, settings: TerrainSettings) {
@@ -786,7 +802,17 @@ impl Mesher {
             list.clear();
         }
         let connectivity = self.connectivity();
-        self.build(snap.pos);
+        // Dispatch once per section, never per block or face. Temporarily split
+        // off the scratch so the stock loop needs no dummy lists.
+        if let Some(mut blocks) = self.blocks.take() {
+            for list in blocks.iter_mut().flatten() {
+                list.clear();
+            }
+            self.build::<true>(snap.pos, &mut blocks[..]);
+            self.blocks = Some(blocks);
+        } else {
+            self.build::<false>(snap.pos, &mut []);
+        }
         self.finish(connectivity)
     }
 
@@ -817,7 +843,11 @@ impl Mesher {
         }
     }
 
-    fn build(&mut self, section: SectionPos) {
+    fn build<const BLOCK_IDS: bool>(
+        &mut self,
+        section: SectionPos,
+        blocks: &mut [[Vec<u16>; FACE_SLOTS]],
+    ) {
         let tables = self.tables;
         let flags = self.flags;
         let settings = self.settings;
@@ -883,6 +913,9 @@ impl Mesher {
                                     origin,
                                     (tinter, model_state::dynamic_tint(state)),
                                 );
+                                if BLOCK_IDS {
+                                    name_quads(&mut blocks[pass], &lists[pass], FACE_CROSS, state);
+                                }
                             }
                         }
                         continue;
@@ -916,6 +949,9 @@ impl Mesher {
                             VertexLight::flat(cells.cell_light(i)),
                             &mut lists[FACE_CROSS as usize],
                         );
+                        if BLOCK_IDS {
+                            name_quads(&mut blocks[pass], lists, FACE_CROSS, state);
+                        }
                         continue;
                     }
                     let top_rotation =
@@ -975,6 +1011,9 @@ impl Mesher {
                                 &lights,
                                 (tint, flow::flow_angle(flow)),
                             );
+                            if BLOCK_IDS {
+                                name_quads(&mut blocks[pass], lists, FACE_CROSS, state);
+                            }
                             continue;
                         }
                         let slot = if shared_leaf_face {
@@ -991,6 +1030,9 @@ impl Mesher {
                             &lights,
                             (rotation, tint),
                         );
+                        if BLOCK_IDS {
+                            name_quads(&mut blocks[pass], lists, slot as u32, state);
+                        }
                     }
                 }
             }
@@ -1011,8 +1053,31 @@ impl Mesher {
             face_counts,
             connectivity,
             tints: self.tinter.palette,
+            blocks: self.blocks.as_deref().map_or_else(Vec::new, pack_blocks),
         }
     }
+}
+
+/// Notes that the quads added to a list since the last call are from `state`.
+fn name_quads(
+    blocks: &mut [Vec<u16>; FACE_SLOTS],
+    lists: &[Vec<PackedVertex>; FACE_SLOTS],
+    slot: u32,
+    state: BlockState,
+) {
+    let slot = slot as usize;
+    blocks[slot].resize(lists[slot].len() / 4, state.0);
+}
+
+/// In the order of [`pack_lists`].
+fn pack_blocks(blocks: &[[Vec<u16>; FACE_SLOTS]; 3]) -> Vec<u16> {
+    let mut packed = Vec::with_capacity(blocks.iter().flatten().map(Vec::len).sum());
+    for (blocks, order) in blocks.iter().zip(PASS_SLOT_ORDER) {
+        for slot in order {
+            packed.extend_from_slice(&blocks[slot]);
+        }
+    }
+    packed
 }
 
 pub(crate) type PackedLists = (Vec<PackedVertex>, [u32; 3], [[u32; FACE_SLOTS]; 3]);
@@ -1382,10 +1447,24 @@ pub fn mesh_sections_with(
     positions: &[SectionPos],
     settings: TerrainSettings,
 ) -> Vec<(SectionPos, SectionMesh)> {
+    mesh_sections_with_block_ids(world, positions, settings, false)
+}
+
+/// Like [`mesh_sections_with`], optionally providing the pack's terrain attribute.
+pub fn mesh_sections_with_block_ids(
+    world: &World,
+    positions: &[SectionPos],
+    settings: TerrainSettings,
+    block_ids: bool,
+) -> Vec<(SectionPos, SectionMesh)> {
     positions
         .par_iter()
         .map_init(
-            || Mesher::with_settings(settings),
+            || {
+                let mut mesher = Mesher::with_settings(settings);
+                mesher.set_block_ids(block_ids);
+                mesher
+            },
             |mesher, &pos| (pos, mesher.mesh_section(world, pos)),
         )
         .collect()
@@ -1438,6 +1517,43 @@ mod tests {
         let w = world();
         assert!(mesh(&w, 0, 0, 0).is_empty());
         assert!(mesh(&w, 5, 5, 5).is_empty());
+    }
+
+    #[test]
+    fn every_quad_knows_its_block() {
+        let mut w = world();
+        let stone = BlockState::new(1, 0);
+        let water = BlockState::new(9, 0);
+        let flower = BlockState::new(37, 0);
+        w.set_block(1, 1, 1, stone);
+        w.set_block(5, 1, 5, water);
+        w.set_block(9, 1, 9, flower);
+        let pos = SectionPos { x: 0, y: 0, z: 0 };
+        let mut mesher = Mesher::new();
+        let stock = mesher.mesh_section(&w, pos);
+        assert_eq!(stock.blocks.capacity(), 0);
+        assert!(mesher.blocks.is_none());
+        mesher.set_block_ids(true);
+        let mut m = mesher.mesh_section(&w, pos);
+        assert_eq!(m.blocks.len(), m.quad_count());
+        let [opaque, cutout, _] = m.counts.map(|count| count as usize / 4);
+        assert!(m.blocks[..opaque].iter().all(|b| *b == stone.0));
+        assert!(
+            m.blocks[opaque..opaque + cutout]
+                .iter()
+                .all(|b| *b == flower.0)
+        );
+        assert!(m.blocks[opaque + cutout..].iter().all(|b| *b == water.0));
+        assert_eq!((opaque, cutout, m.blocks.len()), (6, 2, 14));
+        assert_eq!(
+            mesh_sections_with_block_ids(&w, &[pos], TerrainSettings::default(), true)[0].1,
+            m
+        );
+        m.blocks.clear();
+        assert_eq!(stock, m);
+        mesher.set_block_ids(false);
+        assert!(mesher.blocks.is_none());
+        assert_eq!(stock, mesher.mesh_section(&w, pos));
     }
 
     #[test]

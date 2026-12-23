@@ -3,6 +3,7 @@ use std::f32::consts::PI;
 use glam::{Mat3, Mat4, Vec3};
 use mako_assets::MobTexture;
 
+use crate::daylight::Lamp;
 use crate::entities::{
     Armour, EntityMesh, FrameContent, HeadItem, HeldItem, Layer, MAP_PIXELS, head_item_matrix,
     sheet_uv,
@@ -181,6 +182,8 @@ fn radians(angles: [f32; 3]) -> Vec3 {
     Vec3::from(angles) * (PI / 180.0)
 }
 
+/// The least block light on an experience orb, which glows a little.
+const ORB_LIGHT: u8 = 8;
 const FIRE_WIDTH: f32 = 1.4;
 const FIRE_HALF_WIDTH: f32 = 0.5;
 const FIRE_HEIGHT: f32 = 1.4;
@@ -206,6 +209,21 @@ impl EntityMesh {
         color: [f32; 4],
         extra: [f32; 2],
     ) {
+        self.shaded_front_quad(center, r, u, half, origin, rect, (color, 1.0), extra);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn shaded_front_quad(
+        &mut self,
+        center: Vec3,
+        r: Vec3,
+        u: Vec3,
+        half: (f32, f32),
+        origin: (u32, u32),
+        rect: [f32; 4],
+        paint: ([f32; 4], f32),
+        extra: [f32; 2],
+    ) {
         let (hr, hu) = (r * half.0, u * half.1);
         let corners = [
             center + hr - hu,
@@ -220,7 +238,7 @@ impl EntityMesh {
             sheet_uv(origin, u0, v0),
             sheet_uv(origin, u1, v0),
         ];
-        self.quad(Layer::Model, corners, uv, color, extra);
+        self.shaded_quad(Layer::Model, corners, uv, paint, extra);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -239,14 +257,15 @@ impl EntityMesh {
         let rect = [spot.0, spot.1, spot.0 + 1.0, spot.1 + 1.0];
         let lamp = self.lamp_rgb();
         let tint = |shade: f32| {
-            [
+            let lit = [
                 color[0] * shade * lamp[0],
                 color[1] * shade * lamp[1],
                 color[2] * shade * lamp[2],
                 color[3],
-            ]
+            ];
+            (lit, shade)
         };
-        self.front_quad(
+        self.shaded_front_quad(
             center + f * half.z,
             r,
             u,
@@ -256,7 +275,7 @@ impl EntityMesh {
             tint(0.8),
             extra,
         );
-        self.front_quad(
+        self.shaded_front_quad(
             center - f * half.z,
             -r,
             u,
@@ -266,7 +285,7 @@ impl EntityMesh {
             tint(0.8),
             extra,
         );
-        self.front_quad(
+        self.shaded_front_quad(
             center + r * half.x,
             -f,
             u,
@@ -276,7 +295,7 @@ impl EntityMesh {
             tint(0.6),
             extra,
         );
-        self.front_quad(
+        self.shaded_front_quad(
             center - r * half.x,
             f,
             u,
@@ -286,7 +305,7 @@ impl EntityMesh {
             tint(0.6),
             extra,
         );
-        self.front_quad(
+        self.shaded_front_quad(
             center + u * half.y,
             r,
             -f,
@@ -296,7 +315,7 @@ impl EntityMesh {
             tint(1.0),
             extra,
         );
-        self.front_quad(
+        self.shaded_front_quad(
             center - u * half.y,
             r,
             f,
@@ -308,7 +327,8 @@ impl EntityMesh {
         );
     }
 
-    pub fn painting(&mut self, block: Vec3, motive: u8, direction: u8, lamp: [f32; 3]) {
+    pub fn painting(&mut self, block: Vec3, motive: u8, direction: u8, lamp: impl Into<Lamp>) {
+        let lamp = lamp.into();
         let Some(art) = PAINTING_ART.get(usize::from(motive)) else {
             return;
         };
@@ -323,9 +343,9 @@ impl EntityMesh {
             (art.x + art.width) as f32,
             (art.y + art.height) as f32,
         ];
-        let before = self.lamp_rgb();
+        let before = self.lamp();
         self.set_lamp(lamp);
-        let color = [lamp[0], lamp[1], lamp[2], 1.0];
+        let color = [lamp.rgb[0], lamp.rgb[1], lamp.rgb[2], 1.0];
         self.front_quad(
             center + f * (PAINTING_HALF_DEPTH + 0.002),
             r,
@@ -356,12 +376,13 @@ impl EntityMesh {
         direction: u8,
         content: FrameContent<'_>,
         rotation: u8,
-        lamp: [f32; 3],
+        lamp: impl Into<Lamp>,
     ) {
+        let lamp = lamp.into();
         let f = facing(direction);
         let r = (-f).cross(Vec3::Y);
         let center = block + Vec3::splat(0.5) - f * HANGING_OFFSET;
-        let before = self.lamp_rgb();
+        let before = self.lamp();
         self.set_lamp(lamp);
         let planks = texture_origin(MobTexture::Planks);
         let back = texture_origin(MobTexture::ItemFrameBack);
@@ -390,7 +411,7 @@ impl EntityMesh {
             (back_half, back_half),
             back,
             back_rect,
-            [lamp[0], lamp[1], lamp[2], 1.0],
+            [lamp.rgb[0], lamp.rgb[1], lamp.rgb[2], 1.0],
             [1.0, 0.0],
         );
         let depth = Vec3::new(0.0, 0.0, PAINTING_HALF_DEPTH);
@@ -468,8 +489,9 @@ impl EntityMesh {
         age: f32,
         right: Vec3,
         up: Vec3,
-        lamp: [f32; 3],
+        lamp: impl Into<Lamp>,
     ) {
+        let lamp = lamp.into();
         let icon = u32::from(xp_icon(count));
         let (col, row) = (icon % 4, icon / 4);
         let origin = texture_origin(MobTexture::ExperienceOrb);
@@ -479,13 +501,19 @@ impl EntityMesh {
             (col * 16 + 16) as f32,
             (row * 16 + 16) as f32,
         ];
+        let glow = Lamp {
+            rgb: lamp.rgb.map(|c| c.max(0.75)),
+            block: lamp.block.max(ORB_LIGHT),
+            ..lamp
+        };
         let [red, green, blue] = orb_color(age).map(|channel| f32::from(channel) / 255.0);
         let lit = [
-            red * lamp[0].max(0.75),
-            green * lamp[1].max(0.75),
-            blue * lamp[2].max(0.75),
+            red * glow.rgb[0],
+            green * glow.rgb[1],
+            blue * glow.rgb[2],
             1.0,
         ];
+        let before = self.replace_baked(Some(glow));
         self.front_quad(
             center + Vec3::Y * (ORB_LIFT + ORB_SIZE * 0.25),
             right,
@@ -496,6 +524,7 @@ impl EntityMesh {
             lit,
             [1.0, 0.0],
         );
+        self.replace_baked(before);
     }
 
     pub fn block_cube(
@@ -503,9 +532,10 @@ impl EntityMesh {
         base: Vec3,
         held: &HeldItem<'_>,
         scale: f32,
-        lamp: [f32; 3],
+        lamp: impl Into<Lamp>,
         flash: f32,
     ) {
+        let lamp = lamp.into();
         let m = Mat4::from_translation(base + Vec3::Y * (scale / 2.0))
             * Mat4::from_scale(Vec3::splat(scale))
             * Mat4::from_translation(Vec3::splat(-0.5));
@@ -519,8 +549,9 @@ impl EntityMesh {
         bob: f32,
         count: u8,
         held: &HeldItem<'_>,
-        lamp: [f32; 3],
+        lamp: impl Into<Lamp>,
     ) {
+        let lamp = lamp.into();
         let flat = !held.model.block;
         let size = if flat {
             FLAT_ITEM_SIZE
@@ -546,8 +577,9 @@ impl EntityMesh {
         bob: f32,
         held: &HeldItem<'_>,
         basis: (Vec3, Vec3, Vec3),
-        lamp: [f32; 3],
+        lamp: impl Into<Lamp>,
     ) {
+        let lamp = lamp.into();
         let center = base + Vec3::Y * (ITEM_LIFT + bob);
         self.sprite(center, held, FLAT_ITEM_SIZE, basis, lamp);
     }
@@ -558,8 +590,9 @@ impl EntityMesh {
         yaw: f32,
         count: u8,
         held: &HeldItem<'_>,
-        lamp: [f32; 3],
+        lamp: impl Into<Lamp>,
     ) {
+        let lamp = lamp.into();
         let flat = !held.model.block;
         let copies = stack_copies(count);
         let offsets = copy_offsets(copies, flat);
@@ -616,25 +649,30 @@ impl EntityMesh {
         );
     }
 
-    pub fn leash(&mut self, from: Vec3, to: Vec3, toward: Vec3, lamp: [f32; 3]) {
+    pub fn leash(&mut self, from: Vec3, to: Vec3, toward: Vec3, lamp: impl Into<Lamp>) {
+        let lamp = lamp.into();
         let points: Vec<Vec3> = leash_points(from, to, LEASH_SEGMENTS).collect();
+        let before = self.replace_baked(Some(lamp));
         for (i, pair) in points.windows(2).enumerate() {
             let shade = if i % 2 == 0 { 1.0 } else { 0.7 };
             let color = [
-                0.5 * shade * lamp[0],
-                0.4 * shade * lamp[1],
-                0.3 * shade * lamp[2],
+                0.5 * shade * lamp.rgb[0],
+                0.4 * shade * lamp.rgb[1],
+                0.3 * shade * lamp.rgb[2],
                 1.0,
             ];
             self.ribbon(pair[0], pair[1], 0.012, toward, color);
         }
+        self.replace_baked(before);
     }
 
     pub fn fishing_line(&mut self, from: Vec3, to: Vec3, toward: Vec3) {
         let points: Vec<Vec3> = leash_points(from, to, LINE_SEGMENTS).collect();
+        let before = self.replace_baked(Some(Lamp::FULL));
         for pair in points.windows(2) {
             self.ribbon(pair[0], pair[1], 0.006, toward, [0.0, 0.0, 0.0, 1.0]);
         }
+        self.replace_baked(before);
     }
 
     pub fn guardian_beam(&mut self, from: Vec3, to: Vec3, progress: f32, time: f32) {
@@ -665,6 +703,7 @@ impl EntityMesh {
         let scroll = (time * 0.5).fract();
         let tiles = length * GUARDIAN_BEAM_TILES;
         let segments = tiles.ceil() as usize + 1;
+        let before = self.replace_baked(Some(Lamp::FULL));
         for index in 0..segments.min(GUARDIAN_BEAM_SEGMENTS) {
             let start = (index as f32 - scroll).max(0.0);
             let end = (index as f32 + 1.0 - scroll).min(tiles);
@@ -694,14 +733,17 @@ impl EntityMesh {
                 );
             }
         }
+        self.replace_baked(before);
     }
 
-    pub fn leash_knot(&mut self, center: Vec3, lamp: [f32; 3]) {
+    pub fn leash_knot(&mut self, center: Vec3, lamp: impl Into<Lamp>) {
+        let lamp = lamp.into();
         let origin = texture_origin(MobTexture::LeashKnot);
         let m = Mat4::from_translation(center + Vec3::Y * 0.25)
             * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0));
         let cube = crate::mob_parts::c([0.0, 0.0], [-3.0, -8.0, -3.0], [6.0, 8.0, 6.0]);
-        let color = [lamp[0], lamp[1], lamp[2], 1.0];
+        let color = [lamp.rgb[0], lamp.rgb[1], lamp.rgb[2], 1.0];
+        let before = self.replace_baked(Some(lamp));
         self.skin_box(
             &cube_box(&cube),
             m,
@@ -710,9 +752,11 @@ impl EntityMesh {
             color,
             [1.0, 0.0],
         );
+        self.replace_baked(before);
     }
 
-    pub fn arrow(&mut self, center: Vec3, direction: Vec3, lamp: [f32; 3]) {
+    pub fn arrow(&mut self, center: Vec3, direction: Vec3, lamp: impl Into<Lamp>) {
+        let lamp = lamp.into();
         let f = direction.normalize_or_zero();
         if f == Vec3::ZERO {
             return;
@@ -721,9 +765,10 @@ impl EntityMesh {
         let side = f.cross(seed).normalize_or_zero();
         let up = side.cross(f).normalize_or_zero();
         let origin = texture_origin(MobTexture::Arrow);
-        let color = [lamp[0], lamp[1], lamp[2], 1.0];
+        let color = [lamp.rgb[0], lamp.rgb[1], lamp.rgb[2], 1.0];
         let half = ARROW_SCALE * 8.0;
         let thick = ARROW_SCALE * 2.0;
+        let before = self.replace_baked(Some(lamp));
         for (r, u) in [(f, up), (f, side)] {
             for flip in [1.0, -1.0] {
                 self.front_quad(
@@ -753,6 +798,7 @@ impl EntityMesh {
                 );
             }
         }
+        self.replace_baked(before);
     }
 
     pub fn sprite(
@@ -761,8 +807,9 @@ impl EntityMesh {
         held: &HeldItem<'_>,
         size: f32,
         basis: (Vec3, Vec3, Vec3),
-        lamp: [f32; 3],
+        lamp: impl Into<Lamp>,
     ) {
+        let lamp = lamp.into();
         let (right, up, toward) = basis;
         let m = Mat4::from_cols(
             right.extend(0.0),
@@ -774,7 +821,15 @@ impl EntityMesh {
         self.held_lit(m, held, lamp, 0.0);
     }
 
-    pub fn wither_skull(&mut self, center: Vec3, yaw: f32, pitch: f32, blue: bool, lamp: [f32; 3]) {
+    pub fn wither_skull(
+        &mut self,
+        center: Vec3,
+        yaw: f32,
+        pitch: f32,
+        blue: bool,
+        lamp: impl Into<Lamp>,
+    ) {
+        let lamp = lamp.into();
         let texture = if blue {
             MobTexture::WitherInvulnerable
         } else {
@@ -786,7 +841,8 @@ impl EntityMesh {
             * Mat4::from_rotation_x(pitch.to_radians())
             * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0));
         let cube = crate::mob_parts::c([0.0, 0.0], [-4.0, -4.0, -4.0], [8.0, 8.0, 8.0]);
-        let color = [lamp[0], lamp[1], lamp[2], 1.0];
+        let color = [lamp.rgb[0], lamp.rgb[1], lamp.rgb[2], 1.0];
+        let before = self.replace_baked(Some(lamp));
         self.skin_box(
             &cube_box(&cube),
             m,
@@ -795,12 +851,20 @@ impl EntityMesh {
             color,
             [1.0, 0.0],
         );
+        self.replace_baked(before);
     }
 
-    pub fn bobber(&mut self, center: Vec3, right: Vec3, up: Vec3, lamp: [f32; 3]) {
+    pub fn bobber(&mut self, center: Vec3, right: Vec3, up: Vec3, lamp: impl Into<Lamp>) {
+        let lamp = lamp.into();
         let size = 0.1;
-        let red = [0.85 * lamp[0], 0.1 * lamp[1], 0.1 * lamp[2], 1.0];
-        let white = [lamp[0], lamp[1], lamp[2], 1.0];
+        let red = [
+            0.85 * lamp.rgb[0],
+            0.1 * lamp.rgb[1],
+            0.1 * lamp.rgb[2],
+            1.0,
+        ];
+        let white = [lamp.rgb[0], lamp.rgb[1], lamp.rgb[2], 1.0];
+        let before = self.replace_baked(Some(lamp));
         for (offset, color) in [(up * size * 0.5, red), (-up * size * 0.5, white)] {
             let c = center + offset;
             let corners = [
@@ -811,9 +875,18 @@ impl EntityMesh {
             ];
             self.quad(Layer::Model, corners, [[0.0; 2]; 4], color, [0.0, 0.0]);
         }
+        self.replace_baked(before);
     }
 
-    pub fn boat(&mut self, position: Vec3, yaw: f32, wobble: f32, lamp: [f32; 3], hurt: bool) {
+    pub fn boat(
+        &mut self,
+        position: Vec3,
+        yaw: f32,
+        wobble: f32,
+        lamp: impl Into<Lamp>,
+        hurt: bool,
+    ) {
+        let lamp = lamp.into();
         let root = Mat4::from_translation(position + Vec3::Y * 0.25)
             * Mat4::from_rotation_y((180.0 - yaw).to_radians())
             * Mat4::from_rotation_x(wobble.to_radians())
@@ -826,9 +899,10 @@ impl EntityMesh {
         position: Vec3,
         tilt: CartTilt,
         content: Option<&HeldItem<'_>>,
-        lamp: [f32; 3],
+        lamp: impl Into<Lamp>,
         hurt: bool,
     ) {
+        let lamp = lamp.into();
         let CartTilt { yaw, pitch, wobble } = tilt;
         let lean =
             Mat4::from_rotation_z(-pitch.to_radians()) * Mat4::from_rotation_x(wobble.to_radians());
@@ -853,12 +927,13 @@ impl EntityMesh {
         parts: &[Part],
         root: Mat4,
         texture: MobTexture,
-        lamp: [f32; 3],
+        lamp: Lamp,
         hurt: bool,
     ) {
         let origin = texture_origin(texture);
         let extra = [1.0, if hurt { HURT_TINT } else { 0.0 }];
-        let color = [lamp[0], lamp[1], lamp[2], 1.0];
+        let color = [lamp.rgb[0], lamp.rgb[1], lamp.rgb[2], 1.0];
+        let before = self.replace_baked(Some(lamp));
         for part in parts {
             let joint = Joint {
                 pivot: Vec3::from(part.pivot),
@@ -869,6 +944,7 @@ impl EntityMesh {
                 self.skin_box(&cube_box(cube), m, Mat3::IDENTITY, origin, color, extra);
             }
         }
+        self.replace_baked(before);
     }
 
     pub fn armor_stand(
@@ -876,8 +952,9 @@ impl EntityMesh {
         stand: &StandInstance,
         held: Option<&HeldItem<'_>>,
         crown: Option<&HeadItem<'_>>,
-        lamp: [f32; 3],
+        lamp: impl Into<Lamp>,
     ) {
+        let lamp = lamp.into();
         let scale = if stand.small { 0.5 } else { 1.0 };
         let base = root_matrix(stand.position, stand.yaw, false);
         let root = Mat4::from_translation(stand.position)
@@ -903,7 +980,8 @@ impl EntityMesh {
         }
         let origin = texture_origin(MobTexture::ArmorStand);
         let extra = [1.0, if stand.hurt { HURT_TINT } else { 0.0 }];
-        let color = [lamp[0], lamp[1], lamp[2], 1.0];
+        let color = [lamp.rgb[0], lamp.rgb[1], lamp.rgb[2], 1.0];
+        let before = self.replace_baked(Some(lamp));
         for (i, (part, joint)) in ARMOR_STAND.iter().zip(&joints).enumerate() {
             if !stand.visible || (i == 9 && !stand.base) || ((i == 2 || i == 3) && !stand.arms) {
                 continue;
@@ -913,6 +991,7 @@ impl EntityMesh {
                 self.skin_box(&cube_box(cube), m, Mat3::IDENTITY, origin, color, extra);
             }
         }
+        self.replace_baked(before);
         let mut skeleton = PlayerPose::default().skeleton(SkinModel::Classic);
         let order = [0usize, 1, 3, 2, 5, 4];
         for (slot, joint) in skeleton.joints.iter_mut().enumerate() {
@@ -965,6 +1044,7 @@ impl EntityMesh {
         let near = FIRE_NEAR - FIRE_NEAR_STEP * tall.floor();
         let mut half = FIRE_HALF_WIDTH;
         let mut layer = 0;
+        let before = self.replace_baked(Some(Lamp::FULL));
         while (layer as f32) * FIRE_STEP < tall && layer < MAX_FIRE_LAYERS {
             let (texture, frame) = if layer % 2 == 0 {
                 (MobTexture::FireLow, (tick + FIRE_FRAMES / 2) % FIRE_FRAMES)
@@ -993,6 +1073,7 @@ impl EntityMesh {
             half *= FIRE_TAPER;
             layer += 1;
         }
+        self.replace_baked(before);
     }
 }
 

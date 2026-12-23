@@ -3,6 +3,7 @@ use std::sync::{Arc, OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::shader_pack::ProgramSet;
 use glam::{Mat4, Vec3};
 use mako_assets::{BlockAtlas, Image};
 
@@ -24,6 +25,7 @@ use crate::first_person::{
 };
 use crate::frame_arena::FrameArena;
 use crate::frame_uniforms::FrameUniforms;
+use crate::glsl::{GlslFrame, GlslPipeline, Parts, Sources, StockLayouts, draws_blob_shadows};
 use crate::gpu_timing::{GpuFrame, GpuTimer, GpuTimings, Readback, Section, TimingMode};
 use crate::lod::{LodRenderer, LodStats};
 use crate::lod_layout::{FarDetail, LodConfig, lod_cull_projection, lod_projection};
@@ -41,7 +43,9 @@ pub const POST_PANORAMA: u8 = 2;
 pub const POST_MENU_BLUR: u8 = 4;
 pub const POST_HUD_BLUR: u8 = 8;
 pub const POST_RENDER_SCALE: u8 = 16;
+pub const POST_SHADERS: u8 = 32;
 use crate::screen_overlay::{OverlayView, ScreenOverlay};
+use crate::shader_pipeline::{FrameState, ShaderFrame, ShaderPipeline};
 use crate::shadows::{ShadowRenderer, Shadows};
 use crate::sky::SkyRenderer;
 use crate::tile_mesh::TileVertex;
@@ -158,6 +162,20 @@ pub struct Renderer {
     blur_pipelines: Deferred<BlurPipelines>,
     motion_weight: Option<f32>,
     motion_blur: Option<MotionBlur>,
+    v774: bool,
+    shader_frame: Option<ShaderFrame>,
+    shaders: Option<ShaderPipeline>,
+    /// The same for OptiFine packs; at most one of the two is there.
+    glsl: Option<GlslPipeline>,
+    /// The pack that did not build, so it is not tried again, and why.
+    /// The programs and scene size that failed to build, so that only a new pack or size tries again.
+    shader_failure: Option<(Arc<ProgramSet>, (u32, u32), String)>,
+    /// Pipelines being made on another thread; until they are, the world is drawn without a pack.
+    shader_build: Option<ShaderBuild>,
+    /// Builds pipelines on the calling thread, for tests that check the result right away.
+    build_inline: bool,
+    #[cfg(test)]
+    built_on: Option<thread::ThreadId>,
     boxes: Boxes,
     box_renderer: BoxRenderer,
     entities: EntityMesh,
@@ -647,12 +665,33 @@ fn timing_features() -> wgpu::Features {
 async fn open_device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Queue), RenderError> {
     let optional = (wgpu::Features::INDIRECT_FIRST_INSTANCE
         | wgpu::Features::MULTI_DRAW_INDIRECT_COUNT
+        | wgpu::Features::RG11B10UFLOAT_RENDERABLE
+        | wgpu::Features::FLOAT32_FILTERABLE
+        | wgpu::Features::FLOAT32_BLENDABLE
         | timing_features())
         & adapter.features();
+    let mut limits = wgpu::Limits::default();
+    // Shader packs draw to several float targets at once.
+    limits.max_color_attachment_bytes_per_sample = limits
+        .max_color_attachment_bytes_per_sample
+        .max(adapter.limits().max_color_attachment_bytes_per_sample);
+    // And they read more textures than every adapter has to offer.
+    limits.max_sampled_textures_per_shader_stage =
+        limits.max_sampled_textures_per_shader_stage.max(
+            adapter
+                .limits()
+                .max_sampled_textures_per_shader_stage
+                .min(mako_shaderpack::layout::MAX_SAMPLED_TEXTURES),
+        );
+    // The same goes for what passes from their vertex to their fragment shaders.
+    limits.max_inter_stage_shader_variables = limits
+        .max_inter_stage_shader_variables
+        .max(adapter.limits().max_inter_stage_shader_variables);
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("mako"),
             required_features: optional,
+            required_limits: limits,
             memory_hints: wgpu::MemoryHints::Manual {
                 suballocated_device_memory_block_size: 4 * MIB..32 * MIB,
             },
@@ -1079,7 +1118,7 @@ impl Renderer {
         };
         let mut lod = LodRenderer::new(config.format, DEPTH_FORMAT, multi_draw);
         lod.set_palette(Some(Arc::new(LodPalette::from_atlas(atlas))));
-        let depth_view = create_depth_view(&device, config.width, config.height);
+        let depth_view = create_depth_view(&device, config.width, config.height, false);
         world.set_depth(&depth_view, config.width, config.height);
         log::info!("renderer ready, format {:?}", config.format);
         Self {
@@ -1097,6 +1136,15 @@ impl Renderer {
             blur_pipelines,
             motion_weight: None,
             motion_blur: None,
+            v774: false,
+            shader_frame: None,
+            shaders: None,
+            glsl: None,
+            shader_failure: None,
+            shader_build: None,
+            build_inline: false,
+            #[cfg(test)]
+            built_on: None,
             boxes: Boxes::default(),
             box_renderer,
             entities: EntityMesh::default(),
@@ -1421,6 +1469,59 @@ impl Renderer {
 
     pub fn set_motion_blur(&mut self, weight: Option<f32>) {
         self.motion_weight = weight;
+    }
+
+    /// Which way and how far entities cast shadows with the shader pack that runs. `None` if they do not. Those out
+    /// of view may then still have a shadow in it.
+    pub fn entity_shadow_sweep(&self) -> Option<Vec3> {
+        self.glsl.as_ref().and_then(GlslPipeline::entity_sweep)
+    }
+
+    /// The title screen can hand this device to a 1.21.11 game and get it back later.
+    /// Stock rendering is mandatory there even for a late background completion.
+    pub fn set_v774(&mut self, active: bool) {
+        self.v774 = active;
+        if active {
+            self.set_shaders(None);
+        }
+    }
+
+    /// The shader pack to run over the world; `None` draws without one and frees its targets.
+    ///
+    /// A new pack's pipelines are made on another thread; this also installs them once they are ready, so the client
+    /// calls it every frame before it builds the frame's meshes.
+    pub fn set_shaders(&mut self, frame: Option<ShaderFrame>) {
+        let frame = frame.filter(|_| !self.v774);
+        // Pipelines for anything but the new frame's programs are never installed.
+        let wanted = |build: &ShaderBuild| {
+            frame
+                .as_ref()
+                .is_some_and(|frame| Arc::ptr_eq(&frame.programs, &build.programs))
+        };
+        if self
+            .shader_build
+            .as_ref()
+            .is_some_and(|build| !wanted(build))
+        {
+            self.shader_build = None;
+        }
+        self.poll_shaders();
+        let same = match (&self.shader_frame, &frame) {
+            (None, None) => true,
+            (Some(old), Some(new)) => Arc::ptr_eq(&old.programs, &new.programs),
+            _ => false,
+        };
+        self.shader_frame = frame;
+        if !same {
+            self.gate.wait_idle();
+            self.queue.flush_deferred();
+            self.rebuild_scene_targets();
+        }
+    }
+
+    /// Why the pack of the last `set_shaders` does not run.
+    pub fn shader_error(&self) -> Option<&str> {
+        self.shader_failure.as_ref().map(|(_, _, error)| &**error)
     }
 
     pub fn set_background_blur(&mut self, enabled: bool) {
@@ -1838,6 +1939,24 @@ impl Renderer {
         self.tiles.set_region(&self.queue, rect, image)
     }
 
+    pub fn needs_tile_normals(&self) -> bool {
+        self.glsl.as_ref().is_some_and(GlslPipeline::draws_tiles)
+    }
+
+    pub fn needs_entity_attributes(&self) -> bool {
+        self.glsl.as_ref().is_some_and(GlslPipeline::draws_entities)
+    }
+
+    pub fn set_static_normals(&mut self, normals: &[[f32; 4]]) {
+        self.tiles
+            .upload_static_normals(&self.device, &self.queue, normals);
+    }
+
+    pub fn set_dynamic_normals(&mut self, normals: &[[f32; 4]]) {
+        self.tiles
+            .upload_dynamic_normals(&self.device, &self.queue, normals);
+    }
+
     /// `origin` is the integer block the tile vertices (static and the
     /// dynamic ones that follow) are relative to; zero for absolute positions.
     pub fn set_tiles_static(
@@ -1960,7 +2079,6 @@ impl Renderer {
         if let Some(surface) = &self.surface {
             surface.configure(&self.device, &self.config);
         }
-        self.depth_view = create_depth_view(&self.device, self.config.width, self.config.height);
         self.rebuild_scene_targets();
         if let Some(pacing) = &mut self.pacing {
             pacing.unpresented = create_unpresented_view(&self.device, &self.config);
@@ -1997,6 +2115,9 @@ impl Renderer {
         if self.render_scale < render_scale::FULL_PERCENT {
             parts |= POST_RENDER_SCALE;
         }
+        if (self.shaders.is_some() || self.glsl.is_some()) && !self.panorama_active {
+            parts |= POST_SHADERS;
+        }
         parts
     }
 
@@ -2013,9 +2134,18 @@ impl Renderer {
     fn rebuild_scene_targets(&mut self) {
         self.scaled = None;
         self.motion_blur = None;
+        let pack = self.shader_frame.is_some();
+        let depth = self.depth_view.texture();
+        let copy = pack && self.render_scale >= render_scale::FULL_PERCENT;
+        if (depth.width(), depth.height()) != self.size()
+            || depth.usage().contains(wgpu::TextureUsages::COPY_SRC) != copy
+        {
+            self.depth_view =
+                create_depth_view(&self.device, self.config.width, self.config.height, copy);
+        }
         if self.render_scale < render_scale::FULL_PERCENT {
             let size = render_scale::scaled_size(self.size(), self.render_scale);
-            let depth = create_depth_view(&self.device, size.0, size.1);
+            let depth = create_depth_view(&self.device, size.0, size.1, pack);
             self.scaled = Some(ScaledScene::new(
                 &self.device,
                 self.config.format,
@@ -2029,6 +2159,192 @@ impl Renderer {
             .as_ref()
             .map_or(&self.depth_view, |scaled| &scaled.depth);
         self.world.set_depth(depth, width, height);
+        self.rebuild_shaders((width, height));
+    }
+
+    fn rebuild_shaders(&mut self, size: (u32, u32)) {
+        let programs = self
+            .shader_frame
+            .as_ref()
+            .map(|frame| frame.programs.clone());
+        if let Some(programs) = &programs {
+            if let Some(shaders) = self.shaders.as_mut().filter(|s| s.runs(programs)) {
+                shaders.resize(&self.device, size);
+                return;
+            }
+            if let Some(glsl) = self.glsl.as_mut().filter(|glsl| glsl.runs(programs)) {
+                match glsl.resize(&self.device, size) {
+                    Ok(()) => return,
+                    // Not a reason to give up on the pack: it is made again, for this size.
+                    Err(error) => log::warn!("shader pack {} is rebuilt: {error}", programs.name),
+                }
+            }
+        }
+        self.drop_shaders();
+        let Some(programs) = programs else {
+            self.shader_build = None;
+            self.shader_failure = None;
+            return;
+        };
+        let failed = self.shader_failure.as_ref();
+        if failed.is_some_and(|(failed, at, _)| Arc::ptr_eq(failed, &programs) && *at == size) {
+            return;
+        }
+        self.shader_failure = None;
+        // The size is fixed once they arrive.
+        let building = self.shader_build.as_ref();
+        if building.is_some_and(|build| Arc::ptr_eq(&build.programs, &programs)) {
+            return;
+        }
+        self.start_shader_build(programs, size);
+    }
+
+    /// Frees the running pack and everything stock renderers keep for it.
+    fn drop_shaders(&mut self) {
+        self.shaders = None;
+        if self.glsl.take().is_some() {
+            self.world.clear_pack_resources();
+            self.sky.clear_pack();
+            self.entity_renderer.set_pack(&self.queue, false);
+        }
+        self.tiles.clear_normals();
+    }
+
+    fn start_shader_build(&mut self, programs: Arc<ProgramSet>, size: (u32, u32)) {
+        let device = self.device.clone();
+        let queue = self.queue.recording();
+        let format = self.config.format;
+        let layouts = OwnedLayouts {
+            world: self.world.layout().clone(),
+            entities: self.entity_renderer.layout().clone(),
+            sky: self.sky.layout().clone(),
+            clouds: self.clouds.layout().clone(),
+            tiles: self.tiles.layout().clone(),
+            weather: self.weather_renderer.layout().clone(),
+            particles: self.particles.layout().clone(),
+            cracks: self.cracks.as_ref().map(|cracks| cracks.layout().clone()),
+        };
+        let (send, made) = mpsc::channel();
+        let job = {
+            let (programs, queue) = (programs.clone(), queue.clone());
+            move || {
+                let built = build_shaders(&device, &queue, format, size, &programs, &layouts);
+                let _ = send.send((thread::current().id(), built));
+            }
+        };
+        let build = ShaderBuild {
+            programs,
+            size,
+            queue,
+            started: Instant::now(),
+            made,
+        };
+        if self.build_inline {
+            job();
+        } else if let Err(error) = thread::Builder::new()
+            .name("shader-pipelines".into())
+            .spawn(job)
+        {
+            let error = format!("cannot start building the pipelines: {error}");
+            self.shader_failure = Some((build.programs, size, error));
+            return;
+        }
+        self.shader_build = Some(build);
+        if self.build_inline {
+            self.wait_for_shaders();
+        }
+    }
+
+    /// Installs the pipelines of the pack once they are made, without waiting for them.
+    pub fn poll_shaders(&mut self) {
+        let Some(build) = &self.shader_build else {
+            return;
+        };
+        let made = match build.made.try_recv() {
+            Ok(made) => made,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => (
+                thread::current().id(),
+                Err("the pipeline thread stopped".to_owned()),
+            ),
+        };
+        if let Some(build) = self.shader_build.take() {
+            self.install_shaders(build, made);
+        }
+    }
+
+    /// Waits for the pipelines being made and installs them. How long installing took, if there were any.
+    pub fn wait_for_shaders(&mut self) -> Option<Duration> {
+        let mut installed = None;
+        while let Some(build) = self.shader_build.take() {
+            let made = build.made.recv().unwrap_or_else(|_| {
+                (
+                    thread::current().id(),
+                    Err("the pipeline thread stopped".to_owned()),
+                )
+            });
+            let started = Instant::now();
+            self.install_shaders(build, made);
+            installed = Some(started.elapsed());
+        }
+        installed
+    }
+
+    fn install_shaders(
+        &mut self,
+        build: ShaderBuild,
+        (_thread, made): (thread::ThreadId, Result<BuiltShaders, String>),
+    ) {
+        #[cfg(test)]
+        {
+            self.built_on = Some(_thread);
+        }
+        let ready = build.started.elapsed();
+        let started = Instant::now();
+        let size = self.scene_size();
+        let name = build.programs.name.clone();
+        let made = made.and_then(|built| match built {
+            BuiltShaders::Glsl(mut glsl) if build.size != size => glsl
+                .resize(&self.device, size)
+                .map(|()| BuiltShaders::Glsl(glsl)),
+            BuiltShaders::Wgsl(mut shaders) if build.size != size => {
+                shaders.resize(&self.device, size);
+                Ok(BuiltShaders::Wgsl(shaders))
+            }
+            built => Ok(built),
+        });
+        match made {
+            Ok(built) => {
+                self.queue.absorb(&build.queue);
+                match built {
+                    BuiltShaders::Glsl(glsl) => {
+                        if let Some(table) = glsl.entity_table() {
+                            self.world.set_entity_table(Some(table));
+                        }
+                        self.entity_renderer
+                            .set_pack(&self.queue, glsl.draws_entities());
+                        if glsl.draws_sky() {
+                            self.sky.prepare_pack();
+                        }
+                        self.glsl = Some(*glsl);
+                    }
+                    BuiltShaders::Wgsl(shaders) => self.shaders = Some(*shaders),
+                }
+                log::info!(
+                    "shader pack {name}: ready {ready:?} after the request, installed on the render thread in {:?}",
+                    started.elapsed()
+                );
+            }
+            Err(error) if build.size != size => {
+                // Made for an older size: try again rather than give up on the pack.
+                log::warn!("shader pack {name} is rebuilt for the new size: {error}");
+                self.start_shader_build(build.programs, size);
+            }
+            Err(error) => {
+                log::error!("shader pack {name} does not build: {error}");
+                self.shader_failure = Some((build.programs, size, error));
+            }
+        }
     }
 
     fn draw_frame(
@@ -2103,10 +2419,20 @@ impl Renderer {
         };
         let scaled = self.scaled.as_ref();
         let scene_size = scaled.map_or((self.config.width, self.config.height), ScaledScene::size);
-        let (world_view, world_depth) = match scaled {
+        let (unshaded_view, world_depth) = match scaled {
             Some(scaled) => (&scaled.color, &scaled.depth),
             None => (scene_view, &self.depth_view),
         };
+        let shader_scene = self
+            .shaders
+            .as_ref()
+            .filter(|_| !self.panorama_active)
+            .map(|shaders| shaders.scene_color().clone());
+        let world_view = shader_scene.as_ref().unwrap_or(unshaded_view);
+        let run_glsl = self.glsl.is_some() && !self.panorama_active;
+        let running = self.glsl.as_ref().filter(|_| run_glsl);
+        let rules = running.and_then(GlslPipeline::blob_shadow_rules);
+        let blob_shadows = self.entity_shadows && draws_blob_shadows(rules);
         let aspect = self.config.width as f32 / self.config.height as f32;
         let bob = view_roll(self.view_roll)
             * camera_bob(self.view_bobbing, self.view_bob)
@@ -2121,7 +2447,8 @@ impl Renderer {
             origin,
             eye: camera.eye_offset(),
         }));
-        let far_chunks = (self.sky_state.dimension == Dimension::Overworld)
+        // Far terrain has a depth range of its own, which packs could make no sense of.
+        let far_chunks = (self.sky_state.dimension == Dimension::Overworld && !run_glsl)
             .then(|| self.lod.active_chunks())
             .flatten();
         let sky_state = SkyState {
@@ -2143,6 +2470,70 @@ impl Renderer {
             environment.weather,
             self.sky_state.modern_water_fog,
         );
+        if let (Some(shaders), Some(frame), Some(_)) =
+            (&mut self.shaders, &self.shader_frame, &shader_scene)
+        {
+            let (view, proj) = camera.relative_view_and_proj(aspect, bob, far);
+            shaders.prepare(
+                &self.queue,
+                &FrameState {
+                    view,
+                    proj,
+                    feet: frame.feet,
+                    origin,
+                    seconds: self.started.elapsed().as_secs_f64(),
+                    world_time: self.sky_state.time,
+                    celestial_angle: environment.angle,
+                    fog: environment.fog,
+                    rain: environment.weather.rain,
+                    strength: frame.strength,
+                    debug_view: frame.debug_view,
+                },
+            );
+        }
+        let mut shadow_view = None;
+        if let (Some(glsl), Some(frame), true) = (&mut self.glsl, &self.shader_frame, run_glsl) {
+            let (view, proj) = camera.relative_view_and_proj(aspect, bob, far);
+            let [sun, moon] = self.sky.body_views().clone();
+            let [normals, specular] = self.world.companions(glsl.reads_companions());
+            shadow_view = glsl.prepare(
+                &self.device,
+                &self.queue,
+                &GlslFrame {
+                    view,
+                    proj,
+                    hand_view: view_roll(self.view_roll)
+                        * self.hand_offset
+                        * hand_bob_correction(self.view_bobbing, self.view_bob),
+                    hand_proj: hand_projection_fov(aspect, HAND_FOV_DEGREES * self.hand_fov_scale),
+                    feet: frame.feet,
+                    origin,
+                    eye: camera.eye_offset(),
+                    seconds: self.started.elapsed().as_secs_f64(),
+                    world_time: self.sky_state.time,
+                    environment: &environment,
+                    medium: self.sky_state.medium,
+                    night_vision: self.sky_state.night_vision,
+                    blindness: self.sky_state.blindness,
+                    render_chunks: self.world.render_distance(),
+                    strength: frame.strength,
+                    debug_view: frame.debug_view,
+                    player: frame.player,
+                },
+                &self.world.lighting(),
+                Sources {
+                    atlas: self.world.atlas_view().clone(),
+                    normals,
+                    specular,
+                    sheet: self.entity_renderer.pack_sheet().clone(),
+                    tiles: self.tiles.sheet_view().clone(),
+                    sun,
+                    moon,
+                    weather: self.weather_renderer.views().cloned(),
+                    particles: self.particles.views().clone(),
+                },
+            );
+        }
         // The fog eye is relative to the render origin, like every world
         // position the shaders compare it with.
         let fog_eye = camera.eye_offset();
@@ -2204,7 +2595,7 @@ impl Renderer {
             sun,
             self.sky_state.dimension == Dimension::Overworld,
         );
-        if self.entity_shadows {
+        if blob_shadows {
             self.shadow_renderer.prepare(
                 &mut self.frame_uniforms,
                 &mut self.frame_arena,
@@ -2214,6 +2605,9 @@ impl Renderer {
         }
         self.world
             .prepare(&mut self.frame_uniforms, &cull_view_proj, camera.position);
+        if let Some((view_proj, reach)) = shadow_view {
+            self.world.prepare_shadow(&view_proj, reach);
+        }
         let lod_draw = match far_chunks {
             Some(chunks) => {
                 let half_fov = ((camera.fov_y * 0.5).tan() * aspect).atan();
@@ -2280,6 +2674,7 @@ impl Renderer {
                 &view_proj,
                 &self.crack_list,
                 &self.face_crack_list,
+                run_glsl,
             );
         }
         self.outline.prepare(
@@ -2337,6 +2732,8 @@ impl Renderer {
         let merge_overlay = blur.is_none()
             && motion.is_none()
             && scaled.is_none()
+            && shader_scene.is_none()
+            && !run_glsl
             // The panorama is a post pass: without one it was never drawn.
             && !self.panorama_active;
         self.ui_renderer.prepare(
@@ -2359,13 +2756,45 @@ impl Renderer {
             b: f64::from(environment.fog[2]),
             a: 1.0,
         };
+        let world_depth_end = if shader_scene.is_some() {
+            wgpu::StoreOp::Store
+        } else {
+            wgpu::StoreOp::Discard
+        };
         let gpu_culled = self.world.culls_on_gpu();
         let split = self.world.culls_this_frame() && self.world.cull_splits();
         if self.world.culls_this_frame() {
             self.cull_readback = self.world.cull_early(&mut encoder);
             timer.mark_encoder(&mut encoder, Section::Cull);
         }
-        {
+        let mut glsl = self.glsl.as_mut().filter(|_| run_glsl);
+        if let Some(glsl) = &mut glsl {
+            let late = glsl.draw_world(
+                &mut encoder,
+                &mut Parts {
+                    world: &mut self.world,
+                    sky: &self.sky,
+                    boxes: &self.box_renderer,
+                    shadows: blob_shadows.then_some(&self.shadow_renderer),
+                    entities: &self.entity_renderer,
+                    entities_v774: &self.entities_v774_renderer,
+                    tiles: &self.tiles,
+                    cracks: self.cracks.as_ref(),
+                    outline: &self.outline,
+                    weather: &self.weather_renderer,
+                    clouds: &self.clouds,
+                    particles: &self.particles,
+                    water_overlay: &self.water_overlay,
+                    screen_overlay: &self.screen_overlay,
+                    timer,
+                },
+                world_depth,
+                environment.fog,
+            );
+            if split {
+                self.cull_readback = late;
+            }
+        } else {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("world"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2384,7 +2813,7 @@ impl Renderer {
                         store: if split {
                             wgpu::StoreOp::Store
                         } else {
-                            wgpu::StoreOp::Discard
+                            world_depth_end
                         },
                     }),
                     stencil_ops: None,
@@ -2426,7 +2855,7 @@ impl Renderer {
                         view: world_depth,
                         depth_ops: Some(wgpu::Operations {
                             load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Discard,
+                            store: world_depth_end,
                         }),
                         stencil_ops: None,
                     }),
@@ -2444,7 +2873,7 @@ impl Renderer {
                 timer.mark(&mut pass, Section::Sky);
             }
             self.box_renderer.draw(&mut pass);
-            if self.entity_shadows {
+            if blob_shadows {
                 self.shadow_renderer.draw(&mut pass);
             }
             // 1.21.11 bodies first: its name tags live in the shared entity
@@ -2468,6 +2897,11 @@ impl Renderer {
             self.particles.draw(&mut pass);
             self.tiles.draw_beams(&mut pass);
             timer.mark(&mut pass, Section::Particles);
+            if shader_scene.is_some() {
+                // Last, so that it is only in `depthtex0` and changes nothing in the picture.
+                self.world.draw_translucent_depth(&mut pass);
+                timer.mark(&mut pass, Section::Translucent);
+            }
             if merge_overlay {
                 if self.entity_renderer.has_hand() || self.entities_v774_renderer.has_hand() {
                     self.entity_renderer.reset_depth(&mut pass);
@@ -2493,10 +2927,15 @@ impl Renderer {
         if merge_overlay {
             return encoder;
         }
-        if self.entity_renderer.has_hand()
-            || self.entities_v774_renderer.has_hand()
-            || self.water_overlay.is_active()
-            || self.screen_overlay.is_active()
+        let mut shaders = self.shaders.as_mut().filter(|_| shader_scene.is_some());
+        if let Some(shaders) = &mut shaders {
+            shaders.keep_depth(&mut encoder, world_depth);
+        }
+        if glsl.is_none()
+            && (self.entity_renderer.has_hand()
+                || self.entities_v774_renderer.has_hand()
+                || self.water_overlay.is_active()
+                || self.screen_overlay.is_active())
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("hand"),
@@ -2528,6 +2967,13 @@ impl Renderer {
             self.screen_overlay.draw(&mut pass);
             timer.mark(&mut pass, Section::Hand);
         }
+        let shaded = shaders.is_some() || glsl.is_some();
+        if let Some(shaders) = shaders {
+            shaders.draw(&mut encoder, unshaded_view);
+        }
+        if let Some(glsl) = glsl {
+            glsl.draw(&mut encoder, unshaded_view);
+        }
         let motion_reads_scaled = motion.is_some()
             && self
                 .motion_blur
@@ -2557,7 +3003,11 @@ impl Renderer {
             });
             self.ui_renderer.draw_under_blur(&mut pass);
         }
-        let post = motion.is_some() || self.panorama_active || blur.is_some() || scaled.is_some();
+        let post = shaded
+            || motion.is_some()
+            || self.panorama_active
+            || blur.is_some()
+            || scaled.is_some();
         if let (Some(motion), Some(weight)) = (&mut self.motion_blur, motion) {
             motion.draw(&mut encoder, &self.queue, view, weight);
         }
@@ -2986,7 +3436,68 @@ fn capture_pixel(format: wgpu::TextureFormat, bytes: &[u8]) -> [u8; 4] {
     }
 }
 
-fn create_depth_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
+/// Pipelines of a pack that are being made on another thread.
+struct ShaderBuild {
+    programs: Arc<ProgramSet>,
+    /// The scene size they are made for.
+    size: (u32, u32),
+    /// What making them writes, handed over to the real queue when they are installed.
+    queue: GatedQueue,
+    started: Instant,
+    made: mpsc::Receiver<(thread::ThreadId, Result<BuiltShaders, String>)>,
+}
+
+enum BuiltShaders {
+    Glsl(Box<GlslPipeline>),
+    Wgsl(Box<ShaderPipeline>),
+}
+
+/// The bind group layouts of the stock renderers, for another thread.
+struct OwnedLayouts {
+    world: wgpu::BindGroupLayout,
+    entities: wgpu::BindGroupLayout,
+    sky: wgpu::BindGroupLayout,
+    clouds: wgpu::BindGroupLayout,
+    tiles: wgpu::BindGroupLayout,
+    weather: wgpu::BindGroupLayout,
+    particles: wgpu::BindGroupLayout,
+    cracks: Option<wgpu::BindGroupLayout>,
+}
+
+fn build_shaders(
+    device: &wgpu::Device,
+    queue: &GatedQueue,
+    format: wgpu::TextureFormat,
+    size: (u32, u32),
+    programs: &Arc<ProgramSet>,
+    layouts: &OwnedLayouts,
+) -> Result<BuiltShaders, String> {
+    let Some(pack) = &programs.glsl else {
+        return ShaderPipeline::new(device, format, size, programs.clone())
+            .map(|shaders| BuiltShaders::Wgsl(Box::new(shaders)));
+    };
+    let stock = StockLayouts {
+        world: &layouts.world,
+        entities: &layouts.entities,
+        sky: &layouts.sky,
+        clouds: &layouts.clouds,
+        tiles: &layouts.tiles,
+        weather: &layouts.weather,
+        particles: &layouts.particles,
+        cracks: layouts.cracks.as_ref(),
+    };
+    GlslPipeline::new((device, queue), format, size, (programs, pack), &stock)
+        .map(|glsl| BuiltShaders::Glsl(Box::new(glsl)))
+}
+
+fn create_depth_view(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    copy: bool,
+) -> wgpu::TextureView {
+    let mut usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    usage.set(wgpu::TextureUsages::COPY_SRC, copy);
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("depth"),
@@ -2999,7 +3510,7 @@ fn create_depth_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Te
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage,
             view_formats: &[],
         })
         .create_view(&Default::default())
@@ -3036,6 +3547,8 @@ mod tests {
     }
 
     use super::*;
+    use crate::shader_pack::Pass;
+    use crate::shader_pipeline::fixtures;
     use wgpu::Backend;
     use wgpu::PresentMode::{Fifo, FifoRelaxed, Immediate, Mailbox};
 
@@ -3216,6 +3729,1493 @@ mod tests {
         stamps.push(second);
         assert_eq!(take_inputs(&mut stamps, true), [first, second]);
         assert!(stamps.is_empty());
+    }
+
+    fn test_renderer(backends: wgpu::Backends) -> Option<Renderer> {
+        let mut flags = wgpu::InstanceFlags::from_build_config();
+        if backends == wgpu::Backends::NOOP {
+            // Its storage buffer alignment of 1 makes wgpu-core panic when it validates indirect draws.
+            flags.remove(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL);
+        }
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends,
+            flags,
+            backend_options: wgpu::BackendOptions {
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let atlas = crate::checker_atlas();
+        let mut renderer =
+            pollster::block_on(Renderer::offscreen(&instance, (64, 48), &atlas)).ok()?;
+        renderer.build_inline = true;
+        Some(renderer)
+    }
+
+    fn shader_frame(programs: Arc<ProgramSet>) -> Option<ShaderFrame> {
+        Some(ShaderFrame {
+            programs,
+            strength: 1.0,
+            debug_view: false,
+            feet: glam::DVec3::new(0.0, 64.0, 0.0),
+            player: Default::default(),
+        })
+    }
+
+    #[test]
+    fn stock_and_final_only_skip_geometry_attributes() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no renderer")?;
+        for frame in [None, shader_frame(final_only()?), None] {
+            let active = frame.is_some();
+            renderer.set_shaders(frame);
+            assert!(!renderer.needs_tile_normals());
+            assert!(!renderer.needs_entity_attributes());
+            assert!(!renderer.world().needs_block_ids());
+            assert_eq!(renderer.post_parts() & POST_SHADERS != 0, active);
+            assert_eq!(
+                renderer
+                    .depth_view
+                    .texture()
+                    .usage()
+                    .contains(wgpu::TextureUsages::COPY_SRC),
+                active
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn pack_pipelines_are_made_on_another_thread() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no renderer")?;
+        renderer.build_inline = false;
+        let camera = furnish(&mut renderer);
+        let first = plain_glsl("first", "", "gl_FragColor = color;", &[])?;
+        let second = plain_glsl("second", "", "gl_FragColor = color;", &[])?;
+        renderer.set_shaders(shader_frame(first));
+        // Nothing of the pack yet: the stock picture until its pipelines are there.
+        assert!(renderer.glsl.is_none() && renderer.shader_build.is_some());
+        assert!(!renderer.needs_entity_attributes() && !renderer.world().needs_block_ids());
+        assert!(renderer.capture(&camera).is_ok());
+        // A newer pack replaces the one being made, which is never installed.
+        renderer.set_shaders(shader_frame(second.clone()));
+        assert!(renderer.wait_for_shaders().is_some());
+        let glsl = renderer.glsl.as_ref().ok_or("not installed")?;
+        assert!(glsl.runs(&second));
+        assert_ne!(renderer.built_on, Some(thread::current().id()));
+        assert!(renderer.capture(&camera).is_ok());
+        // A late result for a pack that was turned off meanwhile is dropped.
+        renderer.set_shaders(shader_frame(final_only()?));
+        renderer.set_shaders(None);
+        assert!(renderer.shader_build.is_none() && renderer.glsl.is_none());
+        assert_eq!(renderer.wait_for_shaders(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_pack_is_tried_again_at_another_size() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no renderer")?;
+        let pack = final_only()?;
+        renderer.set_shaders(shader_frame(pack.clone()));
+        assert!(renderer.glsl.is_some());
+        // As if making it had failed at this size: it stays off until something changes.
+        let size = renderer.scene_size();
+        renderer.drop_shaders();
+        renderer.shader_failure = Some((pack.clone(), size, "out of memory".to_owned()));
+        renderer.set_shaders(shader_frame(pack.clone()));
+        assert!(renderer.glsl.is_none() && renderer.shader_error().is_some());
+        renderer.resize(80, 40);
+        assert!(renderer.glsl.is_some() && renderer.shader_error().is_none());
+        // A result made for the size before a resize is fitted to the new one.
+        renderer.build_inline = false;
+        renderer.set_shaders(None);
+        renderer.set_shaders(shader_frame(pack));
+        renderer.resize(96, 64);
+        renderer.wait_for_shaders();
+        assert!(renderer.glsl.is_some() && renderer.shader_error().is_none());
+        assert!(renderer.capture(&Camera::new(Vec3::ZERO, 0.0, 0.0)).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn v774_disables_running_and_late_packs() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no renderer")?;
+        let pack = final_only()?;
+        renderer.set_shaders(shader_frame(pack.clone()));
+        assert!(renderer.glsl.is_some());
+        renderer.set_v774(true);
+        renderer.set_shaders(shader_frame(pack.clone()));
+        renderer.set_shaders(shader_frame(fixtures::set(&[(
+            Pass::Final,
+            fixtures::PLAIN,
+        )])));
+        assert!(
+            renderer.glsl.is_none()
+                && renderer.shaders.is_none()
+                && renderer.shader_frame.is_none()
+        );
+        assert!(renderer.capture(&Camera::new(Vec3::ZERO, 0., 0.)).is_ok());
+        // Nor does a pack whose pipelines were still being made.
+        renderer.set_v774(false);
+        renderer.build_inline = false;
+        renderer.set_shaders(shader_frame(pack.clone()));
+        renderer.set_v774(true);
+        assert!(renderer.shader_build.is_none());
+        assert_eq!(renderer.wait_for_shaders(), None);
+        assert!(renderer.glsl.is_none());
+        renderer.set_v774(false);
+        renderer.set_shaders(shader_frame(pack));
+        renderer.wait_for_shaders();
+        assert!(renderer.glsl.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn a_shader_pack_draws_with_every_other_post_pass() {
+        let Some(mut renderer) = test_renderer(wgpu::Backends::NOOP) else {
+            panic!("no noop renderer");
+        };
+        let camera = Camera::new(Vec3::new(0.0, 65.6, 0.0), 0.3, 0.1);
+        let pack = fixtures::set(&[
+            (Pass::Composite(0), fixtures::PLAIN),
+            (Pass::Composite(1), fixtures::PLAIN),
+            (Pass::Composite(2), fixtures::PLAIN),
+            (Pass::Final, fixtures::PLAIN),
+        ]);
+        renderer.set_shaders(shader_frame(pack));
+        assert_eq!(renderer.shader_error(), None);
+        for (scale, motion, blur) in [
+            (100, false, false),
+            (100, true, false),
+            (100, false, true),
+            (50, false, false),
+            (50, true, false),
+            (50, false, true),
+        ] {
+            renderer.set_render_scale(scale);
+            renderer.set_motion_blur(motion.then_some(0.5));
+            renderer.set_background_blur(blur);
+            assert!(renderer.capture(&camera).is_ok());
+            assert!(renderer.shaders.is_some());
+        }
+        renderer.resize(80, 40);
+        assert!(renderer.capture(&camera).is_ok());
+        renderer.set_shaders(None);
+        assert!(renderer.shaders.is_none());
+        assert!(renderer.capture(&camera).is_ok());
+    }
+
+    #[test]
+    fn a_broken_shader_pack_falls_back_to_the_stock_picture() {
+        let Some(mut renderer) = test_renderer(wgpu::Backends::NOOP) else {
+            panic!("no noop renderer");
+        };
+        let camera = Camera::new(Vec3::new(0.0, 65.6, 0.0), 0.3, 0.1);
+        let broken = fixtures::set(&[(Pass::Final, "fn fs_main(")]);
+        renderer.set_shaders(shader_frame(broken));
+        assert!(renderer.shaders.is_none());
+        assert!(
+            renderer
+                .shader_error()
+                .is_some_and(|e| e.starts_with("final: "))
+        );
+        renderer.resize(80, 40);
+        assert!(renderer.shader_error().is_some());
+        assert!(renderer.capture(&camera).is_ok());
+        let fixed = fixtures::set(&[(Pass::Final, fixtures::PLAIN)]);
+        renderer.set_shaders(shader_frame(fixed));
+        assert_eq!(renderer.shader_error(), None);
+        assert!(renderer.shaders.is_some());
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn a_shader_pack_shows_real_pixels() {
+        let Some(mut renderer) = test_renderer(wgpu::Backends::VULKAN) else {
+            panic!("no Vulkan adapter");
+        };
+        let camera = Camera::new(Vec3::new(0.0, 65.6, 0.0), 0.3, 0.1);
+        let mut shot = |frame| {
+            renderer.set_shaders(frame);
+            match renderer.capture(&camera) {
+                Ok(image) => image.rgba,
+                Err(error) => panic!("{error}"),
+            }
+        };
+        let stock = shot(None);
+        let plain = fixtures::set(&[
+            (Pass::Composite(0), fixtures::PLAIN),
+            (Pass::Final, fixtures::PLAIN),
+        ]);
+        let shown = shot(shader_frame(plain));
+        let off = stock.iter().zip(&shown).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(off.is_some_and(|off| off <= 1), "{off:?}");
+        let corners = fixtures::set(&[(
+            Pass::Final,
+            "@fragment fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+                let near = textureSample(depthtex1, nearest_sampler, uv);
+                return vec4<f32>(uv, near, 1.0);
+            }",
+        )]);
+        let shown = shot(shader_frame(corners));
+        let (first, last) = (&shown[..3], &shown[shown.len() - 4..shown.len() - 1]);
+        assert!(first[0] < 8 && first[1] < 8 && first[2] == 255, "{first:?}");
+        assert!(last[0] > 247 && last[1] > 247, "{last:?}");
+        assert_eq!(shot(None), stock);
+    }
+
+    const VARYINGS: &str = "#version 120
+varying vec2 uv; varying vec2 lm; varying vec4 tint; varying vec3 normal; varying float block;
+";
+    const VERTEX: &str = "#version 120
+attribute vec4 mc_Entity;
+varying vec2 uv; varying vec2 lm; varying vec4 tint; varying vec3 normal; varying float block;
+void main() {
+    gl_Position = ftransform();
+    uv = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
+    lm = (gl_TextureMatrix[1] * gl_MultiTexCoord1).xy;
+    tint = gl_Color;
+    normal = gl_NormalMatrix * gl_Normal;
+    block = mc_Entity.x;
+}";
+    const LIT: &str =
+        "uniform sampler2D texture; uniform sampler2D lightmap; uniform sampler2D noisetex;
+void main() {
+    vec4 color = texture2D(texture, uv) * tint;
+    color.rgb *= texture2D(lightmap, lm).rgb;
+    color.r += texture2D(noisetex, uv).r * 0.00001;
+";
+    const SCREEN_VERTEX: &str = "#version 120
+varying vec2 uv;
+void main() { gl_Position = ftransform(); uv = gl_MultiTexCoord0.xy; }";
+    const FINAL: &str = "#version 120
+varying vec2 uv; uniform sampler2D colortex0;
+void main() { gl_FragColor = texture2D(colortex0, uv); }";
+
+    fn final_only() -> Result<Arc<ProgramSet>, String> {
+        let files = [("final.vsh", SCREEN_VERTEX), ("final.fsh", FINAL)];
+        crate::glsl::fixtures::load("final-only", &files)
+    }
+
+    /// Draws everything it can and changes nothing. `extra` goes before the main function of the lit program and
+    /// `outputs` to its end.
+    fn plain_glsl(
+        name: &str,
+        extra: &str,
+        outputs: &str,
+        more: &[(&str, &str)],
+    ) -> Result<Arc<ProgramSet>, String> {
+        let lit = format!("{VARYINGS}{extra}{LIT}{outputs}\n}}");
+        let mut files = vec![
+            ("gbuffers_basic.vsh", VERTEX),
+            (
+                "gbuffers_basic.fsh",
+                "#version 120\nvarying vec4 tint; void main() { gl_FragColor = tint; }",
+            ),
+            ("gbuffers_textured_lit.vsh", VERTEX),
+            ("gbuffers_textured_lit.fsh", &lit),
+            ("final.vsh", SCREEN_VERTEX),
+            ("final.fsh", FINAL),
+        ];
+        files.extend_from_slice(more);
+        crate::glsl::fixtures::load(name, &files)
+    }
+
+    /// Grass, glass, water and a flower in front of the camera, a player, and an arm.
+    fn furnish(renderer: &mut Renderer) -> Camera {
+        use mako_world::{BlockState, Column, ColumnPos, SectionPos, World};
+        let mut world = World::new();
+        for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+            world.insert_column(ColumnPos { x, z }, Column::empty());
+        }
+        for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
+            world.set_block(x, 63, z, BlockState::new(2, 0));
+        }
+        for (x, y, id) in [
+            (7, 64, 2),
+            (8, 63, 9),
+            (9, 63, 9),
+            (8, 64, 20),
+            (9, 64, 38),
+            (10, 64, 50),
+        ] {
+            world.set_block(x, y, 9, BlockState::new(id, 0));
+        }
+        let mut mesher = crate::mesher::Mesher::new();
+        for y in 3..=4 {
+            let pos = SectionPos { x: 0, y, z: 0 };
+            let mesh = mesher.mesh_section(&world, pos);
+            renderer.world_mut().update_section(pos, mesh);
+        }
+        let camera = Camera::new(Vec3::new(8.5, 65.6, 13.5), 0.0, -0.35);
+        let entities = renderer.entities_mut();
+        entities.set_origin(camera.render_origin());
+        entities.clear_for_pack(true);
+        let arm = crate::entities::HandArm {
+            model: mako_world::SkinModel::Classic,
+            skin: None,
+            textured: false,
+            sleeve: false,
+            light: glam::Mat3::IDENTITY,
+        };
+        entities.hand_arm(Mat4::from_translation(Vec3::new(-2.0, 0.0, -5.0)), &arm);
+        renderer.hand_entities_mut().clear_for_pack(true);
+        renderer
+            .hand_entities_mut()
+            .hand_arm(Mat4::from_translation(Vec3::new(0.8, -0.6, -1.5)), &arm);
+        renderer.set_render_distance(Some(8));
+        let image = |side: u32, texel: [u8; 4]| Image {
+            width: side,
+            height: side,
+            rgba: texel.repeat((side * side) as usize),
+        };
+        let mut clouds = image(256, [255; 4]);
+        for (n, texel) in clouds.rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            texel[3] = if (n / 4 + n / 1024) % 2 == 0 { 255 } else { 0 };
+        }
+        assert!(renderer.set_cloud_texture(&clouds));
+        let moon = Image {
+            height: 64,
+            rgba: [200, 200, 220, 255].repeat(128 * 64),
+            ..image(128, [0; 4])
+        };
+        assert!(renderer.set_sky_textures(&image(32, [255, 240, 80, 255]), &moon));
+        renderer.set_sky_state(SkyState {
+            time: 3000.0,
+            ..SkyState::default()
+        });
+        camera
+    }
+
+    #[test]
+    fn a_glsl_pack_draws_everything_with_every_other_post_pass() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?;
+        let camera = furnish(&mut renderer);
+        let composite = "#version 120
+varying vec2 uv;
+uniform sampler2D colortex0; uniform sampler2D colortex1; uniform sampler2D colortex3;
+uniform sampler2D depthtex0; uniform sampler2D depthtex1; uniform sampler2D depthtex2;
+void main() {
+    float depth = texture2D(depthtex0, uv).r + texture2D(depthtex1, uv).r + texture2D(depthtex2, uv).r;
+    /* DRAWBUFFERS:03 */
+    gl_FragData[0] = texture2D(colortex0, uv) + texture2D(colortex1, uv) * depth;
+    gl_FragData[1] = texture2D(colortex3, uv);
+}";
+        let settings = "const int colortex0Format = R11F_G11F_B10F;
+const int colortex1Format = RGBA16F;
+const int colortex2Format = RGB8;
+const bool colortex3Clear = false;
+";
+        let outputs = "/* DRAWBUFFERS:012 */
+    gl_FragData[0] = color;
+    gl_FragData[1] = vec4(normal * 0.5 + 0.5, block);";
+        let more = [
+            ("composite.vsh", SCREEN_VERTEX),
+            ("composite.fsh", composite),
+            ("composite2.vsh", SCREEN_VERTEX),
+            ("composite2.fsh", composite),
+            ("block.properties", "block.100=grass"),
+        ];
+        let plain = "gl_FragColor = color;";
+        for pack in [
+            plain_glsl("everything", settings, outputs, &more)?,
+            plain_glsl("plain", "", plain, &[])?,
+            final_only()?,
+        ] {
+            // The pack's id for grass, the block's own, or none where Mako draws the terrain.
+            let grass = match pack.name.as_str() {
+                "everything" => Some(100 << 4),
+                "plain" => Some(2 << 4),
+                _ => None,
+            };
+            renderer.set_shaders(shader_frame(pack));
+            assert_eq!(renderer.shader_error(), None);
+            for (scale, motion, blur) in [
+                (100, false, false),
+                (50, true, false),
+                (50, false, true),
+                (100, false, false),
+            ] {
+                renderer.set_render_scale(scale);
+                renderer.set_motion_blur(motion.then_some(0.5));
+                renderer.set_background_blur(blur);
+                assert!(renderer.capture(&camera).is_ok());
+                assert!(renderer.glsl.is_some() && renderer.shaders.is_none());
+            }
+            assert_eq!(renderer.post_parts() & POST_SHADERS, POST_SHADERS);
+            let table = renderer.glsl.as_ref().and_then(GlslPipeline::entity_table);
+            assert_eq!(table.map(|table| table[2 << 4]), grass);
+            renderer.set_panorama(true, 0.0);
+            assert!(renderer.capture(&camera).is_ok());
+            renderer.set_panorama(false, 0.0);
+            renderer.resize(80, 40);
+            assert!(renderer.capture(&camera).is_ok());
+            renderer.resize(64, 48);
+        }
+        // WGSL packs still take their own way.
+        renderer.set_shaders(shader_frame(fixtures::set(&[(
+            Pass::Final,
+            fixtures::PLAIN,
+        )])));
+        assert!(renderer.glsl.is_none() && renderer.shaders.is_some());
+        assert!(renderer.capture(&camera).is_ok());
+        renderer.set_shaders(None);
+        assert!(renderer.capture(&camera).is_ok());
+        Ok(())
+    }
+
+    /// Uses every stage of a frame and every kind of texture.
+    fn staged_glsl() -> Result<Arc<ProgramSet>, String> {
+        let shadow = "#version 120
+varying vec4 tint; varying vec2 uv; uniform sampler2D texture; uniform int renderStage;
+/* DRAWBUFFERS:01 */
+void main() {
+    gl_FragData[0] = texture2D(texture, uv) * tint;
+    gl_FragData[1] = vec4(float(renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT));
+}";
+        let shadow_composite = "#version 120
+varying vec2 uv; uniform sampler2D shadowcolor0; uniform sampler2D shadowtex1;
+/* DRAWBUFFERS:1 */
+void main() { gl_FragData[0] = texture2D(shadowcolor0, uv) + texture2D(shadowtex1, uv).r; }";
+        let screen = "#version 120
+const int colortex9Format = RGBA32F; const int colortex12Format = R32F; const int colortex0Format = RGBA16F;
+const bool colortex9Clear = false; const int shadowMapResolution = 512; const int shadowcolor1Format = RG16F;
+const bool shadowHardwareFiltering0 = true; const float sunPathRotation = -30.0;
+varying vec2 uv; uniform sampler2D colortex0; uniform sampler2D colortex9; uniform sampler2D colortex12;
+uniform sampler2D depthtex0; uniform sampler2D depthtex1;
+uniform sampler2DShadow shadowtex0; uniform sampler2D shadowtex1; uniform sampler2D shadowcolor0; uniform sampler2D shadowcolor1;
+/* RENDERTARGETS: 0,9,12 */
+void main() {
+    float lit = shadow2D(shadowtex0, vec3(uv, 0.5)).r + texture2D(shadowtex1, uv).r;
+    gl_FragData[0] = texture2D(colortex0, uv) + lit * texture2D(shadowcolor0, uv) * texture2D(shadowcolor1, uv);
+    gl_FragData[1] = texture2D(colortex9, uv) + texture2D(depthtex0, uv).r;
+    gl_FragData[2] = texture2D(colortex12, uv) + texture2D(depthtex1, uv).r;
+}";
+        let properties =
+            "blend.composite.colortex0=SRC_ALPHA ONE ONE ZERO\nblend.gbuffers_textured_lit=off
+separateAo=true\noldLighting=false\noldHandLight=false";
+        let more = [
+            ("shadow.vsh", VERTEX),
+            ("shadow.fsh", shadow),
+            ("shadowcomp.vsh", SCREEN_VERTEX),
+            ("shadowcomp.fsh", shadow_composite),
+            ("prepare.vsh", SCREEN_VERTEX),
+            ("prepare.fsh", screen),
+            ("deferred.vsh", SCREEN_VERTEX),
+            ("deferred.fsh", screen),
+            ("deferred1.vsh", SCREEN_VERTEX),
+            ("deferred1.fsh", screen),
+            ("composite.vsh", SCREEN_VERTEX),
+            ("composite.fsh", screen),
+            ("composite15.vsh", SCREEN_VERTEX),
+            ("composite15.fsh", screen),
+            ("shaders.properties", properties),
+        ];
+        let outputs = "/* RENDERTARGETS: 0,9 */
+    gl_FragData[0] = color; gl_FragData[1] = vec4(normal, block);";
+        plain_glsl("staged", "", outputs, &more)
+    }
+
+    #[test]
+    fn a_glsl_pack_runs_every_stage_of_a_frame() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?;
+        renderer.world_mut().draw_directly_for_tests();
+        run_staged(renderer)
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn a_graphics_adapter_runs_every_stage_of_a_frame() -> Result<(), String> {
+        run_staged(test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?)
+    }
+
+    fn run_staged(mut renderer: Renderer) -> Result<(), String> {
+        let camera = furnish(&mut renderer);
+        let pack = staged_glsl()?;
+        let compiled = pack.glsl.as_ref().ok_or("no GLSL")?;
+        assert!(compiled.uses_shadows());
+        renderer.set_shaders(shader_frame(pack));
+        assert_eq!(renderer.shader_error(), None);
+        for size in [(64, 48), (80, 40)] {
+            renderer.resize(size.0, size.1);
+            for _ in 0..3 {
+                assert!(renderer.capture(&camera).is_ok());
+            }
+            assert!(renderer.glsl.is_some());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_glsl_pack_reads_mip_levels() -> Result<(), String> {
+        run_mipmapped(test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?).map(|_| ())
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn the_last_mip_level_is_the_average_of_the_screen() -> Result<(), String> {
+        let renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        let (plain, mipmapped) = run_mipmapped(renderer)?;
+        let average = |image: &Image, channel: usize| {
+            let texels = image.rgba.as_chunks::<4>().0.iter();
+            let count = texels.len() as f32;
+            texels.map(|texel| f32::from(texel[channel])).sum::<f32>() / count
+        };
+        for channel in 0..3 {
+            let expected = average(&plain, channel);
+            assert!(expected > 10.0, "the screen is black");
+            for texel in mipmapped.rgba.as_chunks::<4>().0 {
+                let found = f32::from(texel[channel]);
+                assert!((found - expected).abs() < 3.0, "{found} is not {expected}");
+            }
+        }
+        Ok(())
+    }
+
+    /// The screen as it is, and as two passes in a row that only read the last mip level leave it.
+    fn run_mipmapped(mut renderer: Renderer) -> Result<(Image, Image), String> {
+        let camera = furnish(&mut renderer);
+        renderer.resize(64, 64);
+        renderer.set_shaders(shader_frame(plain_glsl(
+            "unmipped",
+            "const int colortex0Format = RGBA16F;\n",
+            "gl_FragColor = color;",
+            &[],
+        )?));
+        assert_eq!(renderer.shader_error(), None);
+        let plain = settled(&mut renderer, &camera)?;
+        let last_level = "#version 120
+const int colortex0Format = RGBA16F; const bool gcolorMipmapEnabled = true;
+varying vec2 uv; uniform sampler2D colortex0;
+void main() { gl_FragColor = texture2DLod(colortex0, uv, 6.0); }";
+        let more = [
+            ("composite.vsh", SCREEN_VERTEX),
+            ("composite.fsh", last_level),
+            ("final.fsh", last_level),
+        ];
+        let pack = plain_glsl("mipped", "", "gl_FragColor = color;", &more)?;
+        renderer.set_shaders(shader_frame(pack));
+        assert_eq!(renderer.shader_error(), None);
+        let mipmapped = settled(&mut renderer, &camera)?;
+        for size in [(80, 40), (1, 1)] {
+            renderer.resize(size.0, size.1);
+            assert!(renderer.capture(&camera).is_ok());
+        }
+        assert!(renderer.glsl.is_some());
+        Ok((plain, mipmapped))
+    }
+
+    /// A floor of grass at y 60 around the block (8, 8), with some blocks of `id` above it at `y`.
+    fn floor_below(renderer: &mut Renderer, id: u16, y: i32) {
+        use mako_world::{BlockState, Column, ColumnPos, SectionPos, World};
+        let mut world = World::new();
+        for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+            world.insert_column(ColumnPos { x, z }, Column::empty());
+        }
+        for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
+            world.set_block(x, 60, z, BlockState::new(2, 0));
+            if (7..=9).contains(&x) && (7..=9).contains(&z) {
+                world.set_block(x, y, z, BlockState::new(id, 0));
+            }
+        }
+        let mut mesher = crate::mesher::Mesher::new();
+        for y in 3..=4 {
+            let pos = SectionPos { x: 0, y, z: 0 };
+            let mesh = mesher.mesh_section(&world, pos);
+            renderer.world_mut().update_section(pos, mesh);
+        }
+        renderer.set_render_distance(Some(8));
+        renderer.set_sky_state(SkyState {
+            time: 6000.0,
+            ..SkyState::default()
+        });
+    }
+
+    /// The color where the block at `at` is on the screen.
+    fn pixel(image: &Image, camera: &Camera, at: Vec3) -> Result<[u8; 3], String> {
+        let (width, height) = (image.width as f32, image.height as f32);
+        let clip = camera.view_proj(width / height).project_point3(at);
+        let (x, y) = ((clip.x * 0.5 + 0.5) * width, (0.5 - clip.y * 0.5) * height);
+        let index = (y as usize * image.width as usize + x as usize) * 4;
+        match image.rgba.get(index..index + 3) {
+            Some([r, g, b]) => Ok([*r, *g, *b]),
+            _ => Err(format!("{at} is not on the screen")),
+        }
+    }
+
+    fn settled(renderer: &mut Renderer, camera: &Camera) -> Result<Image, String> {
+        // The first frame of two-phase culling draws everything late.
+        let first = renderer.capture(camera);
+        first.map_err(|error| error.to_string())?;
+        let second = renderer.capture(camera);
+        second.map_err(|error| error.to_string())
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn the_depth_of_water_is_in_the_right_depth_textures() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        renderer.resize(320, 240);
+        floor_below(&mut renderer, 9, 63);
+        let camera = Camera::new(Vec3::new(8.5, 66.62, 11.5), 0.0, -0.8);
+        // The distance along the view axis, 16 blocks being white.
+        let glsl = "#version 120
+varying vec2 uv; uniform sampler2D depthtex0; uniform sampler2D depthtex1; uniform sampler2D depthtex2;
+float far_away(float depth) { return 0.05 / max(1.0 - depth, 0.00001) / 16.0; }
+void main() {
+    gl_FragColor = vec4(far_away(texture2D(depthtex0, uv).r), far_away(texture2D(depthtex1, uv).r),
+        far_away(texture2D(depthtex2, uv).r), 1.0);
+}";
+        let wgsl = "@fragment fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+            let depth = textureSample(depthtex0, nearest_sampler, uv);
+            return vec4<f32>(vec3<f32>(0.05 / max(1.0 - depth, 0.00001) / 16.0), 1.0);
+        }";
+        let last = [("final.vsh", SCREEN_VERTEX), ("final.fsh", glsl)];
+        let packs = [
+            ("wgsl", fixtures::set(&[(Pass::Final, wgsl)])),
+            (
+                "glsl without water",
+                crate::glsl::fixtures::load("depths", &last)?,
+            ),
+            (
+                "glsl",
+                plain_glsl("water", "", "gl_FragColor = color;", &last)?,
+            ),
+        ];
+        let distance = |at: Vec3| {
+            let along = (at - camera.position).dot(camera.forward());
+            along / 16.0 * 255.0
+        };
+        let surface = Vec3::new(8.5, 63.89, 8.5);
+        // Where the same ray meets the floor.
+        let ray = surface - camera.position;
+        let floor = camera.position + ray * ((camera.position.y - 61.0) / -ray.y);
+        let (near, far) = (distance(surface), distance(floor));
+        assert!(far - near > 20.0);
+        for (name, pack) in packs {
+            renderer.set_shaders(shader_frame(pack));
+            assert_eq!(renderer.shader_error(), None, "{name}");
+            let image = settled(&mut renderer, &camera)?;
+            let shown = pixel(&image, &camera, surface)?.map(f32::from);
+            println!("{name}: {shown:?}, water {near}, floor {far}");
+            let solid = if name == "wgsl" { near } else { far };
+            for (shown, expected) in shown.into_iter().zip([near, solid, near]) {
+                assert!((shown - expected).abs() < 4.0, "{name}: {shown} {expected}");
+            }
+        }
+        Ok(())
+    }
+
+    /// Marks the solid terrain in `colortex4`, and shows what `composite1` makes of that and of the depths.
+    fn marked_glsl() -> Result<Arc<ProgramSet>, String> {
+        let gbuffer = |mark: &str| {
+            format!(
+                "{VARYINGS}uniform sampler2D texture;
+/* DRAWBUFFERS:024 */
+void main() {{
+    gl_FragData[0] = vec4(texture2D(texture, uv).rgb * tint.rgb, 1.0);
+    gl_FragData[1] = vec4(normal * 0.5 + 0.5, 1.0);
+    gl_FragData[2] = vec4(0.0, {mark}, 0.0, 1.0);
+}}"
+            )
+        };
+        let screen = |buffers: &str, value: &str| {
+            format!(
+                "#version 120
+varying vec2 uv; uniform sampler2D texture; uniform sampler2D gaux1;
+uniform sampler2D depthtex0; uniform sampler2D depthtex1;
+float mark = texture2D(gaux1, uv).g;
+float all = texture2D(depthtex0, uv).r, solid = texture2D(depthtex1, uv).r;
+/* DRAWBUFFERS:{buffers} */
+void main() {{ gl_FragData[0] = {value}; }}"
+            )
+        };
+        let same = "texture2D(texture, uv) + vec4(mark + all + solid) * 0.00001";
+        let shown = "vec4(step(0.9, mark), step(solid, 0.99999), step(all + 0.00001, solid), 1.0)";
+        let last = "#version 120
+varying vec2 uv; uniform sampler2D colortex5; void main() { gl_FragColor = texture2D(colortex5, uv); }";
+        let files = [
+            ("gbuffers_terrain.vsh", VERTEX),
+            ("gbuffers_terrain.fsh", &gbuffer("1.0")),
+            ("gbuffers_water.vsh", VERTEX),
+            ("gbuffers_water.fsh", &gbuffer("0.05")),
+            ("deferred.vsh", SCREEN_VERTEX),
+            ("deferred.fsh", &screen("0", same)),
+            ("composite.vsh", SCREEN_VERTEX),
+            ("composite.fsh", &screen("3", same)),
+            ("composite1.vsh", SCREEN_VERTEX),
+            ("composite1.fsh", &screen("5", shown)),
+            ("final.vsh", SCREEN_VERTEX),
+            ("final.fsh", last),
+        ];
+        crate::glsl::fixtures::load("marked", &files)
+    }
+
+    #[test]
+    fn opaque_terrain_data_reaches_the_composites() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?;
+        let camera = furnish(&mut renderer);
+        renderer.set_shaders(shader_frame(marked_glsl()?));
+        assert_eq!(renderer.shader_error(), None);
+        assert!(renderer.capture(&camera).is_ok());
+        let glsl = renderer.glsl.as_ref().ok_or("no pipeline")?;
+        crate::glsl::fixtures::check_opaque_data(glsl)
+    }
+
+    /// Shows a chest whose front looks at the camera with a pack that draws nothing but the normals of block
+    /// entities, times their color. Returns what is on the screen in the middle of that front.
+    fn chest_front(
+        renderer: &mut Renderer,
+        name: &str,
+        properties: &str,
+    ) -> Result<[u8; 3], String> {
+        use crate::tile_mesh::{StaticMesh, TileBuilder};
+        use mako_world::{BlockState, Column, ColumnPos, World};
+        renderer.resize(320, 240);
+        floor_below(renderer, 2, 60);
+        let mut world = World::new();
+        world.insert_column(ColumnPos { x: 0, z: 0 }, Column::empty());
+        world.set_block(8, 64, 8, BlockState::new(54, 3));
+        let rect = mako_assets::SheetRect {
+            x: 0,
+            y: 0,
+            width: 64,
+            height: 64,
+        };
+        let builder = TileBuilder::new(mako_assets::TileSheet {
+            image: Image {
+                width: 1,
+                height: 1,
+                rgba: vec![0; 4],
+            },
+            rects: [("chest/normal".to_owned(), rect)].into_iter().collect(),
+            font_widths: [5; 256],
+        });
+        let camera = Camera::new(Vec3::new(8.5, 64.6, 12.5), 0.0, 0.0);
+        let mut mesh = StaticMesh::default();
+        let mut normals = Vec::new();
+        builder.build_static_with_normals(
+            &world,
+            (&mut mesh, &mut normals),
+            (camera.position.to_array(), glam::IVec3::ZERO),
+            (None, |_: mako_assets::SheetRect, _: &Image| false),
+            |_, _| None,
+        );
+        assert_eq!(mesh.opaque.len(), 36 * 3);
+        renderer.set_tiles_static(&mesh.opaque, &mesh.beams, mesh.origin);
+
+        let vertex = "#version 120
+varying vec4 tint; varying vec3 normal;
+void main() { gl_Position = ftransform(); tint = gl_Color; normal = gl_Normal; }";
+        let fragment = "#version 120
+varying vec4 tint; varying vec3 normal;
+/* DRAWBUFFERS:05 */
+void main() {
+    gl_FragData[0] = vec4(1.0);
+    gl_FragData[1] = vec4((normal * 0.5 + 0.5) * tint.rgb, 1.0);
+}";
+        let last = FINAL.replace("colortex0", "colortex5");
+        let files = [
+            ("gbuffers_block.vsh", vertex),
+            ("gbuffers_block.fsh", fragment),
+            ("final.vsh", SCREEN_VERTEX),
+            ("final.fsh", &last),
+            ("shaders.properties", properties),
+        ];
+        let pack = crate::glsl::fixtures::load(name, &files)?;
+        renderer.set_shaders(shader_frame(pack));
+        assert_eq!(renderer.shader_error(), None);
+        assert!(renderer.needs_tile_normals());
+        renderer.set_static_normals(&normals);
+        let image = settled(renderer, &camera)?;
+        let glsl = renderer.glsl.as_ref().ok_or("no pipeline")?;
+        crate::glsl::fixtures::check_block_entities(glsl);
+        pixel(&image, &camera, Vec3::new(8.3, 64.3, 8.9375))
+    }
+
+    #[test]
+    fn a_chest_goes_through_the_block_program() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?;
+        chest_front(&mut renderer, "chest", "")?;
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn a_chest_has_its_normal_and_shade_in_the_second_buffer() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        // South, with the shade of that side or without. Block entities are lit like entities (as on main), so that
+        // side has the entity shade, not the 0.8 of a block's side.
+        let south = crate::player_model::entity_shade(Vec3::Z);
+        let shaded = |full: f32| (full * south).round() as u8;
+        for (properties, expected) in [
+            (
+                "oldLighting=true",
+                [shaded(128.0), shaded(128.0), shaded(255.0)],
+            ),
+            ("oldLighting=false", [128, 128, 255]),
+        ] {
+            let shown = chest_front(&mut renderer, "chest-shown", properties)?;
+            let near = shown.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 2);
+            assert!(near, "{properties}: {shown:?}");
+        }
+        Ok(())
+    }
+
+    /// The checkered atlas with a row for the stages of cracks: a dark one and nothing next to each other.
+    fn cracked_atlas() -> BlockAtlas {
+        let mut atlas = crate::checker_atlas();
+        let (width, height) = (atlas.image.width, atlas.image.height);
+        let tall = height + 16;
+        for rect in atlas.tiles.values_mut() {
+            rect.v0 *= height as f32 / tall as f32;
+            rect.v1 *= height as f32 / tall as f32;
+        }
+        for at in 0..16 * width {
+            let dark = (at % width) % 16 < 8;
+            let texel = if dark { [40, 40, 40, 255] } else { [0; 4] };
+            atlas.image.rgba.extend_from_slice(&texel);
+        }
+        atlas.image.height = tall;
+        for stage in 0..crate::crack::STAGES as u32 {
+            let at = |texel: f32, side: u32| texel / side as f32;
+            let (x, y) = ((stage * 16) as f32, height as f32);
+            let rect = mako_assets::UvRect {
+                u0: at(x + 0.5, width),
+                v0: at(y + 0.5, tall),
+                u1: at(x + 15.5, width),
+                v1: at(y + 15.5, tall),
+            };
+            atlas.tiles.insert(format!("destroy_stage_{stage}"), rect);
+        }
+        atlas
+    }
+
+    /// Adds cracks, rain, snow, lightning and particles of every kind to what [`furnish`] made.
+    fn stir(renderer: &mut Renderer) -> Result<Camera, String> {
+        use crate::particles::ParticleInstance;
+        let atlas = cracked_atlas();
+        let set = renderer.set_block_atlas(&atlas);
+        set.map_err(|error| error.to_string())?;
+        let camera = furnish(renderer);
+        // It would be in front of the particles.
+        renderer.hand_entities_mut().clear();
+        let picture = |texel: [u8; 4]| Image {
+            width: 16,
+            height: 16,
+            rgba: texel.repeat(16 * 16),
+        };
+        let rain = picture([90, 110, 230, 200]);
+        assert!(renderer.set_weather_textures(&rain, &picture([250, 250, 250, 200])));
+        renderer.set_weather(WeatherView {
+            rain: 1.0,
+            ..WeatherView::default()
+        });
+        let column = |x, z, snow| RainColumn {
+            x,
+            z,
+            top: 64,
+            snow,
+            sky: 15,
+            block: 0,
+        };
+        renderer.set_rain_columns(&[column(5, 9, false), column(11, 9, true)], 10);
+        renderer.set_cracks(&[Crack {
+            block: [7, 64, 9],
+            min: Vec3::new(7.0, 64.0, 9.0),
+            max: Vec3::new(8.0, 65.0, 10.0),
+            stage: 7,
+            model: None,
+        }]);
+        assert!(renderer.set_particle_sheet(&picture([240, 60, 60, 255])));
+        assert!(renderer.set_footprint_texture(&picture([60, 240, 60, 255])));
+        let tile = atlas.tiles.get("stone").ok_or("no stone")?;
+        let particle = |x: f32, uv, light| ParticleInstance {
+            position: [x, 64.4, 11.0],
+            half_size: 0.2,
+            uv,
+            color: [255; 4],
+            light,
+        };
+        let whole = [0.0, 0.0, 1.0, 1.0];
+        let batch = renderer.particle_batch_mut();
+        batch.sheet = vec![particle(8.0, whole, ParticleInstance::FULL_BRIGHT)];
+        let stone = [tile.u0, tile.v0, tile.u1, tile.v1];
+        batch.blocks = vec![particle(8.5, stone, ParticleInstance::lit(15, 0))];
+        let icon = crate::particles::item_icon_uv([0.0, 0.0, 16.0]);
+        batch.items = vec![particle(9.0, icon, ParticleInstance::lit(15, 0))];
+        let flat = ParticleInstance::flat(ParticleInstance::lit(15, 0));
+        batch.footprints = vec![particle(9.5, whole, flat)];
+        Ok(camera)
+    }
+
+    /// Cracks, weather and particles go to buffer 0 and to 5, 6 and 7, which are red only if `renderStage` is right.
+    fn special_glsl(name: &str, properties: &str) -> Result<Arc<ProgramSet>, String> {
+        let program = |stage: &str, own: u8| {
+            format!(
+                "{VARYINGS}uniform sampler2D texture; uniform sampler2D lightmap; uniform int renderStage;
+/* DRAWBUFFERS:0{own} */
+void main() {{
+    vec4 color = texture2D(texture, uv) * tint;
+    gl_FragData[0] = vec4(color.rgb * texture2D(lightmap, lm).rgb, color.a);
+    gl_FragData[1] = vec4(float(renderStage == {stage}), normal.x, 0.0, 1.0);
+}}"
+            )
+        };
+        let cracks = program("MC_RENDER_STAGE_DESTROY", 5);
+        let weather = program("MC_RENDER_STAGE_RAIN_SNOW", 6);
+        let particles = program("MC_RENDER_STAGE_PARTICLES", 7);
+        let last = "#version 120
+varying vec2 uv; uniform sampler2D colortex5; uniform sampler2D colortex6; uniform sampler2D colortex7;
+void main() {
+    gl_FragColor = vec4(texture2D(colortex5, uv).r, texture2D(colortex6, uv).r, texture2D(colortex7, uv).r, 1.0);
+}";
+        let files = [
+            ("gbuffers_damagedblock.vsh", VERTEX),
+            ("gbuffers_damagedblock.fsh", &cracks),
+            ("gbuffers_weather.vsh", VERTEX),
+            ("gbuffers_weather.fsh", &weather),
+            ("gbuffers_particles.vsh", VERTEX),
+            ("gbuffers_particles.fsh", &particles),
+            ("final.vsh", SCREEN_VERTEX),
+            ("final.fsh", last),
+            ("shaders.properties", properties),
+        ];
+        crate::glsl::fixtures::load(name, &files)
+    }
+
+    const NO_CRACK_BLEND: &str = "blend.gbuffers_damagedblock.colortex5=off\n";
+
+    #[test]
+    fn cracks_weather_and_particles_go_through_their_programs() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?;
+        let camera = stir(&mut renderer)?;
+        crate::glsl::fixtures::check_special_shapes(renderer.particles.layout());
+        renderer.set_bolts(&[Bolt {
+            pos: [8.0, 64.0, 0.0],
+            age: 0.0,
+            seed: 1,
+        }]);
+        renderer.set_weather(WeatherView {
+            rain: 1.0,
+            flash: 1.0,
+            ..WeatherView::default()
+        });
+        for (name, properties, weather) in [
+            ("special", "", true),
+            ("special-dry", "weather=false\n", false),
+        ] {
+            renderer.set_shaders(shader_frame(special_glsl(name, properties)?));
+            assert_eq!(renderer.shader_error(), None);
+            settled(&mut renderer, &camera)?;
+            let glsl = renderer.glsl.as_ref().ok_or("no pipeline")?;
+            crate::glsl::fixtures::check_special(glsl, weather);
+        }
+        // The programs that stand in for them, with a colortex0 that Mako cannot draw to, and none at all.
+        let hdr = "const int colortex0Format = RGBA16F;\n";
+        for pack in [
+            plain_glsl("special-stand-in", hdr, "gl_FragColor = color;", &[])?,
+            final_only()?,
+        ] {
+            renderer.set_shaders(shader_frame(pack));
+            assert_eq!(renderer.shader_error(), None);
+            settled(&mut renderer, &camera)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn cracks_weather_and_particles_show_where_they_are() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        renderer.resize(320, 240);
+        let camera = stir(&mut renderer)?;
+        // The dark half of the crack on the south face, both kinds of weather, and all four particles.
+        let places = [
+            (Vec3::new(7.25, 64.8, 10.0), 0),
+            (Vec3::new(5.5, 66.0, 9.5), 1),
+            (Vec3::new(11.5, 66.0, 9.5), 1),
+            (Vec3::new(8.0, 64.4, 11.0), 2),
+            (Vec3::new(8.5, 64.4, 11.0), 2),
+            (Vec3::new(9.5, 64.4, 11.0), 2),
+        ];
+        for (name, weather) in [("shown", true), ("shown-dry", false)] {
+            let properties = format!("{NO_CRACK_BLEND}weather={weather}\n");
+            renderer.set_shaders(shader_frame(special_glsl(name, &properties)?));
+            assert_eq!(renderer.shader_error(), None);
+            let image = settled(&mut renderer, &camera)?;
+            for (at, channel) in places {
+                let shown = pixel(&image, &camera, at)?[channel];
+                let expected = if channel == 1 && !weather { 0 } else { 255 };
+                assert_eq!(shown, expected, "{name} {at} {channel}");
+            }
+            // Nothing of the crack where its texture is empty.
+            let empty = pixel(&image, &camera, Vec3::new(7.75, 64.8, 10.0))?;
+            assert_eq!(empty[0], 0);
+        }
+        // Without programs of their own they look as Mako draws them.
+        renderer.set_shaders(None);
+        let stock = settled(&mut renderer, &camera)?;
+        let pack = plain_glsl("special-plain", "", "gl_FragColor = color;", &[])?;
+        renderer.set_shaders(shader_frame(pack));
+        assert_eq!(renderer.shader_error(), None);
+        let shown = settled(&mut renderer, &camera)?;
+        for (at, _) in places {
+            let (a, b) = (pixel(&stock, &camera, at)?, pixel(&shown, &camera, at)?);
+            let near = a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 24);
+            assert!(near, "{at}: {a:?} {b:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn composites_tell_terrain_from_water_and_texture_is_upright() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        renderer.resize(320, 240);
+        floor_below(&mut renderer, 9, 63);
+        let camera = Camera::new(Vec3::new(8.5, 66.62, 11.5), 0.0, -0.8);
+        renderer.set_shaders(shader_frame(marked_glsl()?));
+        assert_eq!(renderer.shader_error(), None);
+        let image = settled(&mut renderer, &camera)?;
+        let floor = pixel(&image, &camera, Vec3::new(11.5, 61.0, 8.5))?;
+        assert_eq!(floor, [255, 255, 0]);
+        let water = pixel(&image, &camera, Vec3::new(8.5, 63.89, 8.5))?;
+        assert_eq!(water, [0, 255, 255]);
+
+        renderer.set_shaders(shader_frame(final_only()?));
+        let expected = settled(&mut renderer, &camera)?;
+        let alias = FINAL.replace("colortex0", "texture");
+        let files = [("final.vsh", SCREEN_VERTEX), ("final.fsh", &alias)];
+        let alias = crate::glsl::fixtures::load("alias", &files)?;
+        renderer.set_shaders(shader_frame(alias));
+        assert_eq!(renderer.shader_error(), None);
+        let shown = settled(&mut renderer, &camera)?;
+        assert!(difference(&expected, &shown, 0.0) < 0.1);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn shadows_fall_where_the_sun_does_not_reach() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        renderer.resize(320, 240);
+        let camera = Camera::new(Vec3::new(8.5, 66.62, 15.5), 0.0, -0.6);
+        let last = "#version 120
+const bool shadowHardwareFiltering0 = true; const int shadowMapResolution = 2048;
+const float shadowDistance = 64.0; const float sunPathRotation = 0.0;
+varying vec2 uv; uniform sampler2D depthtex1; uniform sampler2D shadowtex0; uniform sampler2D shadowtex1;
+uniform sampler2D shadowcolor0;
+uniform mat4 gbufferProjectionInverse; uniform mat4 gbufferModelViewInverse;
+uniform mat4 shadowModelView; uniform mat4 shadowProjection;
+void main() {
+    vec4 at = gbufferProjectionInverse * vec4(vec3(uv, texture2D(depthtex1, uv).r) * 2.0 - 1.0, 1.0);
+    at = shadowProjection * shadowModelView * gbufferModelViewInverse * vec4(at.xyz / at.w, 1.0);
+    vec3 place = at.xyz / at.w * 0.5 + 0.5;
+    place.z -= 0.001;
+    float solid = step(place.z, texture2D(shadowtex1, place.xy).r);
+    gl_FragColor = vec4(shadow2D(shadowtex0, place).r, solid, texture2D(shadowcolor0, place.xy).b, 1.0);
+}";
+        let shadow = "#version 120
+uniform int renderStage;
+void main() { gl_FragColor = vec4(vec3(renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT ? 0.0 : 0.5), 1.0); }";
+        let outputs = "gl_FragColor = color;";
+        let pack = |extra: &str| {
+            let more = [
+                ("shadow.vsh", VERTEX),
+                ("shadow.fsh", shadow),
+                ("final.vsh", SCREEN_VERTEX),
+                ("final.fsh", last),
+                ("shaders.properties", extra),
+            ];
+            plain_glsl("shadows", "", outputs, &more)
+        };
+        let (below, beside) = (Vec3::new(8.5, 61.0, 8.5), Vec3::new(11.5, 61.0, 8.5));
+        let near = |shown: [u8; 3], expected: [u8; 3]| {
+            shown.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 2)
+        };
+        // Stone, then stained glass, which is translucent. The camera looks below both of them.
+        for (id, extra, expected) in [
+            (1, "", [0, 0, 128]),
+            (95, "", [0, 255, 0]),
+            (95, "shadowTranslucent=false", [255, 255, 128]),
+            (1, "shadowTerrain=false", [255, 255, 255]),
+        ] {
+            floor_below(&mut renderer, id, 66);
+            renderer.set_shaders(shader_frame(pack(extra)?));
+            assert_eq!(renderer.shader_error(), None);
+            let mut camera = camera;
+            camera.position.y = 64.0;
+            let image = settled(&mut renderer, &camera)?;
+            let shown = pixel(&image, &camera, below)?;
+            assert!(near(shown, expected), "{id} {extra}: {shown:?}");
+            let lit = pixel(&image, &camera, beside)?;
+            assert!(lit[0] > 253 && lit[1] > 253, "{id} {extra}: {lit:?}");
+        }
+        Ok(())
+    }
+
+    /// Shows what `shadowtex0` has at the place of each pixel in red, and `shown` in green and blue.
+    fn casting_glsl(lit: &str) -> Result<Arc<ProgramSet>, String> {
+        let last = "#version 120
+const int shadowMapResolution = 2048; const float shadowDistance = 32.0; const float sunPathRotation = 0.0;
+varying vec2 uv; uniform sampler2D colortex0; uniform sampler2D depthtex0; uniform sampler2D shadowtex0;
+uniform mat4 gbufferProjectionInverse; uniform mat4 gbufferModelViewInverse;
+uniform mat4 shadowModelView; uniform mat4 shadowProjection;
+void main() {
+    vec4 at = gbufferProjectionInverse * vec4(vec3(uv, texture2D(depthtex0, uv).r) * 2.0 - 1.0, 1.0);
+    at = shadowProjection * shadowModelView * gbufferModelViewInverse * vec4(at.xyz / at.w, 1.0);
+    vec3 place = at.xyz / at.w * 0.5 + 0.5;
+    float open = step(place.z - 0.001, texture2D(shadowtex0, place.xy).r);
+    gl_FragColor = vec4(open, texture2D(colortex0, uv).gb, 1.0);
+}";
+        let shadow = "#version 120
+varying vec2 uv; varying vec4 tint; uniform sampler2D texture;
+void main() { gl_FragColor = texture2D(texture, uv) * tint; }";
+        let more = [
+            ("shadow.vsh", VERTEX),
+            ("shadow.fsh", shadow),
+            ("final.vsh", SCREEN_VERTEX),
+            ("final.fsh", last),
+        ];
+        plain_glsl("casting", "", lit, &more)
+    }
+
+    /// A slab of an entity in the dark, four blocks above the floor at (8.5, 61, 8.5).
+    fn hovering(renderer: &mut Renderer, camera: &Camera) {
+        let lamp = crate::Lamp {
+            rgb: [0.06; 3],
+            block: 5,
+            sky: 10,
+        };
+        let entities = renderer.entities_mut();
+        entities.clear_for_pack(true);
+        entities.set_origin(camera.render_origin());
+        let at = Vec3::new(8.5, 65.0, 8.5) - camera.render_origin().as_vec3();
+        // Its front is up.
+        entities.bobber(at, Vec3::X * 10.0, Vec3::NEG_Z * 10.0, lamp);
+    }
+
+    #[test]
+    fn entities_are_ready_before_the_shadow_map_is_drawn() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?;
+        floor_below(&mut renderer, 2, 60);
+        let camera = Camera::new(Vec3::new(8.5, 63.0, 12.5), 0.0, -0.4);
+        hovering(&mut renderer, &camera);
+        assert_eq!(renderer.entity_shadow_sweep(), None);
+        renderer.set_shaders(shader_frame(casting_glsl("gl_FragColor = color;")?));
+        assert_eq!(renderer.shader_error(), None);
+        renderer
+            .capture(&camera)
+            .map_err(|error| error.to_string())?;
+        let glsl = renderer.glsl.as_ref().ok_or("no pipeline")?;
+        assert!(glsl.draws_entities());
+        // Two quads.
+        assert_eq!(renderer.entity_renderer.pack_indices(), 12);
+        crate::glsl::fixtures::check_entity_caster(renderer.entity_renderer.layout());
+        let sweep = renderer.entity_shadow_sweep().ok_or("no shadows")?;
+        assert!(sweep.y < 0.0 && (sweep.length() - 32.0).abs() < 1e-3);
+        renderer.set_shaders(None);
+        assert_eq!(renderer.entity_shadow_sweep(), None);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn entities_have_their_own_light_and_a_shadow() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        renderer.resize(320, 240);
+        floor_below(&mut renderer, 2, 60);
+        let camera = Camera::new(Vec3::new(8.5, 68.0, 12.5), 0.0, -0.9);
+        hovering(&mut renderer, &camera);
+        renderer.set_shaders(shader_frame(casting_glsl(
+            "gl_FragColor = vec4(tint.r, lm, 1.0);",
+        )?));
+        assert_eq!(renderer.shader_error(), None);
+        let image = settled(&mut renderer, &camera)?;
+        let entity = pixel(&image, &camera, Vec3::new(8.5, 65.0, 8.2))?;
+        println!("entity {entity:?}");
+        // As for terrain: the middle of the texel of the lightmap.
+        for (shown, level) in entity[1..].iter().zip([5.0, 10.0]) {
+            let expected = (level * 16.0 + 8.0) / 256.0 * 255.0;
+            assert!((f32::from(*shown) - expected).abs() < 3.0, "{entity:?}");
+        }
+        let mut camera = camera;
+        camera.position.y = 64.0;
+        let image = settled(&mut renderer, &camera)?;
+        let below = pixel(&image, &camera, Vec3::new(8.5, 61.0, 8.5))?;
+        let beside = pixel(&image, &camera, Vec3::new(11.0, 61.0, 8.5))?;
+        println!("below {below:?}, beside {beside:?}");
+        assert!(below[0] < 2 && beside[0] > 253, "{below:?} {beside:?}");
+        Ok(())
+    }
+
+    /// The stock test atlas, where every normal is `normal` and there is no specular one.
+    fn atlas_with_normals(normal: [u8; 4]) -> BlockAtlas {
+        let mut atlas = crate::atlas::checker_atlas();
+        atlas.image.rgba.as_chunks_mut::<4>().0.fill(normal);
+        for (name, uv) in atlas.tiles.clone() {
+            atlas.tiles.insert(format!("{name}_n"), uv);
+        }
+        atlas
+    }
+
+    /// Red, green / blue, white: its first row is at v = 0.
+    fn picture() -> Result<Vec<u8>, String> {
+        let rgba = [
+            [255, 0, 0, 255],
+            [0, 255, 0, 255],
+            [0, 0, 255, 255],
+            [255; 4],
+        ];
+        mako_assets::encode_png(&Image {
+            width: 2,
+            height: 2,
+            rgba: rgba.concat(),
+        })
+        .map_err(|error| error.to_string())
+    }
+
+    /// `lit` is the terrain's `gl_FragColor` and `last` that of `final`, which has a picture as `gaux2`.
+    fn pictured_glsl(name: &str, lit: &str, last: &str) -> Result<Arc<ProgramSet>, String> {
+        let lit = format!(
+            "{VARYINGS}const int noiseTextureResolution = 64;
+uniform sampler2D texture; uniform sampler2D normals; uniform sampler2D specular; uniform sampler2D noisetex;
+void main() {{ gl_FragColor = {lit}; }}"
+        );
+        let last = format!(
+            "#version 120
+varying vec2 uv; uniform sampler2D colortex0; uniform sampler2D gaux2; uniform sampler2D depthtex1;
+uniform sampler2D normals; uniform sampler2D specular; uniform sampler2D noisetex;
+void main() {{ gl_FragColor = {last}; }}"
+        );
+        let properties = "texture.composite.gaux2=tex/a.png\ntexture.composite.depthtex1=tex/b.png
+texture.gbuffers.noisetex=tex/b.png\n";
+        let picture = picture()?;
+        let files: [(&str, &[u8]); 8] = [
+            ("gbuffers_terrain.vsh", VERTEX.as_bytes()),
+            ("gbuffers_terrain.fsh", lit.as_bytes()),
+            ("final.vsh", SCREEN_VERTEX.as_bytes()),
+            ("final.fsh", last.as_bytes()),
+            ("shaders.properties", properties.as_bytes()),
+            ("tex/a.png", &picture),
+            ("tex/b.png", &picture),
+            (
+                "tex/b.png.mcmeta",
+                br#"{"texture":{"blur":true,"clamp":true}}"#,
+            ),
+        ];
+        crate::glsl::fixtures::load_bytes(name, &files)
+    }
+
+    const ALL_LIT: &str = "texture2D(texture, uv) * texture2D(normals, uv) + texture2D(specular, uv) + texture2D(noisetex, uv)";
+    const ALL_LAST: &str = "texture2D(colortex0, uv) + texture2D(gaux2, uv) + texture2D(depthtex1, uv) \
+        + texture2D(normals, uv) + texture2D(specular, uv) + texture2D(noisetex, uv)";
+
+    #[test]
+    fn a_glsl_pack_reads_its_pictures_and_the_companions_of_the_atlas() -> Result<(), String> {
+        use crate::glsl::fixtures::check_images;
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?;
+        let camera = furnish(&mut renderer);
+        renderer.set_shaders(shader_frame(pictured_glsl("pictured", ALL_LIT, ALL_LAST)?));
+        assert_eq!(renderer.shader_error(), None);
+        assert!(renderer.capture(&camera).is_ok());
+        let glsl = renderer.glsl.as_ref().ok_or("not running")?;
+        check_images(glsl, Some(64), &[(2, 2), (2, 2)], [false, false]);
+
+        renderer
+            .set_block_atlas(&atlas_with_normals([128, 128, 255, 255]))
+            .map_err(|error| error.to_string())?;
+        assert!(renderer.capture(&camera).is_ok());
+        let glsl = renderer.glsl.as_ref().ok_or("not running")?;
+        check_images(glsl, Some(64), &[(2, 2), (2, 2)], [true, false]);
+        assert_eq!(renderer.shader_error(), None);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn pictures_and_companions_look_as_they_should() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        let camera = furnish(&mut renderer);
+        let normal = [10, 200, 30, 255];
+        renderer
+            .set_block_atlas(&atlas_with_normals(normal))
+            .map_err(|error| error.to_string())?;
+        let mut shot = |name: &str, lit: &str, last: &str| -> Result<Image, String> {
+            renderer.set_shaders(shader_frame(pictured_glsl(name, lit, last)?));
+            if let Some(error) = renderer.shader_error() {
+                return Err(error.to_owned());
+            }
+            renderer
+                .capture(&camera)
+                .map_err(|error| error.to_string())?;
+            let shown = renderer.capture(&camera);
+            shown.map_err(|error| error.to_string())
+        };
+        let at = |image: &Image, x: f32, y: f32| -> [u8; 3] {
+            let x = (image.width as f32 * x) as usize;
+            let y = (image.height as f32 * y) as usize;
+            let i = (y * image.width as usize + x) * 4;
+            [image.rgba[i], image.rgba[i + 1], image.rgba[i + 2]]
+        };
+        // v = 0 is at the bottom of the screen. Sharp and repeated, as `a.png` has no `.mcmeta`.
+        let tiled = shot(
+            "tiled",
+            "vec4(1.0)",
+            "vec4(texture2D(gaux2, uv * 2.0).rgb, 1.0)",
+        )?;
+        for (x, y) in [(0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5)] {
+            assert_eq!(at(&tiled, x + 0.1, y + 0.4), [255, 0, 0]);
+            assert_eq!(at(&tiled, x + 0.4, y + 0.4), [0, 255, 0]);
+            assert_eq!(at(&tiled, x + 0.1, y + 0.1), [0, 0, 255]);
+            assert_eq!(at(&tiled, x + 0.4, y + 0.1), [255, 255, 255]);
+        }
+        // Smooth and clamped, also in the place of a depth texture.
+        let smooth = shot(
+            "smooth",
+            "vec4(1.0)",
+            "vec4(texture2D(depthtex1, uv * 2.0).rgb, 1.0)",
+        )?;
+        assert_eq!(at(&smooth, 0.9, 0.1), [255, 255, 255]);
+        let middle = at(&smooth, 0.25, 0.98);
+        assert!(middle[0].abs_diff(128) < 24 && middle[1].abs_diff(128) < 24);
+        // Without an atlas there is nothing but the defaults.
+        let flat = shot(
+            "flat",
+            "vec4(1.0)",
+            "texture2D(normals, uv) + texture2D(specular, uv)",
+        )?;
+        assert_eq!(at(&flat, 0.5, 0.5), [128, 128, 255]);
+        let ground = shot(
+            "ground",
+            "vec4(texture2D(normals, uv).rgb, 1.0)",
+            "texture2D(colortex0, uv)",
+        )?;
+        assert_eq!(at(&ground, 0.5, 0.9), normal[..3]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_glsl_pack_that_does_not_build_falls_back_to_the_stock_picture() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?;
+        let camera = furnish(&mut renderer);
+        let good = plain_glsl("good", "", "gl_FragColor = color;", &[])?;
+        let mut broken = mako_shaderpack::CompiledPack::clone(good.glsl.as_ref().ok_or("no GLSL")?);
+        for program in &mut broken.programs {
+            if program.program == mako_shaderpack::Program::Final {
+                program.fragment_wgsl += "\nfn broken() -> f32 { return 1u; }\n";
+            }
+        }
+        let broken = Arc::new(ProgramSet {
+            glsl: Some(crate::shader_pack::GlslPack::new(broken)),
+            ..ProgramSet::clone(&good)
+        });
+        renderer.set_shaders(shader_frame(broken));
+        assert!(renderer.glsl.is_none() && renderer.shaders.is_none());
+        let error = renderer.shader_error().ok_or("no error")?;
+        assert!(error.starts_with("final: "), "{error}");
+        assert!(renderer.capture(&camera).is_ok());
+        renderer.set_shaders(shader_frame(good));
+        assert_eq!(renderer.shader_error(), None);
+        assert!(renderer.glsl.is_some());
+        Ok(())
+    }
+
+    /// The average difference of a color channel between two pictures, leaving out the topmost part of them.
+    fn difference(a: &Image, b: &Image, skipped: f32) -> f32 {
+        let start = (a.height as f32 * skipped) as usize * a.width as usize * 4;
+        let channels = a.rgba.iter().zip(&b.rgba).skip(start);
+        let sum: u32 = channels.map(|(a, b)| u32::from(a.abs_diff(*b))).sum();
+        sum as f32 / (a.rgba.len() - start) as f32
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn a_plain_glsl_pack_looks_like_the_stock_picture() -> Result<(), String> {
+        let mut renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        renderer.resize(320, 240);
+        let camera = furnish(&mut renderer);
+        let mut up = camera;
+        (up.yaw, up.pitch) = (-std::f32::consts::FRAC_PI_2, 0.7);
+        let mut shot = |name: &str, frame| {
+            let camera = if name.starts_with("up") { &up } else { &camera };
+            // As in the game: the pipelines are made on another thread while frames go on.
+            renderer.build_inline = false;
+            let started = std::time::Instant::now();
+            renderer.set_shaders(frame);
+            let switch = started.elapsed();
+            let waited = std::time::Instant::now();
+            let installed = renderer.wait_for_shaders();
+            println!(
+                "{name}: set_shaders {switch:?} on the render thread, pipelines ready {:?} later, installing {installed:?}",
+                waited.elapsed()
+            );
+            if let Some(error) = renderer.shader_error() {
+                return Err(error.to_owned());
+            }
+            // The first frame of two-phase culling draws everything late.
+            renderer
+                .capture(camera)
+                .map_err(|error| error.to_string())?;
+            let image = renderer
+                .capture(camera)
+                .map_err(|error| error.to_string())?;
+            if let Some(dir) = std::env::var_os("MAKO_TEST_SHOTS") {
+                let mut out = format!("P6 {} {} 255\n", image.width, image.height).into_bytes();
+                out.extend(image.rgba.chunks(4).flat_map(|texel| texel[..3].to_vec()));
+                let path = std::path::Path::new(&dir).join(format!("{name}.ppm"));
+                std::fs::write(path, out).map_err(|error| error.to_string())?;
+            }
+            Ok(image)
+        };
+        let stock = shot("stock", None)?;
+        let final_only = final_only()?;
+        let passed = shot("final-only", shader_frame(final_only))?;
+        assert!(difference(&stock, &passed, 0.0) < 0.1);
+        let hdr = "const int colortex0Format = RGBA16F;\n";
+        let plain = "gl_FragColor = color;";
+        // Packs get unlit entity colors. Reproduce player_model::entity_shade for both
+        // arms in furnish: their light matrices are identity, so use the raw normal.
+        let arm_vertex = VERTEX.replace(
+            "tint = gl_Color;",
+            "vec3 n = normalize(gl_Normal);
+    float diffuse = max(dot(n, normalize(vec3(0.2, 1.0, -0.7))), 0.0)
+                  + max(dot(n, normalize(vec3(-0.2, 1.0, 0.7))), 0.0);
+    tint = gl_Color;
+    tint.rgb *= min(0.4 + 0.6 * diffuse, 1.0);",
+        );
+        let arm_fragment = format!("{VARYINGS}{LIT}{plain}\n}}");
+        let arms = [
+            ("gbuffers_entities.vsh", arm_vertex.as_str()),
+            ("gbuffers_entities.fsh", arm_fragment.as_str()),
+            ("gbuffers_hand.vsh", arm_vertex.as_str()),
+            ("gbuffers_hand.fsh", arm_fragment.as_str()),
+        ];
+        for (name, extra) in [("plain", ""), ("hdr", hdr)] {
+            let shown = shot(name, shader_frame(plain_glsl(name, extra, plain, &arms)?))?;
+            // The sky has no fog in this pack, so only what is below it is the same.
+            let off = difference(&stock, &shown, 0.4);
+            assert!(off < 1.0, "{name}: {off}");
+        }
+        // Upwards, to the sun and the clouds.
+        let above = shot("up-stock", None)?;
+        let shown = shot("up-plain", shader_frame(plain_glsl("up", "", plain, &[])?))?;
+        let off = difference(&above, &shown, 0.0);
+        assert!(off < 20.0, "{off}");
+        if let Some(dir) = std::env::var_os("MAKO_TEST_PACKS") {
+            let dir = std::path::Path::new(&dir);
+            let names = std::env::var("MAKO_TEST_PACK_NAMES").unwrap_or_default();
+            for name in names.split(',') {
+                let set = crate::glsl::fixtures::load_from(dir, name)?;
+                shot(name, shader_frame(set))?;
+            }
+        }
+        assert_eq!(shot("stock-again", None)?.rgba, stock.rgba);
+        Ok(())
     }
 
     #[test]

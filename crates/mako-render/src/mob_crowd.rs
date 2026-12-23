@@ -249,7 +249,7 @@ mod tests {
                 p.rose = (n % 2) as f32;
                 p.beg = (n % 2) as f32;
                 p.flip = if n % 9 == 8 { 1.0 } else { 0.0 };
-                p.light = [0.4 + (n % 3) as f32 * 0.2, 0.7, 1.0];
+                p.light = [0.4 + (n % 3) as f32 * 0.2, 0.7, 1.0].into();
                 if i == 100 {
                     p.position.x = f32::NAN;
                 }
