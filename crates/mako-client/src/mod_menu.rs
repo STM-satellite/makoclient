@@ -2232,6 +2232,14 @@ impl ModMenu {
         }
     }
 
+    pub fn reupload_icons(&mut self) {
+        self.avatar_slots.clear();
+        self.peakstone.icons.reupload();
+        if let Some(importer) = &mut self.importer {
+            importer.reupload_icons();
+        }
+    }
+
     pub fn poll_import(&mut self, mods: &mut Mods) -> bool {
         let Some(live) = self.importer.as_mut().and_then(Importer::poll) else {
             return false;

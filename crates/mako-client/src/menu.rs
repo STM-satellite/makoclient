@@ -989,6 +989,14 @@ impl Menu {
         self.icons_dirty = true;
     }
 
+    pub fn reupload_icons(&mut self) {
+        self.icons.clear();
+        self.icons_dirty = true;
+        if let Some(worlds) = &mut self.worlds {
+            worlds.refresh();
+        }
+    }
+
     fn refresh_icons(&mut self) {
         self.icons_dirty = false;
         if self.icons.full() {
@@ -4382,6 +4390,21 @@ mod tests {
         assert_eq!(m.icons.next, allocated);
         m.move_server(0, 1);
         assert_eq!(m.pings[1].icon, Some(0));
+    }
+
+    #[test]
+    fn server_icons_are_uploaded_again() {
+        let mut m = list_menu(&["A"]);
+        m.servers[0].icon = Some(favicon::data_url(&solid_icon()).unwrap());
+        m.refresh_icons();
+        assert!(!m.icons.pending.is_empty());
+        m.icons.pending.clear();
+        m.refresh_icons();
+        assert!(m.icons.pending.is_empty());
+        m.reupload_icons();
+        assert!(m.icons_dirty);
+        m.refresh_icons();
+        assert!(!m.icons.pending.is_empty());
     }
 
     #[test]
