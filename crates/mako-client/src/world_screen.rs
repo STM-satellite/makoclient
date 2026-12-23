@@ -1338,6 +1338,8 @@ mod tests {
         let font = BitmapFont::from_atlas(&[]);
         ui.begin(854, 480, 2.0);
         screen.draw(&mut ui, &font, Instant::now());
+        screen.refresh();
+        assert_eq!(screen.take_icon_uploads().len(), 1);
     }
 
     #[test]

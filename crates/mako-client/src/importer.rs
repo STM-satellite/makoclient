@@ -99,7 +99,8 @@ pub struct Importer {
     pub hud_changed: bool,
     saved: SavedFiles,
     volumes: Option<Arc<Volumes>>,
-    pending_icons: Vec<(u16, Image)>,
+    icons: Vec<(u16, Image)>,
+    icons_sent: usize,
     job: Option<Job>,
 }
 
@@ -416,7 +417,8 @@ impl Importer {
             hud_changed: false,
             saved: SavedFiles::default(),
             volumes: None,
-            pending_icons: Vec::new(),
+            icons: Vec::new(),
+            icons_sent: 0,
             job: None,
         }
     }
@@ -446,9 +448,18 @@ impl Importer {
     }
 
     pub fn pump_icons(&mut self, renderer: &Renderer) {
-        for (slot, image) in self.pending_icons.drain(..) {
-            renderer.set_server_icon(slot, &image);
+        for (slot, image) in self.unsent_icons() {
+            renderer.set_server_icon(*slot, image);
         }
+        self.icons_sent = self.icons.len();
+    }
+
+    pub fn reupload_icons(&mut self) {
+        self.icons_sent = 0;
+    }
+
+    fn unsent_icons(&self) -> &[(u16, Image)] {
+        &self.icons[self.icons_sent..]
     }
 
     pub fn set_volumes(&mut self, volumes: Arc<Volumes>) {
@@ -680,7 +691,8 @@ impl Importer {
             Job::Scan(receiver) => match receiver.try_recv() {
                 Ok(scan) => {
                     self.sources = scan.sources;
-                    self.pending_icons.extend(scan.icons);
+                    self.icons = scan.icons;
+                    self.icons_sent = 0;
                     self.backups = scan.backups;
                     self.saved = scan.saved;
                     self.hint = self.hint.max(scan.hint);
@@ -1021,6 +1033,25 @@ mod tests {
         assert_eq!(item_label("key:key.hotbar.1", "key.hotbar.1"), "Hotbar 1");
         assert_eq!(item_label("option:fov", "FOV"), "FOV");
         assert_eq!(sentence("the backup is damaged"), "The backup is damaged.");
+    }
+
+    #[test]
+    fn client_icons_are_uploaded_again() {
+        let player = Player {
+            uuid: None,
+            name: "Alex".into(),
+        };
+        let mut importer = Importer::new(None, player);
+        let image = Image {
+            width: 64,
+            height: 64,
+            rgba: vec![0; 64 * 64 * 4],
+        };
+        importer.icons.push((ICON_SLOT_BASE, image));
+        importer.icons_sent = importer.icons.len();
+        assert!(importer.unsent_icons().is_empty());
+        importer.reupload_icons();
+        assert_eq!(importer.unsent_icons().len(), 1);
     }
 
     #[test]

@@ -7,9 +7,10 @@ use mako_render::Ui;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
-use crate::hud_mods::HudFrame;
+use crate::hud_mods::{DollSpot, HudFrame};
 use crate::mods::Mods;
 use crate::v774_controls::Controls;
+use crate::widgets::Rect;
 
 /// The input the menu takes, the same in both games.
 #[derive(Debug, Clone, Copy)]
@@ -97,6 +98,12 @@ pub trait ModMenuHost {
     ) -> MenuReply;
 
     fn draw(&mut self, ui: &mut Ui, screen: MenuScreen, mods: &Mods, frame: &HudFrame);
+
+    /// Where the own player model stands in the editor or a settings preview.
+    fn dolls(&self) -> &[DollSpot];
+
+    /// The menu is drawn over this part of the HUD.
+    fn covers(&self, rect: Rect) -> bool;
 
     /// The shot harness opens a page by name: `editor`, `mods` or a mod's id.
     fn show(&mut self, page: &str);
