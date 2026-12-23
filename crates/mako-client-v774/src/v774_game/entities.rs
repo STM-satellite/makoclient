@@ -2758,8 +2758,8 @@ impl EntitiesV774Client {
         let mut cape_resource: Option<String> = None;
         let mut elytra_resource: Option<String> = None;
         let (slot, tex_size) = if model.name == "minecraft:player" {
-            let parsed = player_skin_of(&mut self.skins, &mut self.own_profile, world, entity.uuid);
             let own = self.own_profile.uuid == Some(entity.uuid);
+            let parsed = player_skin_of(&mut self.skins, &mut self.own_profile, world, entity.uuid);
             let downloaded = parsed
                 .as_ref()
                 .and_then(|parsed| parsed.url.as_deref())
