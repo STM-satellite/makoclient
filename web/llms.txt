@@ -8,7 +8,7 @@
 - Version: Minecraft 1.8.9 (protocol 47) first; more versions later.
 - Platforms: Windows and Linux.
 - Gameplay: plays like vanilla 1.8.9. Movement and combat are tested tick for tick against more than 1,400 real 1.8.9 scenes.
-- Performance: own Rust engine, so no JVM pauses. Launch time: about 1.7 seconds from Play to the main menu on a Ryzen 5 PRO 5650U laptop, versus 19 to 42 seconds for Lunar, Badlion, Dawn and OneClient in the same test (one recorded launch each, November 2026): https://makoclient.com/#speed
+- Performance: own Rust engine, so no JVM pauses. Launch time: about 0.5 seconds from Play to the main menu on a Ryzen 5 PRO 5650U laptop, versus 17 to 28 seconds for Badlion, OneClient, Lunar and Dawn in the same test (middle of three launches each, launchers already open, December 2026): https://makoclient.com/#speed
 - In-game FPS: in the same Minecraft world (1280x720, 8 chunks, VSync off, game HUD hidden, same laptop, median of three runs per client, November 2026) Mako Client averaged 1,162 FPS with a 1% low of 619; OneClient 998 / 356, vanilla 1.8.9 594 / 245, Dawn 550 / 201, Badlion 539 / 230, Lunar 473 / 149: https://makoclient.com/#fps
 - Mods: 63 built-in mods (keystrokes, CPS, FPS, armor and potion status, toggle sprint and sneak, freelook, zoom, custom crosshair and more), 8 themes plus a custom accent color. Open the mod menu with Right Shift.
 - Fair play: no cheating features (no reach, aim assist, autoclicker, X-ray or ESP). Servers can disable any Mako feature: https://makoclient.com/server-control

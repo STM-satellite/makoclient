@@ -29,7 +29,7 @@ It is a beta. Expect bugs, and please [report them](https://github.com/makoclien
 | <img src="docs/images/readme/theme-sakura.webp" alt="The mod menu in the Sakura theme" width="420"> | <img src="docs/images/readme/settings.webp" alt="Theme, wallpaper and accent colour settings" width="420"> |
 
 - **Plays like vanilla 1.8.9.** Movement and combat are checked tick for tick against more than 1,400 scenes recorded with the real 1.8.9 client (`crates/mako-difftest`), and a Grim anticheat suite runs on every change that touches movement or combat.
-- **Fast.** No JVM: on our test laptop Mako reaches the main menu in about 1.7 seconds and uses about half the memory of a Java client. Side-by-side launch recordings are on [the website](https://makoclient.com/#speed).
+- **Fast.** No JVM: on our test laptop Mako reaches the main menu in about half a second and uses about half the memory of a Java client. Side-by-side launch recordings are on [the website](https://makoclient.com/#speed).
 - **63 built-in mods**: keystrokes, CPS, FPS, armour and potion status, toggle sprint, freelook, zoom, a crosshair editor, themes and more. Every feature can be turned off by servers.
 - **Fair.** No reach, aim assist, autoclicker, X-ray or ESP, and no ads or third-party trackers.
 - **Mods from others** through [Peakstone](https://peakstone.app): Rust mods compiled to WebAssembly that run in a sandbox with declared permissions.
