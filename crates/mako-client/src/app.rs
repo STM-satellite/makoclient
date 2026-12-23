@@ -2182,6 +2182,7 @@ impl App {
                 log::warn!("cannot restore the title screen textures: {error:#}");
             }
             self.apply_options();
+            self.reupload_icons();
         }
         // Drop what the texture reload left behind as well.
         mako_sysmem::release_freed_memory();
@@ -2208,6 +2209,16 @@ impl App {
                     reason,
                 };
             }
+        }
+    }
+
+    /// The hosted game draws its item icons into the same cells as the menus' pictures.
+    fn reupload_icons(&mut self) {
+        self.menu.reupload_icons();
+        self.mod_menu.reupload_icons();
+        self.pack_icons_dirty = true;
+        if let Some(browser) = &mut self.pack_browser {
+            browser.mark_icons_dirty();
         }
     }
 
