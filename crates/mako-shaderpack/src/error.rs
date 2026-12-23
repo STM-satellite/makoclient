@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::budget::{MAX_ERROR_BYTES, shorten_to};
+
 #[derive(Debug, thiserror::Error)]
 pub enum ShaderPackError {
     #[error("\"{0}\" is not a valid shader pack name")]
@@ -85,7 +87,7 @@ impl Fault {
             file: self.file,
             line: self.line,
             kind: self.kind,
-            message: self.message,
+            message: shorten_to(self.message, MAX_ERROR_BYTES),
         })
     }
 }

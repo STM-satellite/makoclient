@@ -3,6 +3,7 @@
 //! [`load`] reads a pack (folder or `.zip`), [`ShaderPack::compile`] turns its programs into WGSL modules that
 //! follow the bindings in [`layout`]. Nothing here touches a GPU.
 
+mod budget;
 mod error;
 pub mod expr;
 mod files;

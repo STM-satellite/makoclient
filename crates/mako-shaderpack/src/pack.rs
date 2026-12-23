@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::budget::{Budget, MAX_OPTIONS, shorten};
 use crate::error::{Fault, ShaderPackError};
 use crate::files::{PackFiles, valid_pack_name};
 use crate::layout::{
@@ -11,7 +12,9 @@ use crate::layout::{
 };
 use crate::lex::lex;
 use crate::options::{Language, OptionDef, scan_options};
-use crate::preprocess::{Preprocessed, preprocess, program_enabled, program_path, property_lines};
+use crate::preprocess::{
+    Preprocessed, preprocess_within, program_enabled, program_path, property_lines,
+};
 use crate::properties::{BlockIds, Properties};
 pub use crate::translate::BufferSettings;
 use crate::translate::{
@@ -284,7 +287,14 @@ pub fn load(packs_dir: &Path, name: &str) -> Result<ShaderPack, ShaderPackError>
     if !files.iter().any(|(path, _)| program_at(path).is_some()) {
         return Err(ShaderPackError::NoPrograms(name.to_owned()));
     }
-    Ok(ShaderPack::new(name, files))
+    let pack = ShaderPack::new(name, files);
+    if pack.options.len() > MAX_OPTIONS {
+        return Err(ShaderPackError::TooLarge {
+            pack: name.to_owned(),
+            what: format!("the list of settings (more than {MAX_OPTIONS})"),
+        });
+    }
+    Ok(pack)
 }
 
 impl ShaderPack {
@@ -330,7 +340,14 @@ impl ShaderPack {
     /// `shaders.properties`; empty if the pack has none.
     pub fn properties(&self, options: &CompileOptions) -> Result<Properties, ShaderPackError> {
         let lines = self.lines("shaders.properties", options)?;
-        Ok(Properties::parse(&lines))
+        let properties = Properties::parse(&lines);
+        match properties.too_large {
+            Some(what) => Err(ShaderPackError::TooLarge {
+                pack: self.name.clone(),
+                what: format!("shaders.properties: {what}"),
+            }),
+            None => Ok(properties),
+        }
     }
 
     /// `block.properties`; empty if the pack has none.
@@ -339,7 +356,16 @@ impl ShaderPack {
     }
 
     /// Translates every program the options leave on. The first error ends it.
+    ///
+    /// This runs on a thread of its own with a 64 MiB stack, whatever thread calls it. The
+    /// checks before naga bound how deeply its parser can recurse; the large stack is there in case one of them
+    /// misses a way, since running out of stack ends the whole process.
     pub fn compile(&self, options: &CompileOptions) -> Result<CompiledPack, ShaderPackError> {
+        on_large_stack(&self.name, || self.compile_here(options))
+    }
+
+    fn compile_here(&self, options: &CompileOptions) -> Result<CompiledPack, ShaderPackError> {
+        let mut budget = Budget::default();
         let properties = self.properties(options)?;
         let mut buffers = BTreeMap::new();
         let mut shadow = ShadowConfig::default();
@@ -357,9 +383,19 @@ impl ShaderPack {
                 continue;
             }
             let source = self
-                .source(program, options)
+                .source(program, options, budget.tokens_left())
                 .map_err(|fault| fault.in_pack(&self.name))?;
             let Some(source) = source else { continue };
+            let (vertex, fragment) = (&source.vertex, &source.fragment);
+            let work = (
+                vertex.work.0.saturating_add(fragment.work.0),
+                vertex.work.1.saturating_add(fragment.work.1),
+            );
+            let held = [vertex, fragment]
+                .iter()
+                .map(|stage| stage.tokens.len() + stage.comments.len())
+                .sum();
+            budget.preprocessed(&self.name, work, held)?;
             read_shadow(&source.fragment, &mut shadow);
             read_noise_resolution(&source.vertex, &mut noise_resolution);
             read_noise_resolution(&source.fragment, &mut noise_resolution);
@@ -383,11 +419,11 @@ impl ShaderPack {
                 overridden: &overridden,
             };
             let mut compiled = self
-                .program(source, &shared, options)
+                .program(source, &shared, options, &mut budget)
                 .map_err(|fault| fault.in_pack(&self.name))?;
             for (binding, path) in overrides {
                 if let Some(png) = pictures.get(path)
-                    && self.reads_picture(&mut compiled, binding, path)
+                    && self.reads_picture(&mut compiled, binding, path, &mut budget)
                 {
                     let known = custom_textures.iter().position(|known| known.path == path);
                     let index = known.unwrap_or(custom_textures.len());
@@ -435,12 +471,20 @@ impl ShaderPack {
     }
 
     /// Whether the program reads the picture at `path` from `binding`, which is not possible for a depth texture.
-    fn reads_picture(&self, program: &mut CompiledProgram, binding: u32, path: &str) -> bool {
+    fn reads_picture(
+        &self,
+        program: &mut CompiledProgram,
+        binding: u32,
+        path: &str,
+        budget: &mut Budget,
+    ) -> bool {
         if program.comparisons.contains(&binding) {
             let name = program.program.name();
             let warning = format!("{path} cannot take the place of a texture that compares depths");
-            log::warn!("shader pack {}: {name}: {warning}", self.name);
-            program.warnings.push(warning);
+            for warning in budget.warnings(vec![shorten(warning)]) {
+                log::warn!("shader pack {}: {name}: {warning}", self.name);
+                program.warnings.push(warning);
+            }
             return false;
         }
         program.textures.contains(&binding)
@@ -465,15 +509,22 @@ impl ShaderPack {
         }
     }
 
-    fn source(&self, program: Program, options: &CompileOptions) -> Result<Option<Source>, Fault> {
+    /// `left` is the preprocessing work that the pack has left, in tokens.
+    fn source(
+        &self,
+        program: Program,
+        options: &CompileOptions,
+        left: usize,
+    ) -> Result<Option<Source>, Fault> {
         let name = program.name();
         let path = |extension| program_path(&self.files, options.dimension, name, extension);
         let Some(fragment) = path("fsh") else {
             return Ok(None);
         };
-        let fragment = preprocess(&self.files, &fragment, &options.options)?;
+        let fragment = preprocess_within(&self.files, &fragment, &options.options, left)?;
+        let left = left.saturating_sub(fragment.work.0);
         let vertex = match path("vsh") {
-            Some(vertex) => preprocess(&self.files, &vertex, &options.options)?,
+            Some(vertex) => preprocess_within(&self.files, &vertex, &options.options, left)?,
             None => {
                 let mut tokens = lex(DEFAULT_VERTEX, 0, 1);
                 // The version line.
@@ -482,6 +533,7 @@ impl ShaderPack {
                     tokens,
                     comments: Vec::new(),
                     files: vec![format!("{name}.vsh")],
+                    work: (0, 0),
                 }
             }
         };
@@ -507,6 +559,7 @@ impl ShaderPack {
         source: Source,
         shared: &Shared,
         options: &CompileOptions,
+        budget: &mut Budget,
     ) -> Result<CompiledProgram, Fault> {
         let name = source.program.name();
         let clamps = shared.clamps(source.program, &source.found.draw_buffers);
@@ -519,9 +572,10 @@ impl ShaderPack {
             overridden: shared.overridden,
         };
         let mut dump = |file: &str, text: &str| self.dump(options, name, file, text);
-        let translated = translate(source.vertex, source.fragment, &settings, &mut dump)?;
+        let translated = translate(source.vertex, source.fragment, &settings, &mut dump, budget)?;
         let mut warnings = source.found.warnings;
         warnings.extend(translated.warnings);
+        let warnings = budget.warnings(warnings);
         for warning in &warnings {
             log::warn!("shader pack {}: {name}: {warning}", self.name);
         }
@@ -550,6 +604,30 @@ impl ShaderPack {
             log::warn!("cannot write {}: {error}", path.display());
         }
     }
+}
+
+/// The stack of the thread that [`ShaderPack::compile`] runs on.
+pub(crate) const TRANSLATE_STACK: usize = 64 * 1024 * 1024;
+
+/// Runs `work` on a new thread with a stack of [`TRANSLATE_STACK`] and waits for it.
+fn on_large_stack<T: Send>(
+    pack: &str,
+    work: impl FnOnce() -> Result<T, ShaderPackError> + Send,
+) -> Result<T, ShaderPackError> {
+    let failed = |source| ShaderPackError::Io {
+        pack: pack.to_owned(),
+        source,
+    };
+    std::thread::scope(|scope| {
+        let worker = std::thread::Builder::new()
+            .name("shader-translate".to_owned())
+            .stack_size(TRANSLATE_STACK)
+            .spawn_scoped(scope, work)
+            .map_err(failed)?;
+        // Only with `panic = "unwind"`: otherwise a panic has ended the process already.
+        let stopped = || failed(std::io::Error::other("the translation stopped"));
+        worker.join().unwrap_or_else(|_| Err(stopped()))
+    })
 }
 
 /// Later programs' settings replace those of earlier ones. But mipmaps are for the program that turns them on, so
@@ -615,6 +693,119 @@ mod tests {
         options: &CompileOptions,
     ) -> Result<CompiledPack, ShaderPackError> {
         ShaderPack::new("test", PackFiles::from_texts(files)).compile(options)
+    }
+
+    /// The cases of the #922 review must end quickly, whatever thread runs them.
+    fn within<T>(limit_secs: u64, work: impl FnOnce() -> T) -> T {
+        let started = std::time::Instant::now();
+        let done = work();
+        let took = started.elapsed();
+        assert!(
+            took < std::time::Duration::from_secs(limit_secs),
+            "took {took:?}"
+        );
+        done
+    }
+
+    #[test]
+    fn the_whole_pack_has_a_token_budget() {
+        // Review item 5: every program includes one file of 1.9 million tokens, which all were kept at once.
+        let big = "a ".repeat(1_900_000);
+        let main = "#version 120\n#include \"/lib/big.glsl\"\nvoid main() {}\n";
+        let mut files = vec![("lib/big.glsl".to_owned(), big)];
+        for program in GBUFFERS
+            .iter()
+            .map(|(name, _)| *name)
+            .chain(["composite", "final"])
+        {
+            files.push((format!("{program}.fsh"), main.to_owned()));
+        }
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let error = within(20, || compile(&files, &CompileOptions::default()));
+        assert!(error.is_err());
+    }
+
+    #[test]
+    fn warnings_are_limited_for_the_whole_pack() -> Result<(), ShaderPackError> {
+        // Review item 6 at the size of a pack: every program has as many warnings as it may have alone.
+        let uniforms: String = (0..400)
+            .map(|n| format!("uniform float unknown{n};\n"))
+            .collect();
+        let main = format!("#version 120\n{uniforms}void main() {{ gl_FragColor = vec4(1.0); }}\n");
+        let names =
+            ["composite", "composite1", "composite2", "final"].map(|name| format!("{name}.fsh"));
+        let files: Vec<(&str, &str)> = names
+            .iter()
+            .map(|name| (name.as_str(), main.as_str()))
+            .collect();
+        let pack = within(20, || compile(&files, &CompileOptions::default()))?;
+        let warnings: Vec<&String> = pack
+            .programs
+            .iter()
+            .flat_map(|program| &program.warnings)
+            .collect();
+        assert_eq!(warnings.len(), crate::budget::MAX_WARNINGS + 1);
+        assert_eq!(
+            warnings.last().map(|warning| warning.as_str()),
+            Some(crate::budget::TOO_MANY_WARNINGS)
+        );
+        assert!(
+            pack.programs
+                .last()
+                .is_some_and(|program| program.warnings.is_empty())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_pack_has_a_limited_number_of_settings() {
+        // Review item 9: no limit on the number of options.
+        let root = std::env::temp_dir().join(format!("mako-options-{}", std::process::id()));
+        let shaders = root.join("many").join("shaders");
+        let made = std::fs::create_dir_all(&shaders).and_then(|()| {
+            let options: String = (0..crate::budget::MAX_OPTIONS + 1)
+                .map(|n| format!("#define O{n} 1 // [0 1]\n"))
+                .collect();
+            std::fs::write(shaders.join("settings.glsl"), options)?;
+            std::fs::write(shaders.join("final.fsh"), "void main() {}")
+        });
+        let loaded = within(20, || load(&root, "many"));
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(made.is_ok());
+        assert!(
+            matches!(loaded, Err(ShaderPackError::TooLarge { .. })),
+            "{loaded:?}"
+        );
+    }
+
+    #[test]
+    fn compiling_runs_on_a_large_stack() -> Result<(), ShaderPackError> {
+        // A backstop for parser depth: a thread with a small stack still compiles on the large one.
+        let files = [("final.fsh", "void main() { gl_FragColor = vec4(1.0); }")];
+        let caller = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                compile(&files, &CompileOptions::default()).map(|pack| pack.programs.len())
+            });
+        let compiled = caller.map_err(|source| ShaderPackError::Io {
+            pack: "test".into(),
+            source,
+        })?;
+        let joined = compiled.join().unwrap_or(Ok(0))?;
+        assert_eq!(joined, 1);
+        let value = on_large_stack("test", || {
+            let mut probe = [0_u8; 32 * 1024 * 1024];
+            probe[probe.len() - 1] = std::hint::black_box(1);
+            Ok(std::hint::black_box(&probe)
+                .iter()
+                .map(|byte| usize::from(*byte))
+                .sum::<usize>())
+        })?;
+        assert_eq!(value, 1);
+        Ok(())
     }
 
     fn names(pack: &CompiledPack) -> Vec<&str> {

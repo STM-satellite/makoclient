@@ -14,6 +14,7 @@ use std::rc::Rc;
 
 use naga::ShaderStage;
 
+use crate::budget::{Budget, shorten, warn};
 use crate::error::{Fault, SourceErrorKind};
 use crate::layout::{
     self, BufferFormat, CustomUniformSlot, CustomUniformType, OutputClamp, ShadowConfig,
@@ -24,6 +25,8 @@ use crate::properties::color_target;
 
 /// naga's parser is recursive, so absurd nesting must not reach it.
 const MAX_NESTING: usize = 64;
+/// See [`check_global_arrays`].
+const MAX_GLOBAL_ARRAYS: usize = 1024;
 const SAMPLE_COORD_ZERO: &str = "vec4(0.0, 0.0, 0.0, 1.0)";
 
 /// Vertex shader of programs that only have a `.fsh`: what fixed-function OpenGL would hand over.
@@ -193,7 +196,7 @@ const ATTRIBUTES: [(&str, &str, &str, u32); 8] = [
 ];
 
 /// Pieces of the header that are only there when the code uses them.
-const HELPERS: [(&str, &str); 11] = [
+const HELPERS: [(&str, &str); 12] = [
     (
         "mako_depth_to_gl",
         "const mat4 mako_depth_to_gl = mat4(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, -1.0, 1.0);\n",
@@ -219,6 +222,11 @@ mat4 mako_texture_matrix(int index) {
     (
         "mako_texel",
         "ivec2 mako_texel(ivec2 at, ivec2 size, float flip) { return ivec2(at.x, flip > 0.5 ? size.y - 1 - at.y : at.y); }\n",
+    ),
+    (
+        // The level once, however deep it is: a pack can read a level with another texelFetch.
+        "mako_texel_fetch",
+        "vec4 mako_texel_fetch(texture2D map, sampler s, ivec2 at, int level, float flip) { return texelFetch(sampler2D(map, s), mako_texel(at, textureSize(sampler2D(map, s), level), flip), level); }\n",
     ),
     (
         "mako_project",
@@ -643,30 +651,61 @@ impl Reader<'_> {
     /// naga parses prefix, assignment and both ternary arms recursively. Equal-precedence
     /// binary operators and postfixes parse in loops, but lower_inner walks their HIR
     /// recursively. Count all operators in a chain plus its deepest operand, not the
-    /// sum of sibling arguments. Keep pending statements across unbraced if/else/loops.
+    /// sum of sibling arguments.
+    ///
+    /// A statement without braces after `if`, `else`, `for`, `while`, `switch` or `do` is parsed inside the
+    /// statement before it, so those stay open until the statement that they control ends, also across the
+    /// `;` in `do x++; while (c);` and in `if (c) x++; else y++;`.
     fn check_nesting(&self) -> Outcome<()> {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        enum Control {
+            If,
+            Else,
+            Loop,
+            /// Before its statement.
+            Do,
+            /// Its statement is over, `while (c);` is not.
+            DoTail,
+        }
         #[derive(Default)]
         struct Level {
             operators: usize,
             operand: usize,
             conditional: bool,
             sibling: usize,
-            controls: usize,
+            /// Controls whose statement has not ended yet.
+            controls: Vec<Control>,
         }
         impl Level {
             fn depth(&self) -> usize {
                 self.sibling
-                    .max(self.controls + self.operators + self.operand)
+                    .max(self.controls.len() + self.operators + self.operand)
             }
 
-            fn finish(&mut self, keep_controls: bool) {
-                // A following argument/statement starts afresh, but on closing the
-                // group its parent still needs the maximum over *all* siblings.
-                *self = Self {
-                    sibling: self.depth(),
-                    controls: if keep_controls { self.controls } else { 0 },
-                    ..Self::default()
-                };
+            /// A following argument or statement starts afresh, but on closing the group its
+            /// parent still needs the maximum over *all* siblings.
+            fn finish(&mut self) {
+                self.sibling = self.depth();
+                self.operators = 0;
+                self.operand = 0;
+                self.conditional = false;
+            }
+
+            /// A statement ended: so did the controls it was the statement of, and their own.
+            fn end_statement(&mut self, before_else: bool) {
+                self.finish();
+                while let Some(control) = self.controls.last_mut() {
+                    match control {
+                        Control::If if before_else => break,
+                        Control::Do => {
+                            *control = Control::DoTail;
+                            break;
+                        }
+                        _ => {
+                            self.controls.pop();
+                        }
+                    }
+                }
             }
         }
         let mut parents = Vec::new();
@@ -679,10 +718,14 @@ impl Reader<'_> {
                     if text == "[" || (text == "(" && self.is(index.wrapping_sub(1), ")")) {
                         level.operators += 1;
                     }
-                    parents.push((text, std::mem::take(&mut level)));
+                    // A block is a statement; braces of a struct or a list of values are not.
+                    let before = index.checked_sub(1).map_or("", |before| self.text(before));
+                    let block = text == "{"
+                        && matches!(before, "" | ")" | "else" | "do" | ";" | "{" | "}" | ":");
+                    parents.push((text, block, std::mem::take(&mut level)));
                 }
                 ")" | "]" | "}" => {
-                    let Some((open, mut parent)) = parents.pop() else {
+                    let Some((open, block, mut parent)) = parents.pop() else {
                         return self.unsupported(index, "unmatched closing bracket");
                     };
                     if !matches!((open, text), ("(", ")") | ("[", "]") | ("{", "}")) {
@@ -690,19 +733,27 @@ impl Reader<'_> {
                     }
                     parent.operand = parent.operand.max(level.depth() + 1);
                     level = parent;
-                    if text == "}" {
-                        level.finish(self.is(index + 1, "else"));
+                    if block {
+                        level.end_statement(self.is(index + 1, "else"));
                     }
                 }
-                ";" => level.finish(self.is(index + 1, "else")),
+                ";" => level.end_statement(self.is(index + 1, "else")),
                 // The middle arm of ?: is itself a comma expression, so a comma
                 // there must not let a chain of nested ternaries reset its depth.
-                "," if !level.conditional => level.finish(true),
+                "," if !level.conditional => level.finish(),
                 "?" => {
                     level.conditional = true;
                     level.operators += 1;
                 }
-                "if" | "while" | "for" | "do" | "switch" | "else" => level.controls += 1,
+                "if" => level.controls.push(Control::If),
+                "for" | "switch" => level.controls.push(Control::Loop),
+                "while" if level.controls.last() == Some(&Control::DoTail) => {}
+                "while" => level.controls.push(Control::Loop),
+                "do" => level.controls.push(Control::Do),
+                "else" => match level.controls.last_mut() {
+                    Some(control @ Control::If) => *control = Control::Else,
+                    _ => level.controls.push(Control::Else),
+                },
                 "#" | "##" | "\\" => {
                     return self.unsupported(index, "unexpected preprocessor token");
                 }
@@ -729,6 +780,27 @@ impl Reader<'_> {
         }
         if !parents.is_empty() {
             return self.unsupported(self.tokens.len(), "unclosed bracket");
+        }
+        Ok(())
+    }
+
+    /// naga follows a struct into the structs it holds recursively, so chains of them must be short.
+    fn check_structs(&self) -> Outcome<()> {
+        let mut depths: HashMap<&str, usize> = HashMap::new();
+        let mut index = 0;
+        while index < self.tokens.len() {
+            if !(self.is(index, "struct") && self.is_ident(index + 1) && self.is(index + 2, "{")) {
+                index += 1;
+                continue;
+            }
+            let end = self.after_group(index + 2, self.tokens.len());
+            let members = (index + 3..end).filter_map(|at| depths.get(self.text(at)));
+            let depth = members.max().map_or(1, |deepest| deepest + 1);
+            if depth > MAX_NESTING {
+                return self.unsupported(index + 1, "structs are nested too deeply");
+            }
+            depths.insert(self.text(index + 1), depth);
+            index = end;
         }
         Ok(())
     }
@@ -971,8 +1043,9 @@ fn link(
             continue;
         }
         let Some((from, source)) = written.get(name) else {
-            let message = format!("the vertex shader does not write \"{name}\", so it is 0");
-            warnings.push(message);
+            warn(warnings, || {
+                format!("the vertex shader does not write \"{name}\", so it is 0")
+            });
             continue;
         };
         let ty = fragment.text(found.ty);
@@ -1107,9 +1180,31 @@ struct Rewriter<'a> {
     epilogue: String,
     has_main: bool,
     warnings: Vec<String>,
+    /// The constants that hold array sizes which several names share, by where the size starts.
+    sizes: HashMap<usize, String>,
 }
 
 impl Rewriter<'_> {
+    /// For `type[size] a, b, c`: a constant for `size`, made the first time, so that its tokens are written once
+    /// and not once for each name.
+    fn shared_size(&mut self, array: Range<usize>, rewrite: bool) -> Outcome<String> {
+        if let Some(name) = self.sizes.get(&array.start) {
+            return Ok(name.clone());
+        }
+        let name = format!("mako_size_{}", array.start);
+        let at = array.start;
+        self.raw(at, &format!("const int {name} = int(("));
+        let inside = array.start + 1..array.end.saturating_sub(1);
+        if rewrite {
+            self.rewrite(inside)?;
+        } else {
+            inside.for_each(|index| self.copy(index));
+        }
+        self.raw(at, "));");
+        self.sizes.insert(array.start, name.clone());
+        Ok(name)
+    }
+
     fn raw(&mut self, at: usize, text: &str) {
         if let Some(at) = self.reader.at(at) {
             self.out.push(Token::new(Kind::Raw, text, at));
@@ -1211,8 +1306,21 @@ impl Rewriter<'_> {
         if unsized_array || braces || found.iter().all(|(.., value)| value.is_empty()) {
             return Ok(false);
         }
+        // `type[size]` before the names is theirs together.
+        let size = start + 1..first;
+        let shared = found.len() > 1 && self.reader.is(size.start, "[") && size.len() > 3;
+        let size = match shared {
+            true => Some(self.shared_size(size, true)?),
+            false => None,
+        };
         for (name, array, value) in found {
-            self.rewrite(start..first)?;
+            match &size {
+                Some(size) => {
+                    self.rewrite(start..start + 1)?;
+                    self.raw(start, &format!("[{size}]"));
+                }
+                None => self.rewrite(start..first)?,
+            }
             self.name(name);
             self.rewrite(name + 1..array)?;
             self.raw(name, ";");
@@ -1259,9 +1367,16 @@ impl Rewriter<'_> {
 
     /// A private global, which starts as 0.
     fn private(&mut self, found: &Declaration, declarator: &Declarator) {
+        let array = declarator.array.clone();
+        // `[n]` is as short as the name of a constant.
+        let shared = array.start < declarator.name && array.len() > 3;
+        let size = shared.then(|| self.shared_size(array.clone(), false));
         self.copy(found.ty);
         self.name(declarator.name);
-        declarator.array.clone().for_each(|index| self.copy(index));
+        match size {
+            Some(Ok(size)) => self.raw(array.start, &format!("[{size}]")),
+            _ => array.for_each(|index| self.copy(index)),
+        }
     }
 
     fn uniform(
@@ -1304,9 +1419,9 @@ impl Rewriter<'_> {
                 }
             }
         } else {
-            self.warnings.push(format!(
-                "the uniform \"{name}\" is not supported, so it is 0"
-            ));
+            warn(&mut self.warnings, || {
+                format!("the uniform \"{name}\" is not supported, so it is 0")
+            });
             self.private(found, declarator);
             self.rewrite(declarator.value.clone())?;
             self.raw(declarator.name, ";");
@@ -1326,9 +1441,9 @@ impl Rewriter<'_> {
         let known = ATTRIBUTES.iter().position(|(known, ..)| **known == **name);
         let known = known.and_then(|index| Some((index, ATTRIBUTES.get(index)?)));
         let Some((index, (_, from, input, _))) = known else {
-            self.warnings.push(format!(
-                "the attribute \"{name}\" is not supported, so it is 0"
-            ));
+            warn(&mut self.warnings, || {
+                format!("the attribute \"{name}\" is not supported, so it is 0")
+            });
             self.private(found, declarator);
             self.raw(declarator.name, ";");
             return Ok(());
@@ -1706,15 +1821,15 @@ impl Rewriter<'_> {
                     .reader
                     .unsupported(at, "texelFetch cannot read a sampler2DShadow");
             };
-            self.raw(at, &format!("mako_texel_{texture}(mako_texel("));
+            // Each argument once, so that nested reads do not double the code.
+            self.raw(at, &format!("mako_texel_flipped_{texture}("));
             self.wrapped(at, "(", arg(1), "", ")")?;
             if call.offset {
                 self.wrapped(at, "+ ivec2(", arg(3), "", ")")?;
             }
-            self.raw(at, &format!(", textureSize({source},"));
-            self.wrapped(at, "int(", arg(2), "0", "))")?;
+            self.wrapped(at, ", int(", arg(2), "0", ")")?;
             self.raw(at, &format!(", {})", from.flip));
-            return self.wrapped(at, ", int(", arg(2), "0", "))");
+            return Ok(());
         }
         let scalar = compare.scalar && !call.shadow;
         // The texture's own functions return vectors, those for parameters a float.
@@ -1777,6 +1892,19 @@ impl Rewriter<'_> {
             (_, false) => (arg(2), None),
         };
         let vertex = self.reader.stage == ShaderStage::Vertex;
+        let flips = from.flip != "0.0";
+        if fetch && flips {
+            // A helper, so that the level is there once and not also in the size of the target.
+            let (texture, sampler) = (&from.texture, &from.sampler);
+            self.raw(at, &format!("mako_texel_fetch({texture}, {sampler},"));
+            self.wrapped(at, "(", arg(1), "", ")")?;
+            if let Some(offset) = offset {
+                self.wrapped(at, "+ ivec2(", Some(offset), "", ")")?;
+            }
+            self.wrapped(at, ", int(", level, "0", ")")?;
+            self.raw(at, &format!(", {})", from.flip));
+            return Ok(());
+        }
         let name = match call.kind {
             CallKind::Fetch => "texelFetch",
             CallKind::Grad => "textureGrad",
@@ -1784,9 +1912,8 @@ impl Rewriter<'_> {
             _ => "textureLod",
         };
         self.raw(at, &format!("{name}({source},"));
-        let flips = from.flip != "0.0";
         if flips {
-            self.raw(at, if fetch { "mako_texel(" } else { "mako_uv(" });
+            self.raw(at, "mako_uv(");
         }
         self.wrapped(
             at,
@@ -1801,10 +1928,6 @@ impl Rewriter<'_> {
             if !fetch {
                 self.raw(at, &format!("/ vec2(textureSize({source}, 0))"));
             }
-        }
-        if fetch && flips {
-            self.raw(at, &format!(", textureSize({source},"));
-            self.wrapped(at, "int(", level.clone(), "0", "))")?;
         }
         if flips {
             self.raw(at, &format!(", {})", from.flip));
@@ -1922,7 +2045,21 @@ impl Rewriter<'_> {
     }
 
     fn header(&self, body: &str) -> String {
-        let mut shadows: String = self.compared().map(shadow_helpers).collect();
+        let mut shadows = String::new();
+        for name in self.compared() {
+            shadows += &shadow_helpers(name);
+            let flipped = format!("mako_texel_flipped_{name}");
+            if body.contains(&flipped) {
+                // texelFetch with the level once, however deep it is.
+                shadows += &format!(
+                    "vec4 {flipped}(ivec2 at, int level, float flip) {{
+    ivec2 size = textureSize(sampler2DShadow(mako_tex_{name}, mako_shadow_cmp_sampler), level);
+    return mako_texel_{name}(mako_texel(at, size, flip), level);
+}}
+"
+                );
+            }
+        }
         if !shadows.is_empty() || body.contains("mako_compare(") {
             shadows.insert_str(0, &compare_helper(self.reader.stage == ShaderStage::Vertex));
         }
@@ -2022,14 +2159,164 @@ struct Stage {
     warnings: Vec<String>,
 }
 
-/// The items as they are, unless a prototype takes a shadow sampler. naga only learns from a function's body that
-/// it compares, so then the prototypes go and each function comes after those it calls.
-fn item_order<'a>(reader: &Reader, items: &'a [Item]) -> Vec<&'a Item> {
-    let shadow = |item: &Item| {
-        let mut tokens = item.range.clone();
-        item.kind == ItemKind::Prototype && tokens.any(|at| reader.is(at, "sampler2DShadow"))
-    };
-    if !items.iter().any(shadow) {
+/// The name of a function or prototype and the number of its parameters.
+fn signature<'a>(reader: &'a Reader, item: &Item) -> Option<(&'a str, usize, usize)> {
+    let open = item.range.clone().find(|at| reader.is(*at, "("))?;
+    let name = reader.text(open.checked_sub(1)?);
+    let close = reader.after_group(open, item.range.end);
+    let mut parameters = 0;
+    let mut depth = 0_usize;
+    for at in open + 1..close.saturating_sub(1) {
+        match reader.text(at) {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => depth = depth.saturating_sub(1),
+            "," if depth == 0 => parameters += 1,
+            "void" if at == open + 1 && close == open + 3 => return Some((name, 0, close)),
+            _ if parameters == 0 => parameters = 1,
+            _ => {}
+        }
+    }
+    Some((name, parameters, close))
+}
+
+/// naga takes time that grows with the square of the number of global array declarations (20,000 take 20 s),
+/// so a stage may only have [`MAX_GLOBAL_ARRAYS`]. The six packs we test with have 8 at most.
+fn check_global_arrays(reader: &Reader, items: &[Item]) -> Outcome<()> {
+    let mut arrays = 0_usize;
+    for item in items.iter().filter(|item| item.kind == ItemKind::Other) {
+        // `type[n] a, b` can become a declaration of its own for each name, so then each name counts.
+        let (mut brackets, mut names, mut depth) = (0_usize, 1_usize, 0_usize);
+        for at in item.range.clone() {
+            match reader.text(at) {
+                "[" if depth == 0 => {
+                    brackets += 1;
+                    depth += 1;
+                }
+                "," if depth == 0 => names += 1,
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+        if brackets > 0 {
+            arrays = arrays.saturating_add(brackets).saturating_add(names - 1);
+        }
+        if arrays > MAX_GLOBAL_ARRAYS {
+            return reader.unsupported(item.range.start, "there are too many global arrays");
+        }
+    }
+    Ok(())
+}
+
+/// GLSL has no recursion, and naga panics on it, so a function that calls itself, directly or through others,
+/// is an error before naga sees it. Functions are told apart by name and number of parameters. Calls to
+/// overloads with as many parameters are left out here; [`check_calls`] finds what they do in naga's module.
+fn check_recursion(reader: &Reader, items: &[Item]) -> Outcome<()> {
+    let mut nodes: HashMap<(&str, usize), Vec<usize>> = HashMap::new();
+    let mut names: HashSet<&str> = HashSet::new();
+    let mut bodies = Vec::new();
+    for item in items.iter().filter(|item| item.kind != ItemKind::Other) {
+        let Some((name, parameters, close)) = signature(reader, item) else {
+            continue;
+        };
+        names.insert(name);
+        if item.kind == ItemKind::Function {
+            nodes
+                .entry((name, parameters))
+                .or_default()
+                .push(bodies.len());
+            bodies.push((name, item.range.start, close..item.range.end));
+        }
+    }
+    // The functions each one calls, by node.
+    let mut calls: Vec<Vec<usize>> = vec![Vec::new(); bodies.len()];
+    for (caller, (_, _, body)) in bodies.iter().enumerate() {
+        // An open bracket, the function it calls if any, and how many arguments it has so far.
+        let mut open: Vec<(Option<&str>, usize)> = Vec::new();
+        for at in body.clone() {
+            let text = reader.text(at);
+            if !matches!(text, ")" | "]" | "}" | ",")
+                && let Some((_, arguments)) = open.last_mut()
+            {
+                *arguments = (*arguments).max(1);
+            }
+            match text {
+                "(" => {
+                    let before = at.checked_sub(1).map(|before| reader.text(before));
+                    let callee = before.filter(|before| names.contains(before));
+                    open.push((callee, 0));
+                }
+                "[" | "{" => open.push((None, 0)),
+                ")" | "]" | "}" => {
+                    if let Some((Some(callee), arguments)) = open.pop() {
+                        // Overloads with as many parameters need the types of the arguments to tell apart, so
+                        // those calls are left to the check of naga's module.
+                        let called = nodes
+                            .get(&(callee, arguments))
+                            .filter(|called| called.len() == 1);
+                        let list = calls.get_mut(caller);
+                        if let Some((called, list)) = called.zip(list) {
+                            list.extend(called);
+                        }
+                    }
+                }
+                "," => {
+                    if let Some((_, arguments)) = open.last_mut() {
+                        *arguments += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    // Depth-first without recursion: 0 not seen, 1 on the path, 2 done.
+    let mut state = vec![0_u8; bodies.len()];
+    for start in 0..bodies.len() {
+        if state.get(start) != Some(&0) {
+            continue;
+        }
+        let mut stack = vec![(start, 0_usize)];
+        if let Some(first) = state.get_mut(start) {
+            *first = 1;
+        }
+        while let Some((node, next)) = stack.last_mut() {
+            let node = *node;
+            let Some(&called) = calls.get(node).and_then(|calls| calls.get(*next)) else {
+                if let Some(done) = state.get_mut(node) {
+                    *done = 2;
+                }
+                stack.pop();
+                continue;
+            };
+            *next += 1;
+            match state.get(called) {
+                Some(1) => {
+                    let (name, at) = bodies
+                        .get(called)
+                        .map_or(("a function", 0), |(name, at, _)| (*name, *at));
+                    let message =
+                        format!("\"{name}\" calls itself, and GLSL does not allow recursion");
+                    return Err(reader.fault(SourceErrorKind::Validate, at, message));
+                }
+                Some(0) => {
+                    if let Some(seen) = state.get_mut(called) {
+                        *seen = 1;
+                    }
+                    stack.push((called, 0));
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The items as they are, unless there are prototypes. Then the prototypes go and each function comes after
+/// those it calls, since naga needs that order: its validator panics on a call to a function that comes later,
+/// which a prototype allows. naga also only learns from a function's body whether a sampler parameter compares.
+/// Functions keep the order of the file where they can, so overloads that call each other stay as they are.
+fn item_order<'a>(items: &'a [Item], reader: &Reader) -> Vec<&'a Item> {
+    if !items.iter().any(|item| item.kind == ItemKind::Prototype) {
         return items.iter().collect();
     }
     let mut functions: HashMap<&str, Vec<usize>> = HashMap::new();
@@ -2107,8 +2394,9 @@ fn rewrite_stage(
         epilogue: String::new(),
         has_main: false,
         warnings: Vec::new(),
+        sizes: HashMap::new(),
     };
-    for item in item_order(&this.reader, items) {
+    for item in item_order(items, &this.reader) {
         this.item(item)?;
     }
     if !this.has_main {
@@ -2180,6 +2468,39 @@ fn causes(error: &dyn std::error::Error) -> String {
     text
 }
 
+/// naga's validator indexes the functions a function calls by handle, and panics on a callee that does not come
+/// before its caller, which every cycle of calls has. So that is an error here, after parsing and before
+/// validation. The name of the function that is called too early, if there is one.
+fn check_calls(module: &naga::Module) -> Option<(String, naga::Span)> {
+    for (caller, function) in module.functions.iter() {
+        let mut blocks = vec![&function.body];
+        while let Some(block) = blocks.pop() {
+            for statement in block.iter() {
+                match statement {
+                    naga::Statement::Call { function, .. }
+                        if function.index() >= caller.index() =>
+                    {
+                        let called = module.functions.try_get(*function).ok();
+                        let name = called.and_then(|called| called.name.clone());
+                        let span = module.functions.get_span(caller);
+                        return Some((name.unwrap_or_else(|| "a function".to_owned()), span));
+                    }
+                    naga::Statement::Block(block) => blocks.push(block),
+                    naga::Statement::If { accept, reject, .. } => blocks.extend([accept, reject]),
+                    naga::Statement::Switch { cases, .. } => {
+                        blocks.extend(cases.iter().map(|case| &case.body));
+                    }
+                    naga::Statement::Loop {
+                        body, continuing, ..
+                    } => blocks.extend([body, continuing]),
+                    _ => {}
+                }
+            }
+        }
+    }
+    None
+}
+
 fn to_wgsl(stage: &Stage, kind: ShaderStage, files: &[String]) -> Outcome<String> {
     let place = |span: naga::Span| -> Option<(u32, u32)> {
         let start = span.to_range()?.start.min(stage.glsl.len());
@@ -2212,6 +2533,12 @@ fn to_wgsl(stage: &Stage, kind: ShaderStage, files: &[String]) -> Outcome<String
             });
         fault(SourceErrorKind::Parse, message, place)
     })?;
+    if let Some((name, span)) = check_calls(&module) {
+        let message = format!(
+            "\"{name}\" calls itself, directly or through other functions; GLSL does not allow recursion"
+        );
+        return Err(fault(SourceErrorKind::Validate, message, place(span)));
+    }
     for entry in &mut module.entry_points {
         entry.name = match kind {
             ShaderStage::Vertex => layout::VERTEX_ENTRY,
@@ -2283,14 +2610,17 @@ impl BufferSettings {
     }
 }
 
-/// The name and the value of every `const type name = value;`.
+/// The name and the value of every `const type name = value;`. A value also ends at the next `const`, which
+/// cannot be in it, so that no token is looked at for more than one constant.
 fn constants(tokens: &[Token]) -> impl Iterator<Item = (&str, &[Token])> {
     let starts = tokens.iter().enumerate().filter(|(_, t)| t.is("const"));
     starts.filter_map(|(at, _)| {
         let [name, equals, value @ ..] = tokens.get(at + 2..)? else {
             return None;
         };
-        let end = value.iter().position(|token| token.is(";"));
+        let end = value
+            .iter()
+            .position(|token| token.is(";") || token.is("const"));
         let value = value.get(..end.unwrap_or(value.len()))?;
         (equals.is("=") && !value.is_empty()).then_some((&*name.text, value))
     })
@@ -2554,18 +2884,20 @@ pub(crate) fn directives(
         let Some(list) = list else { continue };
         let mut draws = Vec::new();
         let mut attachments = Vec::new();
-        let mut warnings = Vec::new();
+        // Each buffer once, however often the list names it.
+        let mut dropped = BTreeSet::new();
         for name in &list {
             let buffer = name.parse::<u8>().ok();
             if let Some(buffer) = buffer.filter(|n| drop_unbacked && u32::from(*n) >= buffers) {
-                attachments.push(None);
-                warnings.push(format!(
-                    "there is no buffer {buffer} to draw to, so \"{text}\" goes without it"
-                ));
+                // gl_FragData has no more places than draw buffers, so later ones have none to keep.
+                if attachments.len() < layout::MAX_DRAW_BUFFERS {
+                    attachments.push(None);
+                }
+                dropped.insert(buffer);
                 continue;
             }
             let buffer = buffer.filter(|n| u32::from(*n) < buffers);
-            let room = draws.len() < layout::MAX_DRAW_BUFFERS;
+            let room = attachments.len() < layout::MAX_DRAW_BUFFERS;
             match buffer.filter(|buffer| room && !draws.contains(buffer)) {
                 Some(buffer) => {
                     attachments.push(Some(draws.len() as u8));
@@ -2580,14 +2912,28 @@ pub(crate) fn directives(
                             .cloned()
                             .unwrap_or_default(),
                         line: Some(comment.line),
-                        message: format!("cannot draw to the buffers in \"{text}\""),
+                        message: format!(
+                            "cannot draw to the buffers in \"{}\"",
+                            shorten(text.to_owned())
+                        ),
                     });
                 }
             }
         }
         found.draw_buffers = draws;
         found.attachments = attachments;
-        found.warnings = warnings;
+        found.warnings.clear();
+        if !dropped.is_empty() {
+            let dropped: Vec<String> = dropped.iter().map(u8::to_string).collect();
+            let missing = match dropped.as_slice() {
+                [one] => format!("there is no buffer {one}"),
+                _ => format!("there are no buffers {}", dropped.join(", ")),
+            };
+            let quoted = shorten(text.to_owned());
+            found.warnings.push(shorten(format!(
+                "{missing} to draw to, so \"{quoted}\" goes without it"
+            )));
+        }
     }
     read_settings(&source.tokens, &mut found.settings);
     Ok(found)
@@ -2627,6 +2973,7 @@ pub(crate) fn translate(
     mut fragment: Preprocessed,
     options: &TranslateOptions,
     dump: &mut dyn FnMut(&str, &str),
+    budget: &mut Budget,
 ) -> Result<Translated, Fault> {
     name_legacy_varyings(&mut vertex.tokens, ShaderStage::Vertex);
     name_legacy_varyings(&mut fragment.tokens, ShaderStage::Fragment);
@@ -2642,8 +2989,14 @@ pub(crate) fn translate(
     };
     vertex_reader.check_nesting()?;
     fragment_reader.check_nesting()?;
+    vertex_reader.check_structs()?;
+    fragment_reader.check_structs()?;
     let vertex_items = vertex_reader.items()?;
     let fragment_items = fragment_reader.items()?;
+    check_recursion(&vertex_reader, &vertex_items)?;
+    check_recursion(&fragment_reader, &fragment_items)?;
+    check_global_arrays(&vertex_reader, &vertex_items)?;
+    check_global_arrays(&fragment_reader, &fragment_items)?;
     let mut warnings = Vec::new();
     let links = link(
         (&vertex_reader, &vertex_items),
@@ -2657,7 +3010,16 @@ pub(crate) fn translate(
         ],
         options.shadow,
     );
+    let too_large = |files: &[String]| Fault {
+        kind: SourceErrorKind::Unsupported,
+        file: files.first().cloned().unwrap_or_default(),
+        line: None,
+        message: "the translated code of the pack is too large".to_owned(),
+    };
     let vertex_stage = rewrite_stage(vertex_reader, &vertex_items, &links, &shadows, &[], options)?;
+    budget
+        .output(vertex_stage.glsl.len())
+        .ok_or_else(|| too_large(&vertex.files))?;
     dump("vsh.glsl", &vertex_stage.glsl);
     let fragment_stage = rewrite_stage(
         fragment_reader,
@@ -2667,10 +3029,19 @@ pub(crate) fn translate(
         options.attachments,
         options,
     )?;
+    budget
+        .output(fragment_stage.glsl.len())
+        .ok_or_else(|| too_large(&fragment.files))?;
     dump("fsh.glsl", &fragment_stage.glsl);
     let vertex_wgsl = to_wgsl(&vertex_stage, ShaderStage::Vertex, &vertex.files)?;
+    budget
+        .output(vertex_wgsl.len())
+        .ok_or_else(|| too_large(&vertex.files))?;
     dump("vsh.wgsl", &vertex_wgsl);
     let fragment_wgsl = to_wgsl(&fragment_stage, ShaderStage::Fragment, &fragment.files)?;
+    budget
+        .output(fragment_wgsl.len())
+        .ok_or_else(|| too_large(&fragment.files))?;
     dump("fsh.wgsl", &fragment_wgsl);
     let textures = vertex_stage.textures.union(&fragment_stage.textures);
     let textures: BTreeSet<u32> = textures.map(|texture| texture.binding).collect();
@@ -2724,6 +3095,206 @@ mod tests {
             let error = failure(fragment(&source));
             assert!(error.contains("nested too deeply"), "{op}: {error}");
         }
+    }
+
+    /// A source that takes long or much memory must still end quickly: these run on a default test thread.
+    fn quick(source: &str) -> Result<Built, String> {
+        let started = std::time::Instant::now();
+        let built = fragment(source);
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_secs(10), "took {took:?}");
+        built
+    }
+
+    #[test]
+    fn unbraced_do_while_else_chains_are_nested() {
+        // Review item 1, exactly; the count used to start again at `x++;`.
+        let chain = "if (x>0.0) do x++; while (x<1.0) else ".repeat(50_000);
+        let error = failure(quick(&format!(
+            "void main() {{ float x = 0.0; {chain} x = 1.0; }}"
+        )));
+        assert!(error.contains("nested too deeply"), "{error}");
+        // The valid form, with the `;` after `while`, and else-if chains.
+        let chain = "if (x>0.0) do x++; while (x<1.0); else ".repeat(50_000);
+        let error = failure(quick(&format!(
+            "void main() {{ float x = 0.0; {chain} x = 1.0; }}"
+        )));
+        assert!(error.contains("nested too deeply"), "{error}");
+        let chain = "if (x<0.0) x = 1.0; else ".repeat(50_000);
+        let error = failure(quick(&format!(
+            "void main() {{ float x = 0.0; {chain} x = 1.0; }}"
+        )));
+        assert!(error.contains("nested too deeply"), "{error}");
+        // What real packs write still goes through.
+        let fine = "void main() { float x = 0.0; int i = 0;
+            do x++; while (x < 1.0);
+            do { x++; } while (x < 2.0);
+            if (x < 0.0) x = 1.0; else if (x < 1.0) x = 2.0; else if (x < 2.0) x = 3.0; else x = 4.0;
+            for (i = 0; i < 4; i++) if (x > 1.0) x -= 1.0; else break;
+            while (x > 8.0) x *= 0.5;
+            gl_FragColor = vec4(x); }";
+        if let Err(error) = quick(fine) {
+            panic!("{error}");
+        }
+    }
+
+    #[test]
+    fn recursion_is_an_error_before_naga() {
+        // Review item 2, exactly: naga's validator panicked on it.
+        let error = failure(quick(
+            "void g(); void f(){g();} void g(){f();} void main(){f();}",
+        ));
+        assert!(error.contains("GLSL does not allow recursion"), "{error}");
+        for source in [
+            "float f(float y) { return f(y); } void main() { gl_FragColor = vec4(f(1.0)); }",
+            "float b(float y); float c(float y); float a(float y) { return b(y); }
+             float b(float y) { return c(y); } float c(float y) { return a(y) + 1.0; }
+             void main() { gl_FragColor = vec4(a(1.0)); }",
+        ] {
+            let error = failure(quick(source));
+            assert!(error.contains("GLSL does not allow recursion"), "{error}");
+        }
+        // Overloads with as many parameters need their types to tell apart. Without the prototype, which goes so
+        // that naga gets the functions in the order it needs, one of them is called before it exists.
+        let overloads = "float h(float y); vec2 h(vec2 y) { return vec2(h(y.x), h(y.y)); }
+             float h(float y) { return h(vec2(y)).x; } void main() { gl_FragColor = vec4(h(1.0)); }";
+        assert!(quick(overloads).is_err());
+        // Prototypes in another order than the functions are fine.
+        let forward = "void a(); void b(); float y = 0.0; void a() { b(); } void b() { y = 1.0; }
+            void main() { a(); gl_FragColor = vec4(y); }";
+        if let Err(error) = quick(forward) {
+            panic!("{error}");
+        }
+        // Overloads that call each other one way, as MakeUp's colour functions do, are fine.
+        let overloads = "float s(float c) { return c * c; }
+            vec3 s(vec3 c) { return vec3(s(c.r), s(c.g), s(c.b)); }
+            void main() { gl_FragColor = vec4(s(vec3(0.5)), 1.0); }";
+        assert!(quick(overloads).is_ok());
+    }
+
+    #[test]
+    fn long_struct_chains_are_an_error() {
+        // Review item 3.
+        let mut source = "struct S0{float x;};".to_owned();
+        for n in 1..10_000 {
+            source += &format!("struct S{n}{{S{} x;}};", n - 1);
+        }
+        source += "void main() { gl_FragColor = vec4(1.0); }";
+        let error = failure(quick(&source));
+        assert!(error.contains("structs are nested too deeply"), "{error}");
+        let short = "struct A { float x; }; struct B { A a; A b[2]; }; struct C { B b; };
+            void main() { C c; c.b.a.x = 1.0; gl_FragColor = vec4(c.b.a.x); }";
+        assert!(quick(short).is_ok());
+    }
+
+    #[test]
+    fn nested_texel_fetch_levels_are_written_once() -> Result<(), String> {
+        // Review item 4: the level of a flipped target was written twice, so each level doubled the code.
+        let read = |depth: usize, call: &str| {
+            let mut level = "0".to_owned();
+            for _ in 0..depth {
+                level = call.replace("LEVEL", &level);
+            }
+            format!(
+                "#version 130\nuniform sampler2D colortex0;\nvoid main() {{ gl_FragColor = vec4(float({level})); }}"
+            )
+        };
+        for call in [
+            "int(texelFetch(colortex0, ivec2(0), LEVEL).x)",
+            "int(texelFetchOffset(colortex0, ivec2(0), LEVEL, ivec2(1)).x)",
+        ] {
+            let one = quick(&read(1, call))?.glsl.len();
+            let two = quick(&read(2, call))?.glsl.len();
+            let sixteen = quick(&read(16, call))?.glsl.len();
+            // Linear: every level adds as much as the first.
+            assert!(
+                sixteen <= one + 15 * (two - one) + 64,
+                "{call}: {one} {two} {sixteen}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_shared_array_size_is_written_once() -> Result<(), String> {
+        // Review item 7: `type[size] a, b, …` wrote the size again for each name. 1,000 names, so that the
+        // limit on global arrays below does not end it first: 12 MB of code before.
+        let size = format!("({}1)", "0, ".repeat(4_000));
+        let names: Vec<String> = (0..1_000).map(|n| format!("u{n}")).collect();
+        for declaration in [
+            format!("uniform float[{size}] {};", names.join(", ")),
+            format!(
+                "float[{size}] {};",
+                names
+                    .iter()
+                    .map(|n| format!("{n} = float[1](1.0)"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        ] {
+            let source = format!("{declaration} void main() {{ gl_FragColor = vec4(1.0); }}");
+            // naga does not take a comma in a constant; an error has the code after its first line.
+            let written = match quick(&source) {
+                Ok(built) => built.glsl.len(),
+                Err(error) => error.len(),
+            };
+            assert!(written < 500_000, "{written} bytes");
+        }
+        // naga's time grows with the square of the global arrays, so their number is limited.
+        let arrays: String = (0..2_000).map(|n| format!("float u{n}[2];")).collect();
+        let names: Vec<String> = (0..2_000).map(|n| format!("u{n}")).collect();
+        let shared = format!("uniform float[2] {};", names.join(", "));
+        for arrays in [arrays, shared] {
+            let source = format!("{arrays} void main() {{ gl_FragColor = vec4(1.0); }}");
+            let error = failure(quick(&source));
+            assert!(error.contains("too many global arrays"), "{error}");
+        }
+        let size = "float[2] a, b; uniform float[1 + 1] c, d; void main() { a[1] = 1.0; gl_FragColor = vec4(a[1] + c[1]); }";
+        let built = quick(size)?;
+        assert_eq!(
+            built.glsl.matches("mako_size_").count(),
+            3,
+            "{}",
+            built.glsl
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn constants_without_a_semicolon_are_read_in_linear_time() {
+        // Review item 10.
+        let tokens = lex(&"const float a = 1.0 ".repeat(100_000), 0, 1);
+        let started = std::time::Instant::now();
+        assert_eq!(constants(&tokens).count(), 100_000);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        let tokens = lex("const int a = 1 const int b = 2;", 0, 1);
+        let values: Vec<_> = constants(&tokens).collect();
+        assert_eq!(values.len(), 2);
+        assert!(values.iter().all(|(_, value)| value.len() == 1));
+    }
+
+    #[test]
+    fn a_long_drawbuffers_list_makes_one_short_warning() -> Result<(), String> {
+        // Review item 6, in a shadow program, which leaves out buffers it does not have.
+        let files = PackFiles::from_texts(&[
+            ("a.vsh", "void main() { gl_Position = ftransform(); }"),
+            (
+                "a.fsh",
+                &format!(
+                    "/* DRAWBUFFERS:{} */ void main() {{ gl_FragData[0] = vec4(1.0); }}",
+                    "9".repeat(60_000)
+                ),
+            ),
+        ]);
+        let built = build_files(&files, &BTreeMap::new(), layout::SHADOWCOLOR_COUNT)?;
+        let warnings = &built.translated.warnings;
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings
+                .iter()
+                .all(|warning| warning.len() <= crate::budget::MAX_WARNING_BYTES)
+        );
+        Ok(())
     }
 
     #[test]
@@ -2800,7 +3371,8 @@ mod tests {
                     glsl += text;
                 }
             };
-            let mut translated = translate(vertex, fragment, &options, &mut dump)?;
+            let mut budget = Budget::default();
+            let mut translated = translate(vertex, fragment, &options, &mut dump, &mut budget)?;
             translated.warnings.extend(found.warnings);
             Ok(Built {
                 translated,

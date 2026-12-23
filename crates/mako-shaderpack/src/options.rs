@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::io::{Error, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
+use crate::budget::MAX_OPTIONS;
 use crate::files::{PackFiles, valid_pack_name};
 use crate::layout::OptionValues;
 
@@ -88,7 +89,8 @@ fn option_line(line: &str) -> Option<(OptionDef, Option<&str>)> {
     (!values.is_empty()).then(|| (option(name, OptionKind::Const, value, values), Some(ty)))
 }
 
-/// The options of all files, by name.
+/// The options of all files, by name. It stops after [`MAX_OPTIONS`] and one more, so that a pack with too
+/// many is known as such without keeping them all.
 pub(crate) fn scan_options(files: &PackFiles) -> BTreeMap<String, OptionDef> {
     const NOT_CODE: [&str; 3] = [".properties", ".lang", ".txt"];
     let mut options = BTreeMap::new();
@@ -103,6 +105,9 @@ pub(crate) fn scan_options(files: &PackFiles) -> BTreeMap<String, OptionDef> {
                 && guard != Some(option.name.as_str())
             {
                 options.entry(option.name.clone()).or_insert(option);
+                if options.len() > MAX_OPTIONS {
+                    return options;
+                }
             }
             guard = line.trim().strip_prefix("#ifndef").map(str::trim);
         }

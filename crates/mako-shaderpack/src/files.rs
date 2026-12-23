@@ -1,12 +1,13 @@
 //! The text files and pictures under a pack's `shaders/` folder, read once into memory.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Display;
 use std::fs::File;
 use std::io::{BufReader, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::budget::{MAX_ERROR_BYTES, shorten_to};
 use crate::error::ShaderPackError;
 
 const SOURCES_DIR: &str = "shaders/";
@@ -17,6 +18,8 @@ const MAX_PNG_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_ZIP_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_ENTRIES: usize = 16_384;
 const MAX_FOLDER_DEPTH: usize = 16;
+/// Entries of all folders together, files or not.
+const MAX_FOLDER_ENTRIES: usize = 4 * MAX_ENTRIES;
 const MAX_NAME: usize = 128;
 /// Not text. Only PNG files are worth reading, for custom textures.
 const BINARY: [&str; 12] = [
@@ -77,13 +80,17 @@ struct Reader<'a> {
     /// What was read of PNG files, also of those that were left out.
     png_total: u64,
     files: PackFiles,
+    /// The folders walked so far, as real paths, so that links never bring one up twice.
+    visited: HashSet<PathBuf>,
+    /// Folder entries looked at, also those that are left out.
+    seen: usize,
 }
 
 impl Reader<'_> {
     fn too_large(&self, what: &str) -> ShaderPackError {
         ShaderPackError::TooLarge {
             pack: self.pack.to_owned(),
-            what: what.to_owned(),
+            what: shorten_to(what.to_owned(), MAX_ERROR_BYTES),
         }
     }
 
@@ -104,7 +111,7 @@ impl Reader<'_> {
     fn outside(&self, path: &str) -> ShaderPackError {
         ShaderPackError::PathTraversal {
             pack: self.pack.to_owned(),
-            path: path.to_owned(),
+            path: shorten_to(path.to_owned(), MAX_ERROR_BYTES),
         }
     }
 
@@ -161,9 +168,21 @@ impl Reader<'_> {
         if depth > MAX_FOLDER_DEPTH {
             return Err(self.too_large("the folder tree"));
         }
+        let real = dir.canonicalize().map_err(|error| self.io(error))?;
+        if !self.visited.insert(real) {
+            log::warn!(
+                "{}: {prefix} is left out: the pack has that folder already",
+                self.pack
+            );
+            return Ok(());
+        }
         let entries = std::fs::read_dir(dir).map_err(|error| self.io(error))?;
         for entry in entries {
             let entry = entry.map_err(|error| self.io(error))?;
+            self.seen += 1;
+            if self.seen > MAX_FOLDER_ENTRIES {
+                return Err(self.too_large("the folder tree"));
+            }
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
             };
@@ -250,6 +269,8 @@ impl PackFiles {
             total: 0,
             png_total: 0,
             files: Self::default(),
+            visited: HashSet::new(),
+            seen: 0,
         };
         if path.is_dir() {
             let root = path.canonicalize().map_err(|error| reader.io(error))?;
@@ -418,6 +439,31 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn folders_are_walked_once_whatever_links_to_them() -> Result<(), Box<dyn std::error::Error>> {
+        // Review item 11: a folder with 8 links to itself was walked 8^16 times.
+        let root = std::env::temp_dir().join(format!("mako-links-{}", std::process::id()));
+        let shaders = root.join("shaders");
+        let loop_dir = shaders.join("loop");
+        std::fs::create_dir_all(&loop_dir)?;
+        std::fs::write(shaders.join("final.fsh"), "void main() {}")?;
+        std::fs::write(loop_dir.join("a.glsl"), "float a;")?;
+        for n in 0..8 {
+            std::os::unix::fs::symlink(".", loop_dir.join(format!("l{n}")))?;
+        }
+        std::os::unix::fs::symlink("..", loop_dir.join("up"))?;
+        let started = std::time::Instant::now();
+        let files = PackFiles::open(&root, "p");
+        let took = started.elapsed();
+        std::fs::remove_dir_all(&root)?;
+        assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+        let files = files?;
+        let paths: Vec<&str> = files.iter().map(|(path, _)| path).collect();
+        assert_eq!(paths, ["final.fsh", "loop/a.glsl"]);
+        Ok(())
+    }
+
     #[test]
     fn pictures_have_limits_of_their_own() {
         let mut reader = Reader {
@@ -425,6 +471,8 @@ mod tests {
             total: 0,
             png_total: MAX_PNG_TOTAL_BYTES - 3,
             files: PackFiles::default(),
+            visited: HashSet::new(),
+            seen: 0,
         };
         let mut add = |path: &str, bytes: &'static [u8]| {
             reader.add_png(path.to_owned(), Ok::<_, std::io::Error>(bytes));

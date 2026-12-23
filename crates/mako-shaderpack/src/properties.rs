@@ -1,7 +1,8 @@
 //! `shaders.properties` and `block.properties`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
+use crate::budget::{MAX_PROFILE_BYTES, MAX_PROFILE_ENTRIES, MAX_PROFILES};
 use crate::files::resolve;
 use crate::layout::{
     BlendFactor, BlendOverride, COLORTEX_TOTAL, CUSTOM_UNIFORM_SLOTS, CustomEntry,
@@ -58,6 +59,8 @@ pub struct Properties {
     pub custom: Vec<CustomEntry>,
     /// The `texture.<stage>.<sampler>` lines: a path below `shaders/` by binding, whether the file exists or not.
     pub(crate) textures: BTreeMap<(TextureStage, u32), String>,
+    /// What went over a limit of the whole pack, which makes the file an error.
+    pub(crate) too_large: Option<String>,
 }
 
 /// The programs that a `texture.` line is for. Later ones go first where several cover a program.
@@ -125,25 +128,66 @@ fn pairs(lines: &[String]) -> impl Iterator<Item = (&str, &str)> {
         .map(|(key, value)| (key.trim(), value.trim()))
 }
 
-/// Puts one profile together from its own words and those of the profiles it names.
-struct ProfileReader<'a> {
+/// What resolving the profiles may cost together. See [`MAX_PROFILE_ENTRIES`].
+#[derive(Debug, Default)]
+struct ProfileBudget {
+    words: usize,
+    bytes: usize,
+    out: bool,
+}
+
+/// Puts one profile together from its own words and those of the profiles it names. Until the end it only
+/// points into the text of `shaders.properties`, which every profile shares.
+struct ProfileReader<'a, 'b> {
     entries: &'a BTreeMap<String, String>,
     /// The profiles we are in, so none contains itself.
     path: Vec<&'a str>,
     parts: usize,
-    profile: Profile,
+    options: BTreeMap<&'a str, &'a str>,
+    /// Disabled programs, with when they were added, so the order stays that of the words.
+    disabled: HashMap<&'a str, usize>,
+    added: usize,
+    budget: &'b mut ProfileBudget,
 }
 
-impl<'a> ProfileReader<'a> {
-    fn read(entries: &'a BTreeMap<String, String>, name: &'a str) -> Profile {
-        let mut this = Self {
+impl<'a> ProfileReader<'a, '_> {
+    fn read(
+        entries: &'a BTreeMap<String, String>,
+        name: &'a str,
+        budget: &mut ProfileBudget,
+    ) -> Profile {
+        let mut this = ProfileReader {
             entries,
             path: Vec::new(),
             parts: 0,
-            profile: Profile::default(),
+            options: BTreeMap::new(),
+            disabled: HashMap::new(),
+            added: 0,
+            budget,
         };
         this.add(name);
-        this.profile
+        let mut disabled: Vec<(&str, usize)> = this.disabled.into_iter().collect();
+        disabled.sort_unstable_by_key(|(_, added)| *added);
+        let options = this.options.into_iter();
+        let profile = Profile {
+            options: options
+                .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                .collect(),
+            disabled_programs: disabled
+                .into_iter()
+                .map(|(program, _)| program.to_owned())
+                .collect(),
+        };
+        let bytes = profile
+            .options
+            .iter()
+            .map(|(name, value)| name.len() + value.len());
+        let bytes = bytes.chain(profile.disabled_programs.iter().map(String::len));
+        this.budget.bytes = this.budget.bytes.saturating_add(bytes.sum());
+        if this.budget.bytes > MAX_PROFILE_BYTES {
+            this.budget.out = true;
+        }
+        profile
     }
 
     fn add(&mut self, name: &'a str) {
@@ -156,21 +200,26 @@ impl<'a> ProfileReader<'a> {
         self.parts += 1;
         self.path.push(name);
         for word in text.split_whitespace() {
+            if self.budget.words >= MAX_PROFILE_ENTRIES {
+                self.budget.out = true;
+                break;
+            }
+            self.budget.words += 1;
             self.word(word);
         }
         self.path.pop();
     }
 
     fn word(&mut self, word: &'a str) {
-        let disabled = &mut self.profile.disabled_programs;
         if let Some(other) = word.strip_prefix("profile.") {
             self.add(other);
         } else if let Some(program) = word.strip_prefix("!program.") {
-            if !disabled.iter().any(|known| known == program) {
-                disabled.push(program.to_owned());
+            if !self.disabled.contains_key(program) {
+                self.disabled.insert(program, self.added);
+                self.added += 1;
             }
         } else if let Some(program) = word.strip_prefix("program.") {
-            disabled.retain(|known| known != program);
+            self.disabled.remove(program);
         } else {
             let (name, value) = match word.split_once(['=', ':']) {
                 Some(pair) => pair,
@@ -179,9 +228,7 @@ impl<'a> ProfileReader<'a> {
                     None => (word, "true"),
                 },
             };
-            self.profile
-                .options
-                .insert(name.to_owned(), value.to_owned());
+            self.options.insert(name, value);
         }
     }
 }
@@ -386,7 +433,9 @@ impl Condition<'_> {
     fn name(&mut self) -> Result<bool, String> {
         let text = self.rest.trim_start();
         let Some((name, rest)) = crate::options::word(text) else {
-            return Err(format!("expected an option at \"{text}\""));
+            // The rest of the line can be long; enough of it to find the place.
+            let shown: String = text.chars().take(20).collect();
+            return Err(format!("expected an option at \"{shown}\""));
         };
         self.rest = rest;
         if let Ok(value) = name.parse() {
@@ -430,11 +479,25 @@ impl Properties {
                 }
             }
         }
-        for key in this.entries.keys() {
-            if let Some(name) = key.strip_prefix("profile.") {
-                let profile = ProfileReader::read(&this.entries, name);
-                this.profiles.insert(name.to_owned(), profile);
+        let mut budget = ProfileBudget::default();
+        if this.profile_order.len() > MAX_PROFILES {
+            this.too_large = Some(format!("the list of profiles (more than {MAX_PROFILES})"));
+        }
+        let names = this
+            .entries
+            .keys()
+            .filter_map(|key| key.strip_prefix("profile."));
+        for name in names.take(MAX_PROFILES) {
+            let profile = ProfileReader::read(&this.entries, name, &mut budget);
+            if budget.out {
+                this.too_large = Some(
+                    "the size of the profiles once the profiles they include are written out"
+                        .into(),
+                );
+                this.profiles.clear();
+                break;
             }
+            this.profiles.insert(name.to_owned(), profile);
         }
         this.pack = pack_properties(&this.entries);
         this.custom = custom_entries(lines);
@@ -577,6 +640,54 @@ mod tests {
         let options = scan_options(&files);
         property_lines(&files, "x.properties", &options, &BTreeMap::new())
             .map_err(|fault| fault.message)
+    }
+
+    #[test]
+    fn profiles_have_a_budget_for_the_whole_file() {
+        // Review item 8: 300 profiles, each naming all before it and 500 options of its own.
+        // 200, so that the limit on the number of profiles does not end it first.
+        let text: Vec<String> = (0..200)
+            .map(|n| {
+                let earlier: String = (0..n).map(|m| format!("profile.P{m} ")).collect();
+                let own: String = (0..500).map(|k| format!("O{n}_{k}=1 ")).collect();
+                format!("profile.P{n}={earlier}{own}")
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let properties = Properties::parse(&text);
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        let too_large = properties.too_large.unwrap_or_default();
+        assert!(too_large.contains("written out"), "{too_large}");
+        assert!(properties.profiles.is_empty());
+        let many: Vec<String> = (0..300).map(|n| format!("profile.P{n}=A")).collect();
+        let too_large = Properties::parse(&many).too_large.unwrap_or_default();
+        assert!(too_large.contains("list of profiles"), "{too_large}");
+        // What real packs do stays as it was.
+        let text = [
+            "profile.LOW=!A program.x !program.composite1".to_owned(),
+            "profile.HIGH=profile.LOW A !program.y".to_owned(),
+        ];
+        let properties = Properties::parse(&text);
+        assert!(properties.too_large.is_none());
+        assert_eq!(
+            properties.profiles["HIGH"].disabled_programs,
+            ["composite1", "y"]
+        );
+    }
+
+    #[test]
+    fn a_profile_disables_many_programs_in_linear_time() {
+        // Review item 12: 100,000 different `!program.N` in one profile.
+        let words: String = (0..100_000).map(|n| format!("!program.p{n} ")).collect();
+        let text = vec![format!("profile.P={words}program.p5 !program.p5")];
+        let started = std::time::Instant::now();
+        let properties = Properties::parse(&text);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        let disabled = &properties.profiles["P"].disabled_programs;
+        assert_eq!(disabled.len(), 100_000);
+        assert_eq!(disabled.first().map(String::as_str), Some("p0"));
+        // Enabled and disabled again, it goes to the end, as before.
+        assert_eq!(disabled.last().map(String::as_str), Some("p5"));
     }
 
     #[test]

@@ -20,6 +20,8 @@ const MAX_TOKENS: usize = 2_000_000;
 const MAX_EXPANDED_BYTES: usize = 16 * 1024 * 1024;
 const MAX_TOKEN_BYTES: usize = 64 * 1024;
 const MAX_INCLUDES: usize = 4096;
+/// When the budget of the whole pack ([`crate::budget`]) runs out, not that of one file.
+const PACK_TOO_LARGE: &str = "the code of all programs together is too large";
 const MAX_PARAMETERS: usize = 128;
 const MAX_INCLUDE_DEPTH: usize = 64;
 const MAX_NESTING: usize = 64;
@@ -49,6 +51,8 @@ pub(crate) struct Preprocessed {
     pub comments: Vec<Token>,
     /// What [`Token::file`] means.
     pub files: Vec<String>,
+    /// The tokens made and the bytes read on the way, counting every include and macro again.
+    pub work: (usize, usize),
 }
 
 struct Preprocessor<'a> {
@@ -65,6 +69,8 @@ struct Preprocessor<'a> {
     spent: usize,
     bytes: usize,
     includes: usize,
+    /// [`MAX_TOKENS`], or less if the whole pack has less left.
+    max_tokens: usize,
 }
 
 type Outcome<T> = Result<T, Fault>;
@@ -85,6 +91,7 @@ impl<'a> Preprocessor<'a> {
             spent: 0,
             bytes: 0,
             includes: 0,
+            max_tokens: MAX_TOKENS,
         };
         for (name, value) in MACROS {
             this.define(name, value);
@@ -116,8 +123,12 @@ impl<'a> Preprocessor<'a> {
     }
 
     fn spend(&mut self, tokens: usize, bytes: usize, at: &Token) -> Outcome<()> {
-        if tokens > MAX_TOKENS - self.spent || bytes > MAX_EXPANDED_BYTES - self.bytes {
+        let file_room = MAX_TOKENS.saturating_sub(self.spent);
+        if tokens > file_room || bytes > MAX_EXPANDED_BYTES - self.bytes {
             return self.bad(at, "the shader is too large after includes and macros");
+        }
+        if tokens > self.max_tokens.saturating_sub(self.spent) {
+            return self.bad(at, PACK_TOO_LARGE);
         }
         self.spent += tokens;
         self.bytes += bytes;
@@ -137,8 +148,26 @@ impl<'a> Preprocessor<'a> {
         if text.len() > MAX_EXPANDED_BYTES - self.bytes {
             return Err(self.limit_error(file, line));
         }
-        let tokens = lex_limited(text, file, line, MAX_TOKENS - self.spent, MAX_TOKEN_BYTES)
-            .ok_or_else(|| self.limit_error(file, line))?;
+        let tokens = lex_limited(
+            text,
+            file,
+            line,
+            self.max_tokens.saturating_sub(self.spent),
+            MAX_TOKEN_BYTES,
+        )
+        .ok_or_else(|| {
+            // Within what one file may have, only the budget of the whole pack can have run out.
+            let file_room = MAX_TOKENS.saturating_sub(self.spent);
+            let pack = self.max_tokens < MAX_TOKENS
+                && lex_limited(text, file, line, file_room, MAX_TOKEN_BYTES).is_some();
+            match pack {
+                true => Fault {
+                    message: PACK_TOO_LARGE.to_owned(),
+                    ..self.limit_error(file, line)
+                },
+                false => self.limit_error(file, line),
+            }
+        })?;
         self.spent += tokens.len();
         self.bytes += text.len();
         Ok(tokens)
@@ -674,12 +703,25 @@ pub(crate) fn program_enabled(
             .unwrap_or(true)
 }
 
+#[cfg(test)]
 pub(crate) fn preprocess(
     files: &PackFiles,
     path: &str,
     chosen: &BTreeMap<String, String>,
 ) -> Result<Preprocessed, Fault> {
+    preprocess_within(files, path, chosen, MAX_TOKENS)
+}
+
+/// [`preprocess`] with at most `max_tokens` of work, if that is less than [`MAX_TOKENS`]: what the whole pack
+/// has left.
+pub(crate) fn preprocess_within(
+    files: &PackFiles,
+    path: &str,
+    chosen: &BTreeMap<String, String>,
+    max_tokens: usize,
+) -> Result<Preprocessed, Fault> {
     let mut this = Preprocessor::new(files, chosen);
+    this.max_tokens = max_tokens.min(MAX_TOKENS);
     this.file(path)?;
     this.flush()?;
     if !this.conditions.is_empty() {
@@ -694,6 +736,7 @@ pub(crate) fn preprocess(
         tokens: this.out,
         comments: this.comments,
         files: this.names,
+        work: (this.spent, this.bytes),
     })
 }
 
