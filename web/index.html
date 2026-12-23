@@ -329,7 +329,7 @@
         <span class="pt-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg></span>
         <div>
           <h3>Fast by design</h3>
-          <p>Own Rust engine, no JVM and no garbage-collector stutters. <a href="#speed">In the menu in 1.7 s</a>.</p>
+          <p>Own Rust engine, no JVM and no garbage-collector stutters. <a href="#speed">In the menu in half a second</a>.</p>
         </div>
       </li>
       <li>
@@ -378,19 +378,19 @@
   </section>
 
   <section class="chapter" id="speed">
-    <h2 class="center-head">In the menu in 1.7 seconds.</h2>
+    <h2 class="center-head">In the menu in half a second.</h2>
     <div class="speed">
       <div class="bench-wrap">
         <table class="bench">
           <caption>Play to main menu, Minecraft 1.8.9. Click a client to watch.</caption>
-          <tr class="mako"><th scope="row"><img src="assets/mako-favicon.svg" alt="" width="28" height="28" loading="lazy">Mako Client</th><td class="bar"><div class="fill" style="width: 4.1%"></div></td><td class="val">1.72 s</td></tr>
-          <tr data-clip="prism"><th scope="row"><button type="button" class="bench-pick" aria-pressed="false"><img loading="lazy" src="assets/bench/prism.png" alt="" width="28" height="28">Prism Launcher</button></th><td class="bar"><div class="fill" style="width: 11.7%"></div></td><td class="val">4.95 s<small>2.8× slower</small></td></tr>
-          <tr data-clip="oneclient"><th scope="row"><button type="button" class="bench-pick" aria-pressed="false"><img loading="lazy" src="assets/bench/oneclient.png" alt="" width="28" height="28">OneClient</button></th><td class="bar"><div class="fill" style="width: 45.0%"></div></td><td class="val">18.95 s<small>11× slower</small></td></tr>
-          <tr data-clip="lunar" class="on"><th scope="row"><button type="button" class="bench-pick" aria-pressed="true"><img loading="lazy" src="assets/bench/lunar.png" alt="" width="28" height="28">Lunar Client</button></th><td class="bar"><div class="fill" style="width: 58.1%"></div></td><td class="val">24.50 s<small>14× slower</small></td></tr>
-          <tr data-clip="dawn"><th scope="row"><button type="button" class="bench-pick" aria-pressed="false"><img loading="lazy" src="assets/bench/dawn.png" alt="" width="28" height="28">Dawn Client</button></th><td class="bar"><div class="fill" style="width: 71.4%"></div></td><td class="val">30.10 s<small>17× slower</small></td></tr>
-          <tr data-clip="badlion"><th scope="row"><button type="button" class="bench-pick" aria-pressed="false"><img loading="lazy" src="assets/bench/badlion.png" alt="" width="28" height="28">Badlion Client</button></th><td class="bar"><div class="fill" style="width: 100.0%"></div></td><td class="val">42.15 s<small>24× slower</small></td></tr>
+          <tr class="mako"><th scope="row"><img src="assets/mako-favicon.svg" alt="" width="28" height="28" loading="lazy">Mako Client</th><td class="bar"><div class="fill" style="width: 1.9%"></div></td><td class="val">0.52 s</td></tr>
+          <tr data-clip="prism"><th scope="row"><button type="button" class="bench-pick" aria-pressed="false"><img loading="lazy" src="assets/bench/prism.png" alt="" width="28" height="28">Prism Launcher</button></th><td class="bar"><div class="fill" style="width: 13.7%"></div></td><td class="val">3.78 s<small>7.3× slower</small></td></tr>
+          <tr data-clip="badlion"><th scope="row"><button type="button" class="bench-pick" aria-pressed="false"><img loading="lazy" src="assets/bench/badlion.png" alt="" width="28" height="28">Badlion Client</button></th><td class="bar"><div class="fill" style="width: 61.3%"></div></td><td class="val">16.97 s<small>33× slower</small></td></tr>
+          <tr data-clip="oneclient"><th scope="row"><button type="button" class="bench-pick" aria-pressed="false"><img loading="lazy" src="assets/bench/oneclient.png" alt="" width="28" height="28">OneClient</button></th><td class="bar"><div class="fill" style="width: 61.5%"></div></td><td class="val">17.03 s<small>33× slower</small></td></tr>
+          <tr data-clip="lunar" class="on"><th scope="row"><button type="button" class="bench-pick" aria-pressed="true"><img loading="lazy" src="assets/bench/lunar.png" alt="" width="28" height="28">Lunar Client</button></th><td class="bar"><div class="fill" style="width: 65.8%"></div></td><td class="val">18.22 s<small>35× slower</small></td></tr>
+          <tr data-clip="dawn"><th scope="row"><button type="button" class="bench-pick" aria-pressed="false"><img loading="lazy" src="assets/bench/dawn.png" alt="" width="28" height="28">Dawn Client</button></th><td class="bar"><div class="fill" style="width: 100.0%"></div></td><td class="val">27.67 s<small>53× slower</small></td></tr>
         </table>
-        <p class="speed-note">One launch each on the same laptop: Ryzen 5 PRO 5650U, 16 GB RAM, Fedora 44.</p>
+        <p class="speed-note">Three launches each on the same laptop, the middle one counts. The launchers were already open. Ryzen 5 PRO 5650U, 16 GB RAM, Fedora 45, December 2026.</p>
       </div>
       <video id="speed-video" src="assets/bench/mako-vs-lunar.mp4" poster="assets/bench/mako-vs-lunar.jpg" muted loop playsinline preload="none" width="540" height="960" aria-label="Recording: Lunar Client and Mako Client launched side by side on the same laptop"></video>
     </div>
@@ -422,7 +422,7 @@
           <tr><th scope="row"><img loading="lazy" src="assets/bench/lunar.png" alt="" width="28" height="28">Lunar Client</th><td class="bar"><div class="fill" style="width: 24.1%"></div></td><td class="val">149</td></tr>
         </table>
       </div>
-      <p class="speed-note">Same Minecraft 1.8.9 world, same settings (1280×720, 8 chunks, VSync off), same laptop with a Ryzen 5 PRO 5650U and built-in graphics. Three runs per client, the middle one counts. <a href="https://github.com/makoclient/makoclient/blob/main/docs/perf/hills-oneclient-gap.md" rel="noopener noreferrer">How we measured</a>.</p>
+      <p class="speed-note">Same Minecraft 1.8.9 world, same settings (1280×720, 8 chunks, VSync off), same laptop with a Ryzen 5 PRO 5650U and built-in graphics. Three runs per client, the middle one counts. Measured in November 2026. <a href="https://github.com/makoclient/makoclient/blob/main/docs/perf/hills-oneclient-gap.md" rel="noopener noreferrer">How we measured</a>.</p>
     </div>
   </section>
 
