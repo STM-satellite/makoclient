@@ -2,7 +2,7 @@ name: Anticheat
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - 'crates/mako-client/src/app.rs'
       - 'crates/mako-client/src/net.rs'
@@ -24,6 +24,9 @@ on:
       - 'crates/mako-inventory/**'
       - 'tools/anticheat/**'
       - 'tools/anticheat-test.sh'
+      - 'tools/anticheat-shard.sh'
+      - 'tools/anticheat-merge.sh'
+      - 'tools/anticheat-guard.sh'
       - 'tools/grim-server.sh'
       - 'tools/grim-report.sh'
       - '.github/workflows/anticheat.yml'
@@ -31,6 +34,11 @@ on:
     - cron: '30 2 * * *'
   workflow_dispatch:
     inputs:
+      versions:
+        description: 'Minecraft versions to run'
+        type: choice
+        options: ['both', '1.8.9', '1.21.11']
+        default: 'both'
       scenarios:
         description: 'Comma separated scenarios (empty = all)'
         required: false
@@ -49,7 +57,7 @@ on:
         default: ''
 
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && format('grim-dispatch-{0}', github.run_id) || format('grim-{0}', github.ref) }}
+  group: ${{ github.event_name == 'workflow_dispatch' && format('grim-dispatch-{0}', github.run_id) || (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'anticheat' && github.event.label.name != 'anticheat-1211') && format('grim-ignore-{0}', github.run_id) || format('grim-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -59,7 +67,7 @@ permissions:
 jobs:
   build:
     name: build-client
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.draft == false && contains(github.event.pull_request.labels.*.name, 'anticheat') && (github.event.action != 'labeled' || github.event.label.name == 'anticheat' || github.event.label.name == 'anticheat-1211')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.versions != '1.21.11') || (github.event_name == 'pull_request' && github.event.pull_request.draft == false && contains(github.event.pull_request.labels.*.name, 'anticheat-1211') && (github.event.action != 'labeled' || github.event.label.name == 'anticheat' || github.event.label.name == 'anticheat-1211')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.versions != '1.8.9') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -88,7 +96,7 @@ jobs:
   grim-shard:
     name: grim-shard (${{ matrix.shard }})
     needs: build
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.draft == false && contains(github.event.pull_request.labels.*.name, 'anticheat') && (github.event.action != 'labeled' || github.event.label.name == 'anticheat' || github.event.label.name == 'anticheat-1211')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.versions != '1.21.11') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -169,7 +177,7 @@ jobs:
   grim:
     name: grim
     needs: grim-shard
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.event.pull_request.draft == false && contains(github.event.pull_request.labels.*.name, 'anticheat') && (github.event.action != 'labeled' || github.event.label.name == 'anticheat' || github.event.label.name == 'anticheat-1211')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.versions != '1.21.11')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -205,7 +213,7 @@ jobs:
   grim-1211-shard:
     name: grim-1211-shard (${{ matrix.shard }})
     needs: build
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.draft == false && contains(github.event.pull_request.labels.*.name, 'anticheat-1211') && (github.event.action != 'labeled' || github.event.label.name == 'anticheat' || github.event.label.name == 'anticheat-1211')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.versions != '1.8.9') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -290,7 +298,7 @@ jobs:
   grim-1211:
     name: grim-1211
     needs: grim-1211-shard
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.event.pull_request.draft == false && contains(github.event.pull_request.labels.*.name, 'anticheat-1211') && (github.event.action != 'labeled' || github.event.label.name == 'anticheat' || github.event.label.name == 'anticheat-1211')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.versions != '1.8.9')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -322,3 +330,24 @@ jobs:
         run: gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file summary.md
       - name: Fail on any Grim flag, client error or failed shard
         run: exit "${{ steps.merge.outputs.code }}"
+
+  grim-guard:
+    name: grim-189-before-merge
+    needs: grim
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.draft == false && (github.event.action != 'labeled' || github.event.label.name == 'anticheat' || github.event.label.name == 'anticheat-1211') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Require a passing 1.8.9 Grim run for the head commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GRIM_RESULT: ${{ needs.grim.result }}
+        run: bash tools/anticheat-guard.sh

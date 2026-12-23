@@ -88,7 +88,8 @@ impl Titles {
         }
     }
 
-    pub fn draw(&self, ui: &mut Ui) {
+    /// `backdrop` is the opacity of the box behind each line when Background For Chat Only is off.
+    pub fn draw(&self, ui: &mut Ui, backdrop: Option<f32>) {
         if self.timer <= 0.0 || self.title.is_empty() {
             return;
         }
@@ -106,6 +107,7 @@ impl Titles {
             &self.title,
             TITLE_SCALE,
             alpha,
+            backdrop,
         );
         Self::line(
             ui,
@@ -114,10 +116,19 @@ impl Titles {
             &self.subtitle,
             SUBTITLE_SCALE,
             alpha,
+            backdrop,
         );
     }
 
-    fn line(ui: &mut Ui, cx: f32, y: f32, spans: &[FlatSpan], scale: f32, alpha: f32) {
+    fn line(
+        ui: &mut Ui,
+        cx: f32,
+        y: f32,
+        spans: &[FlatSpan],
+        scale: f32,
+        alpha: f32,
+        backdrop: Option<f32>,
+    ) {
         let size = TEXT_SIZE * scale;
         if ui.has_mc_font() {
             // The game's own bitmap font, with its drop shadow and marks.
@@ -133,7 +144,8 @@ impl Titles {
                 .iter()
                 .map(|s| ui.mc_text_width(&s.text, size, style(s)))
                 .sum();
-            let mut pen = cx - (total / 2.0).floor();
+            let mut pen = cx - centred(total, scale);
+            text_backdrop(ui, (pen, y), total, scale, backdrop.map(|a| a * alpha));
             for span in spans {
                 pen += ui.mc_text(
                     pen,
@@ -157,7 +169,8 @@ impl Titles {
             .iter()
             .map(|s| ui.text_width(&s.text, size, weight(s.bold)))
             .sum();
-        let mut pen = cx - (total / 2.0).floor();
+        let mut pen = cx - centred(total, scale);
+        text_backdrop(ui, (pen, y), total, scale, backdrop.map(|a| a * alpha));
         for span in spans {
             // The shadow: a quarter of the colour, one text pixel (the scale) down and right.
             let shadow = rgba((span.color & 0x00fc_fcfc) >> 2, alpha);
@@ -173,6 +186,34 @@ impl Titles {
             pen += ui.text(pen, y, &span.text, size, weight(span.bold), color);
         }
     }
+}
+
+/// Half of a line `total` wide, rounded down to whole text pixels of `scale`, as the real client
+/// centres a scaled line.
+fn centred(total: f32, scale: f32) -> f32 {
+    (total / scale / 2.0).floor() * scale
+}
+
+/// The black box behind a line of text `width` wide whose top left corner is at `at`: two text
+/// pixels wider on each side and above and below (measured, `1.21.11-shots-settings`).
+pub(crate) fn text_backdrop(
+    ui: &mut Ui,
+    (x, y): (f32, f32),
+    width: f32,
+    scale: f32,
+    alpha: Option<f32>,
+) {
+    let Some(alpha) = alpha.filter(|a| *a > 0.0 && width > 0.0) else {
+        return;
+    };
+    ui.rect(
+        x - 2.0 * scale,
+        y - 2.0 * scale,
+        width + 4.0 * scale,
+        13.0 * scale,
+        rgba(0x000000, alpha.min(1.0)),
+        0.0,
+    );
 }
 
 #[cfg(test)]

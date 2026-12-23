@@ -23,6 +23,10 @@ fn vs_main(v: VertexIn) -> VertexOut {
     var out: VertexOut;
     let rel = v.pos + clouds.offset.xyz;
     out.clip = clouds.view_proj * vec4<f32>(rel, 1.0);
+    if clouds.fog.w < 0.0 {
+        // The fading layer reaches past the far plane.
+        out.clip.z = min(out.clip.z, out.clip.w * 0.999999);
+    }
     out.rel = rel;
     out.shade = v.shade;
     return out;
@@ -30,6 +34,10 @@ fn vs_main(v: VertexIn) -> VertexOut {
 
 @fragment
 fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
+    if clouds.fog.w < 0.0 {
+        let fade = 1.0 - clamp(length(v.rel) / -clouds.fog.w, 0.0, 1.0);
+        return vec4<f32>(clouds.color.rgb * v.shade, clouds.color.a * fade);
+    }
     let start = clouds.offset.w;
     let end = clouds.fog.w;
     let f = clamp((length(v.rel) - start) / max(end - start, 0.001), 0.0, 1.0);

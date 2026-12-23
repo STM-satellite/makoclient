@@ -1,0 +1,150 @@
+{
+ "name": "01_hand_copper",
+ "record_particles": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    2
+   ],
+   "to": [
+    0,
+    5,
+    2
+   ],
+   "state": "minecraft:copper_block"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode survival",
+    "clear @a"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "item replace entity @a weapon.mainhand with minecraft:honeycomb"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "item replace entity @a weapon.mainhand with minecraft:iron_axe"
+   ]
+  },
+  {
+   "tick": 61,
+   "commands": [
+    "setblock 0 5 2 minecraft:oxidized_copper"
+   ]
+  },
+  {
+   "tick": 91,
+   "commands": [
+    "setblock 0 5 2 minecraft:oak_log"
+   ]
+  },
+  {
+   "tick": 121,
+   "commands": [
+    "setblock 0 5 2 minecraft:waxed_oxidized_copper_bulb"
+   ]
+  },
+  {
+   "tick": 151,
+   "commands": [
+    "setblock 0 5 2 minecraft:copper_door[half=lower]"
+   ]
+  },
+  {
+   "tick": 151,
+   "commands": [
+    "item replace entity @a weapon.mainhand with minecraft:honeycomb"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 29,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 29,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 29,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 29,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 29,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 29,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "fill 0 4 2 0 6 2 minecraft:air",
+  "clear @a",
+  "gamemode creative"
+ ]
+}

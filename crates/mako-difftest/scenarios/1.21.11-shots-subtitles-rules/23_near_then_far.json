@@ -1,0 +1,70 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "showSubtitles": 1.0
+ },
+ "master_volume": 1.0,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "stopsound @a"
+ ],
+ "name": "23_near_then_far",
+ "events": [
+  {
+   "tick": 80,
+   "commands": [
+    "playsound minecraft:block.note_block.harp block @p -2.5 5 0.5 1 1"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "playsound minecraft:block.note_block.harp block @p 8.5 5 0.5 1 1"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 98,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 28,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "d"
+  }
+ ],
+ "harness_tick_clock": true
+}

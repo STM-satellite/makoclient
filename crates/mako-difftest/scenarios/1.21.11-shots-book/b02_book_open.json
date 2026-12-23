@@ -1,0 +1,203 @@
+{
+ "name": "b02_book_open",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "inventory": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "xp set @p 25 levels"
+   ]
+  },
+  {
+   "tick": 2,
+   "open": {
+    "kind": "enchanting",
+    "title": "Enchant",
+    "items": [],
+    "data": [
+     10,
+     20,
+     30,
+     305419896,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1
+    ]
+   }
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "mouse": "press",
+    "x": 16,
+    "y": 150,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 41,
+   "ui": {
+    "mouse": "release",
+    "x": 16,
+    "y": 150,
+    "button": 0,
+    "shift": true
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 39,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u15"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u16"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u17"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u18"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "u19"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:iron_sword",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:bread",
+   "count": 16
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:torch",
+   "count": 64
+  }
+ ]
+}

@@ -1,0 +1,54 @@
+{
+ "name": "20_chat_only",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "backgroundForChatOnly": 1.0,
+  "textBackgroundOpacity": 0.9
+ },
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "summon minecraft:armor_stand 0.5 4 3.5 {CustomName:\"Named stand\",CustomNameVisible:1b,NoGravity:1b}",
+    "title @a times 0 200 0",
+    "title @a subtitle {\"text\":\"A subtitle\"}",
+    "title @a title {\"text\":\"Title\"}",
+    "title @a actionbar {\"text\":\"Action bar text\"}",
+    "tellraw @a {\"text\":\"A chat line\"}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @a",
+  "time set 6000"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

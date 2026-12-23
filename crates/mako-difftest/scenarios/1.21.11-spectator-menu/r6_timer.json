@@ -1,0 +1,142 @@
+{
+ "harness_tick_clock": true,
+ "name": "r6_timer",
+ "spectator": true,
+ "spectator_state": true,
+ "all_packets": true,
+ "wire": true,
+ "tab_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 8.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    80,
+    3,
+    90
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 140,
+   "ui": {
+    "press": [
+     53
+    ],
+    "lift": [
+     53
+    ]
+   }
+  },
+  {
+   "tick": 190,
+   "ui": {
+    "press": [
+     53
+    ],
+    "lift": [
+     53
+    ]
+   }
+  },
+  {
+   "tick": 310,
+   "ui": {
+    "press": [
+     53
+    ],
+    "lift": [
+     53
+    ]
+   }
+  },
+  {
+   "tick": 360,
+   "ui": {
+    "buttons_press": [
+     2
+    ],
+    "buttons_lift": [
+     2
+    ]
+   }
+  },
+  {
+   "tick": 480,
+   "ui": {
+    "press": [
+     53
+    ],
+    "lift": [
+     53
+    ]
+   }
+  },
+  {
+   "tick": 530,
+   "ui": {
+    "wheel": -1
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": ""
+  },
+  {
+   "ticks": 50,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "empty_key"
+  },
+  {
+   "ticks": 80,
+   "keys": ""
+  },
+  {
+   "ticks": 50,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "middle"
+  },
+  {
+   "ticks": 80,
+   "keys": ""
+  },
+  {
+   "ticks": 50,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "wheel"
+  }
+ ],
+ "cleanup": [
+  "team remove red",
+  "team remove blue",
+  "team remove empty",
+  "team remove plain",
+  "gamemode spectator @p"
+ ]
+}

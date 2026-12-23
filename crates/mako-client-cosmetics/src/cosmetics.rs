@@ -723,20 +723,58 @@ pub fn hd_slot(choice: CapeChoice) -> Option<u16> {
     hd_slots().want(choice, true).map(mako_render::hd_cape_slot)
 }
 
-pub fn install_hd(renderer: &mut mako_render::Renderer) {
-    let mut hd = hd_slots();
+struct HdImages {
+    base: mako_assets::Image,
+    frames: mako_assets::Image,
+    frame: std::time::Duration,
+}
+
+/// The listed HD capes, decoded ahead of [`install_hd`].
+pub struct DecodedHd(Vec<(CapeChoice, HdSource, HdImages)>);
+
+type HdSource = (Arc<[u8]>, Arc<[u8]>);
+
+fn hd_source(choice: CapeChoice) -> Option<HdSource> {
+    Some((choice.hd()?.frames, choice.texture()?.1))
+}
+
+pub fn decode_hd() -> DecodedHd {
     let capes = CapeChoice::listed();
-    for &choice in capes.iter().filter(|c| c.hd().is_some()).take(HD_SLOTS) {
+    DecodedHd(
+        capes
+            .iter()
+            .filter_map(|&choice| Some((choice, hd_source(choice)?)))
+            .take(HD_SLOTS)
+            .filter_map(|(choice, source)| Some((choice, source, hd_images(choice)?)))
+            .collect(),
+    )
+}
+
+/// Capes whose art changed since [`decode_hd`] are left to [`pump_hd`].
+pub fn install_hd(renderer: &mut mako_render::Renderer, decoded: DecodedHd) {
+    let current: Vec<_> = decoded
+        .0
+        .into_iter()
+        .filter(|(choice, source, _)| hd_source(*choice).as_ref() == Some(source))
+        .map(|(choice, _, images)| (choice, images))
+        .collect();
+    let mut hd = hd_slots();
+    for &(choice, _) in &current {
         hd.want(choice, false);
     }
-    pump(&mut hd, renderer, HD_SLOTS);
+    pump(&mut hd, renderer, HD_SLOTS, current);
 }
 
 pub fn pump_hd(renderer: &mut mako_render::Renderer) {
-    pump(&mut hd_slots(), renderer, 1);
+    pump(&mut hd_slots(), renderer, 1, Vec::new());
 }
 
-fn pump(hd: &mut HdSlots, renderer: &mut mako_render::Renderer, budget: usize) {
+fn pump(
+    hd: &mut HdSlots,
+    renderer: &mut mako_render::Renderer,
+    budget: usize,
+    mut decoded: Vec<(CapeChoice, HdImages)>,
+) {
     let generation = GENERATION.load(Ordering::Relaxed);
     if hd.generation != generation {
         hd.generation = generation;
@@ -745,24 +783,32 @@ fn pump(hd: &mut HdSlots, renderer: &mut mako_render::Renderer, budget: usize) {
     hd.assign(
         budget,
         |choice| choice.hd().is_some(),
-        |index, choice| upload_hd(renderer, index, choice),
+        |index, choice| {
+            let ready = decoded.iter().position(|(cape, _)| *cape == choice);
+            ready
+                .map(|at| decoded.swap_remove(at).1)
+                .or_else(|| hd_images(choice))
+                .is_some_and(|hd| renderer.set_hd_cape(index, &hd.base, hd.frames, hd.frame))
+        },
     );
 }
 
-fn upload_hd(renderer: &mut mako_render::Renderer, index: u16, choice: CapeChoice) -> bool {
-    let (Some(hd), Some((_, png))) = (choice.hd(), choice.texture()) else {
-        return false;
-    };
+fn hd_images(choice: CapeChoice) -> Option<HdImages> {
+    let (hd, (_, png)) = choice.hd().zip(choice.texture())?;
     let images = mako_assets::decode_png(&hd.frames)
         .and_then(|frames| Ok((frames, mako_assets::player_cape(&png)?)));
     match images {
         Ok((frames, small)) => {
             let base = hd_base(&small, &frames);
-            renderer.set_hd_cape(index, &base, frames, hd.frame)
+            Some(HdImages {
+                base,
+                frames,
+                frame: hd.frame,
+            })
         }
         Err(error) => {
             log::warn!("cannot read the HD cape {}: {error}", choice.label());
-            false
+            None
         }
     }
 }

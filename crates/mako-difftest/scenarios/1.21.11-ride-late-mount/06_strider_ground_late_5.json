@@ -1,0 +1,71 @@
+{
+ "name": "strider_ground_late_5",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "all_packets": true,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    30,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:warped_fungus_on_a_stick"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "server_vehicle": {
+    "type": "mob",
+    "name": "minecraft:strider",
+    "x": 4.5,
+    "y": 4.0,
+    "z": 0.5,
+    "yaw": -90.0,
+    "saddled": true,
+    "tamed": false
+   }
+  },
+  {
+   "tick": 7,
+   "server_ride": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 17,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": -45.0
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": -135.0
+  }
+ ]
+}

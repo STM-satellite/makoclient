@@ -67,6 +67,20 @@ fn px(out: &mut Vec<Aabb>, at: [i32; 3], from: [f64; 3], to: [f64; 3]) {
     ));
 }
 
+/// The block's outline where it stands (dripstone is moved about in its cell).
+fn outline_shape(
+    short: &str,
+    info: &mako_world_v774::registry::BlockStateInfo,
+    at: [i32; 3],
+    out: &mut Vec<Aabb>,
+) {
+    let Some(shape) = mako_physics_v774::outline::find(short, |key| prop(info, key)) else {
+        return;
+    };
+    let offset = mako_world_v774::position::outline_offset(short, at[0], at[2]);
+    mako_physics_v774::outline::push(shape, offset, at, out);
+}
+
 /// The panel of a door or open trapdoor against the side it faces away from: the cell side
 /// (`north` is z 13 to 16, `south` z 0 to 3, `east` x 0 to 3, `west` x 13 to 16).
 fn panel(out: &mut Vec<Aabb>, at: [i32; 3], side: &str) {
@@ -195,74 +209,31 @@ fn thin_shape(
             _ => px(out, at, [6.5, 0.0, 6.5], [9.5, 16.0, 9.5]),
         },
         "end_rod" | "lightning_rod" => px(out, at, [6.0, 0.0, 6.0], [10.0, 16.0, 10.0]),
-        "anvil" | "chipped_anvil" | "damaged_anvil" => {
-            px(out, at, [2.0, 0.0, 2.0], [14.0, 4.0, 14.0]);
-            if matches!(prop(info, "facing"), Some("east" | "west")) {
-                px(out, at, [3.0, 4.0, 4.0], [13.0, 5.0, 12.0]);
-                px(out, at, [4.0, 5.0, 6.0], [12.0, 10.0, 10.0]);
-                px(out, at, [0.0, 10.0, 3.0], [16.0, 16.0, 13.0]);
-            } else {
-                px(out, at, [4.0, 4.0, 3.0], [12.0, 5.0, 13.0]);
-                px(out, at, [6.0, 5.0, 4.0], [10.0, 10.0, 12.0]);
-                px(out, at, [3.0, 10.0, 0.0], [13.0, 16.0, 16.0]);
-            }
+        // Bamboo is narrower to the camera than its outline: a post 1.5 px to each side of the
+        // middle, moved with the block's offset (read off the `220_bamboo` camera trace).
+        "bamboo" => {
+            let [dx, _, dz] = mako_world_v774::position::outline_offset(short, x, z);
+            let (dx, dz) = (dx * 16.0, dz * 16.0);
+            px(
+                out,
+                at,
+                [6.5 + dx, 0.0, 6.5 + dz],
+                [9.5 + dx, 16.0, 9.5 + dz],
+            );
         }
-        "brewing_stand" => {
-            px(out, at, [1.0, 0.0, 1.0], [15.0, 2.0, 15.0]);
-            px(out, at, [7.0, 0.0, 7.0], [9.0, 14.0, 9.0]);
+        // The camera meets these in their outline: the real client's own shapes (the oracle's
+        // block probe), checked against its camera by `camera_1211`.
+        "anvil" | "chipped_anvil" | "damaged_anvil" | "brewing_stand" | "lectern"
+        | "grindstone" | "bell" | "cake" | "candle" | "hopper" | "campfire" | "soul_campfire"
+        | "daylight_detector" | "conduit" | "dragon_egg" | "decorated_pot" | "cactus"
+        | "heavy_core" | "turtle_egg" | "flower_pot" | "pointed_dripstone" => {
+            outline_shape(short, info, at, out)
         }
-        "lectern" => {
-            px(out, at, [0.0, 0.0, 0.0], [16.0, 2.0, 16.0]);
-            px(out, at, [4.0, 2.0, 4.0], [12.0, 14.0, 12.0]);
-        }
-        // Only the floor forms of these two are measured.
-        "grindstone" if prop(info, "face") == Some("floor") => {
-            if matches!(prop(info, "facing"), Some("east" | "west")) {
-                px(out, at, [2.0, 4.0, 4.0], [14.0, 16.0, 12.0]);
-            } else {
-                px(out, at, [4.0, 4.0, 2.0], [12.0, 16.0, 14.0]);
-            }
-        }
-        "bell" if prop(info, "attachment") == Some("floor") => {
-            if matches!(prop(info, "facing"), Some("east" | "west")) {
-                px(out, at, [4.0, 0.0, 0.0], [12.0, 16.0, 16.0]);
-            } else {
-                px(out, at, [0.0, 0.0, 4.0], [16.0, 16.0, 12.0]);
-            }
-        }
-        "cake" => {
-            let bites = prop(info, "bites").and_then(|b| b.parse::<u8>().ok());
-            let west = 1.0 + 2.0 * f64::from(bites.unwrap_or(0));
-            px(out, at, [west, 0.0, 1.0], [15.0, 8.0, 15.0]);
-        }
-        // Fewer than four candles are not measured.
-        "candle" if prop(info, "candles") == Some("4") => {
-            px(out, at, [5.0, 0.0, 5.0], [11.0, 6.0, 10.0]);
-        }
-        _ if short.ends_with("_candle") && prop(info, "candles") == Some("4") => {
-            px(out, at, [5.0, 0.0, 5.0], [11.0, 6.0, 10.0]);
-        }
-        // The rim, the funnel and, pointing down, the spout (a side spout is above the funnel's foot).
-        "hopper" => {
-            px(out, at, [0.0, 10.0, 0.0], [16.0, 16.0, 16.0]);
-            px(out, at, [4.0, 4.0, 4.0], [12.0, 10.0, 12.0]);
-            if prop(info, "facing") == Some("down") {
-                px(out, at, [6.0, 0.0, 6.0], [10.0, 4.0, 10.0]);
-            }
-        }
-        "campfire" | "soul_campfire" => px(out, at, [0.0, 0.0, 0.0], [16.0, 7.0, 16.0]),
-        "daylight_detector" => px(out, at, [0.0, 0.0, 0.0], [16.0, 6.0, 16.0]),
-        "conduit" => px(out, at, [5.0, 5.0, 5.0], [11.0, 11.0, 11.0]),
-        "dragon_egg" | "decorated_pot" | "cactus" => {
-            px(out, at, [1.0, 0.0, 1.0], [15.0, 16.0, 15.0])
-        }
-        "heavy_core" => px(out, at, [4.0, 0.0, 4.0], [12.0, 8.0, 12.0]),
-        "turtle_egg" if prop(info, "eggs") != Some("1") => {
-            px(out, at, [1.0, 0.0, 1.0], [15.0, 7.0, 15.0])
-        }
-        "flower_pot" => px(out, at, [5.0, 0.0, 5.0], [11.0, 6.0, 11.0]),
-        _ if short.ends_with("_skull") || short.ends_with("_head") => {
-            px(out, at, [4.0, 0.0, 4.0], [12.0, 8.0, 12.0]);
+        _ if short.ends_with("_candle")
+            || short.ends_with("_skull")
+            || short.ends_with("_head") =>
+        {
+            outline_shape(short, info, at, out)
         }
         _ => return false,
     }

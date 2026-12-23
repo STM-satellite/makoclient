@@ -1,0 +1,134 @@
+{
+ "name": "w11_worlds_07",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "worlds",
+    "worlds": [
+     {
+      "folder": "mako-00",
+      "name": "World 00",
+      "played": 1766000000000,
+      "mode": 0,
+      "cheats": false
+     },
+     {
+      "folder": "mako-01",
+      "name": "World 01",
+      "played": 1765913600000,
+      "mode": 1,
+      "cheats": true
+     },
+     {
+      "folder": "mako-02",
+      "name": "World 02",
+      "played": 1765827200000,
+      "mode": 0,
+      "hardcore": true
+     },
+     {
+      "folder": "mako-03",
+      "name": "World 03",
+      "played": 1765740800000,
+      "mode": 2
+     },
+     {
+      "folder": "mako-04",
+      "name": "World 04",
+      "played": 1765654400000,
+      "mode": 0,
+      "cheats": false
+     },
+     {
+      "folder": "mako-05",
+      "name": "World 05",
+      "played": 1765568000000,
+      "mode": 1,
+      "cheats": true
+     },
+     {
+      "folder": "mako-06",
+      "name": "World 06",
+      "played": 1765481600000,
+      "mode": 0,
+      "hardcore": true
+     }
+    ]
+   }
+  },
+  {
+   "tick": 42,
+   "ui": {
+    "scroll": -1
+   }
+  },
+  {
+   "tick": 52,
+   "ui": {
+    "scroll": -1
+   }
+  },
+  {
+   "tick": 62,
+   "ui": {
+    "scroll": -3
+   }
+  },
+  {
+   "tick": 72,
+   "ui": {
+    "scroll": -40
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "s0"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s1"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s2"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s3"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s4"
+  }
+ ]
+}

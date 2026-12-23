@@ -1,0 +1,84 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "showSubtitles": 1.0
+ },
+ "master_volume": 1.0,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "stopsound @a"
+ ],
+ "name": "10_one",
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "playsound minecraft:block.note_block.harp block @p 0.5 5 6 1 1"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 13,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "d"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "e"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "f"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "g"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "h"
+  }
+ ],
+ "harness_tick_clock": true
+}

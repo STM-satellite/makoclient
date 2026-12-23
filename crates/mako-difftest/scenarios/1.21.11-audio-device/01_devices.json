@@ -1,0 +1,32 @@
+{
+ "name": "devices",
+ "dump_sound_devices": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -2,
+    3,
+    -2
+   ],
+   "to": [
+    2,
+    3,
+    2
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ]
+}

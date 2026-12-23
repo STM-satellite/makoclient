@@ -1,0 +1,59 @@
+{
+ "name": "13_beam",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": -20.0,
+  "pitch": -8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "entities": [
+  {
+   "type": "object",
+   "name": "minecraft:end_crystal",
+   "x": 1.5,
+   "y": 4.0,
+   "z": 5.5,
+   "beam_target": [
+    -4,
+    8,
+    9
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "c"
+  }
+ ]
+}

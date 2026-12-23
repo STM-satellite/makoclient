@@ -1,0 +1,174 @@
+{
+ "harness_tick_clock": true,
+ "name": "r7_names",
+ "spectator": true,
+ "spectator_state": true,
+ "all_packets": true,
+ "wire": true,
+ "tab_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 8.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    80,
+    3,
+    90
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Bob",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "carol",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Bob 10 4 20 0 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp carol 13 4 23 10 0"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": []
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "team add t1",
+    "team modify t1 displayName {\"text\":\"The First\",\"color\":\"light_purple\"}",
+    "team modify t1 prefix {\"text\":\"[1] \",\"color\":\"gold\"}",
+    "team modify t1 color dark_green",
+    "team join t1 Bob",
+    "team join t1 carol"
+   ]
+  },
+  {
+   "tick": 140,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 146,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 152,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 158,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 166,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 174,
+   "ui": {
+    "wheel": -1
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "team"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "members"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "member"
+  }
+ ],
+ "cleanup": [
+  "team remove t1",
+  "gamemode spectator @p"
+ ]
+}

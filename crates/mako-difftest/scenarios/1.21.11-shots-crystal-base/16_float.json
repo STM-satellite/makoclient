@@ -1,0 +1,51 @@
+{
+ "name": "16_float",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 2.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "entities": [
+  {
+   "type": "object",
+   "name": "minecraft:end_crystal",
+   "x": 0.5,
+   "y": 5.0,
+   "z": 3.5,
+   "show_bottom": true,
+   "floating": true
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ]
+}

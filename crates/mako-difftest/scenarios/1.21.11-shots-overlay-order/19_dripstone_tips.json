@@ -1,0 +1,77 @@
+{
+ "name": "19_dripstone_tips",
+ "record_particles": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -30.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    7,
+    1
+   ],
+   "to": [
+    3,
+    9,
+    7
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    8,
+    2
+   ],
+   "to": [
+    2,
+    8,
+    6
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    -2,
+    6,
+    2
+   ],
+   "to": [
+    2,
+    6,
+    6
+   ],
+   "state": "minecraft:pointed_dripstone[thickness=tip,vertical_direction=down]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 600,
+   "keys": ""
+  }
+ ],
+ "events": [],
+ "cleanup": [
+  "fill -10 4 -10 10 10 10 minecraft:air",
+  "kill @e[type=!player]"
+ ]
+}

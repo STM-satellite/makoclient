@@ -112,6 +112,7 @@ final class PackSession {
 						return;
 					}
 					log("scenario " + scenarios.get(index).get("name"));
+					look(mc, scenarios.get(index));
 					ServerData data = new ServerData("pack", ADDRESS, ServerData.Type.OTHER);
 					ConnectScreen.startConnecting(screen, mc, ServerAddress.parseString(ADDRESS), data, false, null);
 					boolean play = "play".equals(scenarios.get(index).get("stage"));
@@ -213,6 +214,7 @@ final class PackSession {
 				case "scroll_field" -> setScrollField(mc.screen, ((Number) step.get("value")).doubleValue());
 				case "probe" -> probe(mc, (String) step.get("name"));
 				case "shot" -> takeShot(mc, (String) step.get("name"));
+				case "burst" -> burst(mc, (String) step.get("name"));
 				case "close" -> mc.setScreen(null);
 				case "state" -> playerState(mc, (String) step.get("name"));
 				case "language" -> setLanguage(mc, (String) step.get("code"));
@@ -231,6 +233,17 @@ final class PackSession {
 			phase = Phase.END;
 			ticks = END_TICKS - 40;
 		}
+	}
+
+	/** The window size and the Monochrome Logo setting a screenshot scenario asks for. */
+	@SuppressWarnings("unchecked")
+	private static void look(Minecraft mc, Map<String, Object> scenario) {
+		if (!Boolean.getBoolean("mako.oracle.shots")) {
+			return;
+		}
+		List<Number> window = (List<Number>) scenario.getOrDefault("window", List.of(854, 480));
+		mc.getWindow().setWindowed(window.get(0).intValue(), window.get(1).intValue());
+		mc.options.darkMojangStudiosBackground().set(Boolean.TRUE.equals(scenario.get("monochrome")));
 	}
 
 	/** Records every change of the open screen and of whether the chunk at 0,0 is in, with the world's tick count. */
@@ -452,6 +465,20 @@ final class PackSession {
 		shotAge = 0;
 		Screenshot.grab(mc.gameDirectory, mc.getMainRenderTarget(), message -> { });
 		log("screenshot " + name);
+	}
+
+	/** A frame that may follow the last one by a single tick: each is written into a folder of its own. */
+	private static void burst(Minecraft mc, String name) throws IOException {
+		Map<String, Object> entry = new LinkedHashMap<>();
+		entry.put("scenario", scenarios.get(index).get("name"));
+		entry.put("label", name);
+		entry.put("levelTicks", levelTicks);
+		entry.put("millis", System.currentTimeMillis());
+		entry.put("overlay", mc.getOverlay() == null ? "none" : mc.getOverlay().getClass().getSimpleName());
+		RESULTS.add(entry);
+		File dir = new File(new File(System.getProperty("mako.oracle.out", "."), "burst"), name);
+		Files.createDirectories(dir.toPath());
+		Screenshot.grab(dir, mc.getMainRenderTarget(), message -> { });
 	}
 
 	/** Moves the file the game wrote (on another thread, under a timestamp name) into the output folder. */

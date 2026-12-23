@@ -2,7 +2,8 @@ use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, BlockSta
 
 use crate::aabb::{Aabb, COLLISION_EPSILON};
 use crate::math::floor_double;
-use crate::pick::{AttachFace, DoorHinge, HorizontalFacing, PickShapeProps, push_pick_boxes};
+use crate::outline::{self, Outline};
+use mako_world_v774::position::outline_offset;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockKind {
@@ -48,6 +49,26 @@ impl BlockKind {
     /// A fence (with or without arms) or a wall: 1.5 blocks tall, so it holds a player up.
     pub fn is_fence_or_wall(self) -> bool {
         matches!(self, Self::Fence | Self::FenceArms(_) | Self::Wall)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HorizontalFacing {
+    North,
+    South,
+    East,
+    West,
+}
+
+impl HorizontalFacing {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "north" => Some(Self::North),
+            "south" => Some(Self::South),
+            "east" => Some(Self::East),
+            "west" => Some(Self::West),
+            _ => None,
+        }
     }
 }
 
@@ -322,36 +343,6 @@ fn has_solid_cutout_shape(short_name: &str) -> bool {
     .any(|suffix| short_name.ends_with(suffix))
 }
 
-/// Directional properties that affect interaction outlines, parsed once per block state
-/// by [`BlockPhysicsTable`].
-pub fn pick_shape_props(registry: &BlockRegistry, state: BlockState) -> PickShapeProps {
-    let Some(info) = registry.state(state) else {
-        return PickShapeProps::default();
-    };
-    let property = |key: &str| prop_value(info, key);
-    let multiface = registry.short_name(state) == Some("resin_clump");
-    let face_enabled = |key: &str| multiface && property(key) == Some("true");
-    PickShapeProps {
-        facing: property("facing").and_then(HorizontalFacing::parse),
-        top_half: property("half") == Some("top"),
-        open: property("open") == Some("true"),
-        hinge: property("hinge").and_then(DoorHinge::parse),
-        in_wall: property("in_wall") == Some("true"),
-        face: property("face").and_then(AttachFace::parse),
-        powered: property("powered") == Some("true"),
-        ascending: property("shape").is_some_and(|shape| shape.starts_with("ascending")),
-        snow_layers: property("layers")
-            .and_then(|layers| layers.parse().ok())
-            .unwrap_or(0),
-        down: face_enabled("down"),
-        up: face_enabled("up"),
-        north: face_enabled("north"),
-        south: face_enabled("south"),
-        east: face_enabled("east"),
-        west: face_enabled("west"),
-    }
-}
-
 pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysics {
     if state == AIR || registry.is_air(state) {
         return BlockPhysics::AIR;
@@ -549,7 +540,7 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
 #[derive(Debug, Clone, Copy, Default)]
 struct BlockStatePhysics {
     physics: BlockPhysics,
-    pick_props: PickShapeProps,
+    outline: Option<Outline>,
     fluid: FluidState,
 }
 
@@ -584,7 +575,7 @@ impl BlockPhysicsTable {
                 let state = state as BlockState;
                 BlockStatePhysics {
                     physics: classify_block(registry, state),
-                    pick_props: pick_shape_props(registry, state),
+                    outline: outline::of_state(registry, state),
                     fluid: classify_fluid(registry, state),
                 }
             })
@@ -609,12 +600,12 @@ impl BlockPhysicsTable {
         }
     }
 
-    /// Directional interaction-outline properties of `state`, parsed when the table was
-    /// built rather than again for every raycast cell.
-    pub fn pick_props(&self, registry: &BlockRegistry, state: BlockState) -> PickShapeProps {
+    /// The outline of `state`, looked up when the table was built rather than again for every
+    /// raycast cell.
+    pub fn outline(&self, registry: &BlockRegistry, state: BlockState) -> Option<Outline> {
         match self.states.get(state as usize) {
-            Some(&cached) => cached.pick_props,
-            None => pick_shape_props(registry, state),
+            Some(&cached) => cached.outline,
+            None => outline::of_state(registry, state),
         }
     }
 }
@@ -827,19 +818,19 @@ impl CollisionWorld for WorldCollider<'_> {
     }
 
     fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
-        let physics = self.block_physics(x, y, z);
         let Some(state) = self.world.block(x, y, z) else {
             return;
         };
-        let Some(entry) = self.registry.block(state) else {
-            push_block_boxes(physics, x, y, z, out);
+        let shape = match self.table {
+            Some(table) => table.outline(self.registry, state),
+            None => outline::of_state(self.registry, state),
+        };
+        let Some(shape) = shape else {
+            push_block_boxes(self.block_physics(x, y, z), x, y, z, out);
             return;
         };
-        let props = match self.table {
-            Some(table) => table.pick_props(self.registry, state),
-            None => pick_shape_props(self.registry, state),
-        };
-        push_pick_boxes(&entry.short_name, props, physics, x, y, z, out);
+        let name = self.registry.short_name(state).unwrap_or_default();
+        outline::push(shape, outline_offset(name, x, z), [x, y, z], out);
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
@@ -1296,11 +1287,12 @@ mod tests {
         assert_eq!(classify_block(&reg, 7).kind, BlockKind::Passable);
 
         let table = BlockPhysicsTable::new(&reg);
-        let button = table.pick_props(&reg, 8);
-        assert_eq!(button.face, Some(AttachFace::Floor));
-        assert_eq!(button.facing, Some(HorizontalFacing::East));
-        assert!(button.powered);
-        assert_eq!(table.pick_props(&reg, 9).snow_layers, 1);
+        let boxes = |state| table.outline(&reg, state).map(outline::boxes);
+        assert_eq!(
+            boxes(8),
+            Some(&[[0.375, 0.0, 0.3125, 0.625, 0.0625, 0.6875]][..])
+        );
+        assert_eq!(boxes(9), Some(&[[0.0, 0.0, 0.0, 1.0, 0.125, 1.0]][..]));
         for state in 0..12 {
             assert_eq!(
                 table.get(&reg, state),

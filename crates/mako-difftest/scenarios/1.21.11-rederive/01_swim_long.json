@@ -1,0 +1,1270 @@
+{
+ "name": "swim_long",
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    50
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    2
+   ],
+   "to": [
+    -1,
+    7,
+    2
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    46
+   ],
+   "to": [
+    -1,
+    7,
+    46
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    3
+   ],
+   "to": [
+    -8,
+    7,
+    45
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    3
+   ],
+   "to": [
+    -1,
+    7,
+    45
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    3
+   ],
+   "to": [
+    -2,
+    6,
+    45
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "difficulty normal"
+   ]
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Sm",
+    "count": 1,
+    "tag": "swimmer"
+   }
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "tp Sm01 -5 4.5 8 0 0",
+    "effect give Sm01 minecraft:water_breathing 100 0 true",
+    "item replace entity Sm01 weapon.mainhand with minecraft:iron_sword",
+    "item replace entity Sm01 armor.chest with minecraft:iron_chestplate"
+   ]
+  },
+  {
+   "tick": 10,
+   "server_swim": "Sm01"
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "tp Sm01 -5 4.5 8.0 0 0"
+   ]
+  },
+  {
+   "tick": 11,
+   "commands": [
+    "tp Sm01 -5 4.5 8.0 0 0"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "tp Sm01 -5 4.5 8.0 0 0"
+   ]
+  },
+  {
+   "tick": 13,
+   "commands": [
+    "tp Sm01 -5 4.5 8.0 0 0"
+   ]
+  },
+  {
+   "tick": 14,
+   "commands": [
+    "tp Sm01 -5 4.5 8.0 0 0"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "tp Sm01 -5 4.5 8.0 0 0"
+   ]
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "tp Sm01 -5 4.5 8.0 0 0"
+   ]
+  },
+  {
+   "tick": 17,
+   "commands": [
+    "tp Sm01 -5 4.5 8.0 0 0"
+   ]
+  },
+  {
+   "tick": 18,
+   "commands": [
+    "tp Sm01 -5 4.5 8.0 0 0"
+   ]
+  },
+  {
+   "tick": 19,
+   "commands": [
+    "tp Sm01 -5 4.5 8.0 0 0"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp Sm01 -5 4.5 8.20 0 0"
+   ]
+  },
+  {
+   "tick": 21,
+   "commands": [
+    "tp Sm01 -5 4.5 8.40 0 0"
+   ]
+  },
+  {
+   "tick": 22,
+   "commands": [
+    "tp Sm01 -5 4.5 8.60 0 0"
+   ]
+  },
+  {
+   "tick": 23,
+   "commands": [
+    "tp Sm01 -5 4.5 8.80 0 0"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "tp Sm01 -5 4.5 9.00 0 0"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "tp Sm01 -5 4.5 9.20 0 0"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "tp Sm01 -5 4.5 9.40 0 0"
+   ]
+  },
+  {
+   "tick": 27,
+   "commands": [
+    "tp Sm01 -5 4.5 9.60 0 0"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "tp Sm01 -5 4.5 9.80 0 0"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "tp Sm01 -5 4.5 10.00 0 0"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "tp Sm01 -5 4.5 10.20 0 0"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "tp Sm01 -5 4.5 10.40 0 0"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "tp Sm01 -5 4.5 10.60 0 0"
+   ]
+  },
+  {
+   "tick": 33,
+   "commands": [
+    "tp Sm01 -5 4.5 10.80 0 0"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "tp Sm01 -5 4.5 11.00 0 0"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": [
+    "tp Sm01 -5 4.5 11.20 0 0"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "tp Sm01 -5 4.5 11.40 0 0"
+   ]
+  },
+  {
+   "tick": 37,
+   "commands": [
+    "tp Sm01 -5 4.5 11.60 0 0"
+   ]
+  },
+  {
+   "tick": 38,
+   "commands": [
+    "tp Sm01 -5 4.5 11.80 0 0"
+   ]
+  },
+  {
+   "tick": 39,
+   "commands": [
+    "tp Sm01 -5 4.5 12.00 0 0"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "tp Sm01 -5 4.5 12.20 0 0"
+   ]
+  },
+  {
+   "tick": 41,
+   "commands": [
+    "tp Sm01 -5 4.5 12.40 0 0"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "tp Sm01 -5 4.5 12.60 0 0"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "tp Sm01 -5 4.5 12.80 0 0"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "tp Sm01 -5 4.5 13.00 0 0"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "tp Sm01 -5 4.5 13.20 0 0"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "tp Sm01 -5 4.5 13.40 0 0"
+   ]
+  },
+  {
+   "tick": 47,
+   "commands": [
+    "tp Sm01 -5 4.5 13.60 0 0"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "tp Sm01 -5 4.5 13.80 0 0"
+   ]
+  },
+  {
+   "tick": 49,
+   "commands": [
+    "tp Sm01 -5 4.5 14.00 0 0"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "tp Sm01 -5 4.5 14.20 0 0"
+   ]
+  },
+  {
+   "tick": 51,
+   "commands": [
+    "tp Sm01 -5 4.5 14.40 0 0"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "tp Sm01 -5 4.5 14.60 0 0"
+   ]
+  },
+  {
+   "tick": 53,
+   "commands": [
+    "tp Sm01 -5 4.5 14.80 0 0"
+   ]
+  },
+  {
+   "tick": 54,
+   "commands": [
+    "tp Sm01 -5 4.5 15.00 0 0"
+   ]
+  },
+  {
+   "tick": 55,
+   "commands": [
+    "tp Sm01 -5 4.5 15.20 0 0"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "tp Sm01 -5 4.5 15.40 0 0"
+   ]
+  },
+  {
+   "tick": 57,
+   "commands": [
+    "tp Sm01 -5 4.5 15.60 0 0"
+   ]
+  },
+  {
+   "tick": 58,
+   "commands": [
+    "tp Sm01 -5 4.5 15.80 0 0"
+   ]
+  },
+  {
+   "tick": 59,
+   "commands": [
+    "tp Sm01 -5 4.5 16.00 0 0"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp Sm01 -5 4.5 16.20 0 0"
+   ]
+  },
+  {
+   "tick": 61,
+   "commands": [
+    "tp Sm01 -5 4.5 16.40 0 0"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "tp Sm01 -5 4.5 16.60 0 0"
+   ]
+  },
+  {
+   "tick": 63,
+   "commands": [
+    "tp Sm01 -5 4.5 16.80 0 0"
+   ]
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "tp Sm01 -5 4.5 17.00 0 0"
+   ]
+  },
+  {
+   "tick": 65,
+   "commands": [
+    "tp Sm01 -5 4.5 17.20 0 0"
+   ]
+  },
+  {
+   "tick": 66,
+   "commands": [
+    "tp Sm01 -5 4.5 17.40 0 0"
+   ]
+  },
+  {
+   "tick": 67,
+   "commands": [
+    "tp Sm01 -5 4.5 17.60 0 0"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "tp Sm01 -5 4.5 17.80 0 0"
+   ]
+  },
+  {
+   "tick": 69,
+   "commands": [
+    "tp Sm01 -5 4.5 18.00 0 0"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "tp Sm01 -5 4.5 18.20 0 0"
+   ]
+  },
+  {
+   "tick": 71,
+   "commands": [
+    "tp Sm01 -5 4.5 18.40 0 0"
+   ]
+  },
+  {
+   "tick": 72,
+   "commands": [
+    "tp Sm01 -5 4.5 18.60 0 0"
+   ]
+  },
+  {
+   "tick": 73,
+   "commands": [
+    "tp Sm01 -5 4.5 18.80 0 0"
+   ]
+  },
+  {
+   "tick": 74,
+   "commands": [
+    "tp Sm01 -5 4.5 19.00 0 0"
+   ]
+  },
+  {
+   "tick": 75,
+   "commands": [
+    "tp Sm01 -5 4.5 19.20 0 0"
+   ]
+  },
+  {
+   "tick": 76,
+   "commands": [
+    "tp Sm01 -5 4.5 19.40 0 0"
+   ]
+  },
+  {
+   "tick": 77,
+   "commands": [
+    "tp Sm01 -5 4.5 19.60 0 0"
+   ]
+  },
+  {
+   "tick": 78,
+   "commands": [
+    "tp Sm01 -5 4.5 19.80 0 0"
+   ]
+  },
+  {
+   "tick": 79,
+   "commands": [
+    "tp Sm01 -5 4.5 20.00 0 0"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "tp Sm01 -5 4.5 20.20 0 0"
+   ]
+  },
+  {
+   "tick": 81,
+   "commands": [
+    "tp Sm01 -5 4.5 20.40 0 0"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "tp Sm01 -5 4.5 20.60 0 0"
+   ]
+  },
+  {
+   "tick": 83,
+   "commands": [
+    "tp Sm01 -5 4.5 20.80 0 0"
+   ]
+  },
+  {
+   "tick": 84,
+   "commands": [
+    "tp Sm01 -5 4.5 21.00 0 0"
+   ]
+  },
+  {
+   "tick": 85,
+   "commands": [
+    "tp Sm01 -5 4.5 21.20 0 0"
+   ]
+  },
+  {
+   "tick": 86,
+   "commands": [
+    "tp Sm01 -5 4.5 21.40 0 0"
+   ]
+  },
+  {
+   "tick": 87,
+   "commands": [
+    "tp Sm01 -5 4.5 21.60 0 0"
+   ]
+  },
+  {
+   "tick": 88,
+   "commands": [
+    "tp Sm01 -5 4.5 21.80 0 0"
+   ]
+  },
+  {
+   "tick": 89,
+   "commands": [
+    "tp Sm01 -5 4.5 22.00 0 0"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "tp Sm01 -5 4.5 22.20 0 0"
+   ]
+  },
+  {
+   "tick": 91,
+   "commands": [
+    "tp Sm01 -5 4.5 22.40 0 0"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "tp Sm01 -5 4.5 22.60 0 0"
+   ]
+  },
+  {
+   "tick": 93,
+   "commands": [
+    "tp Sm01 -5 4.5 22.80 0 0"
+   ]
+  },
+  {
+   "tick": 94,
+   "commands": [
+    "tp Sm01 -5 4.5 23.00 0 0"
+   ]
+  },
+  {
+   "tick": 95,
+   "commands": [
+    "tp Sm01 -5 4.5 23.20 0 0"
+   ]
+  },
+  {
+   "tick": 96,
+   "commands": [
+    "tp Sm01 -5 4.5 23.40 0 0"
+   ]
+  },
+  {
+   "tick": 97,
+   "commands": [
+    "tp Sm01 -5 4.5 23.60 0 0"
+   ]
+  },
+  {
+   "tick": 98,
+   "commands": [
+    "tp Sm01 -5 4.5 23.80 0 0"
+   ]
+  },
+  {
+   "tick": 99,
+   "commands": [
+    "tp Sm01 -5 4.5 24.00 0 0"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp Sm01 -5 4.5 24.20 0 0"
+   ]
+  },
+  {
+   "tick": 101,
+   "commands": [
+    "tp Sm01 -5 4.5 24.40 0 0"
+   ]
+  },
+  {
+   "tick": 102,
+   "commands": [
+    "tp Sm01 -5 4.5 24.60 0 0"
+   ]
+  },
+  {
+   "tick": 103,
+   "commands": [
+    "tp Sm01 -5 4.5 24.80 0 0"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "tp Sm01 -5 4.5 25.00 0 0"
+   ]
+  },
+  {
+   "tick": 105,
+   "commands": [
+    "tp Sm01 -5 4.5 25.20 0 0"
+   ]
+  },
+  {
+   "tick": 106,
+   "commands": [
+    "tp Sm01 -5 4.5 25.40 0 0"
+   ]
+  },
+  {
+   "tick": 107,
+   "commands": [
+    "tp Sm01 -5 4.5 25.60 0 0"
+   ]
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "tp Sm01 -5 4.5 25.80 0 0"
+   ]
+  },
+  {
+   "tick": 109,
+   "commands": [
+    "tp Sm01 -5 4.5 26.00 0 0"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "tp Sm01 -5 4.5 26.20 0 0"
+   ]
+  },
+  {
+   "tick": 111,
+   "commands": [
+    "tp Sm01 -5 4.5 26.40 0 0"
+   ]
+  },
+  {
+   "tick": 112,
+   "commands": [
+    "tp Sm01 -5 4.5 26.60 0 0"
+   ]
+  },
+  {
+   "tick": 113,
+   "commands": [
+    "tp Sm01 -5 4.5 26.80 0 0"
+   ]
+  },
+  {
+   "tick": 114,
+   "commands": [
+    "tp Sm01 -5 4.5 27.00 0 0"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "tp Sm01 -5 4.5 27.20 0 0"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "tp Sm01 -5 4.5 27.40 0 0"
+   ]
+  },
+  {
+   "tick": 117,
+   "commands": [
+    "tp Sm01 -5 4.5 27.60 0 0"
+   ]
+  },
+  {
+   "tick": 118,
+   "commands": [
+    "tp Sm01 -5 4.5 27.80 0 0"
+   ]
+  },
+  {
+   "tick": 119,
+   "commands": [
+    "tp Sm01 -5 4.5 28.00 0 0"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "tp Sm01 -5 4.5 28.07 0 0"
+   ]
+  },
+  {
+   "tick": 121,
+   "commands": [
+    "tp Sm01 -5 4.5 28.14 0 0"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "tp Sm01 -5 4.5 28.21 0 0"
+   ]
+  },
+  {
+   "tick": 123,
+   "commands": [
+    "tp Sm01 -5 4.5 28.28 0 0"
+   ]
+  },
+  {
+   "tick": 124,
+   "commands": [
+    "tp Sm01 -5 4.5 28.35 0 0"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "tp Sm01 -5 4.5 28.42 0 0"
+   ]
+  },
+  {
+   "tick": 126,
+   "commands": [
+    "tp Sm01 -5 4.5 28.49 0 0"
+   ]
+  },
+  {
+   "tick": 127,
+   "commands": [
+    "tp Sm01 -5 4.5 28.56 0 0"
+   ]
+  },
+  {
+   "tick": 128,
+   "commands": [
+    "tp Sm01 -5 4.5 28.63 0 0"
+   ]
+  },
+  {
+   "tick": 129,
+   "commands": [
+    "tp Sm01 -5 4.5 28.70 0 0"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "tp Sm01 -5 4.5 28.77 0 0"
+   ]
+  },
+  {
+   "tick": 131,
+   "commands": [
+    "tp Sm01 -5 4.5 28.84 0 0"
+   ]
+  },
+  {
+   "tick": 132,
+   "commands": [
+    "tp Sm01 -5 4.5 28.91 0 0"
+   ]
+  },
+  {
+   "tick": 133,
+   "commands": [
+    "tp Sm01 -5 4.5 28.98 0 0"
+   ]
+  },
+  {
+   "tick": 134,
+   "commands": [
+    "tp Sm01 -5 4.5 29.05 0 0"
+   ]
+  },
+  {
+   "tick": 135,
+   "commands": [
+    "tp Sm01 -5 4.5 29.12 0 0"
+   ]
+  },
+  {
+   "tick": 136,
+   "commands": [
+    "tp Sm01 -5 4.5 29.19 0 0"
+   ]
+  },
+  {
+   "tick": 137,
+   "commands": [
+    "tp Sm01 -5 4.5 29.26 0 0"
+   ]
+  },
+  {
+   "tick": 138,
+   "commands": [
+    "tp Sm01 -5 4.5 29.33 0 0"
+   ]
+  },
+  {
+   "tick": 139,
+   "commands": [
+    "tp Sm01 -5 4.5 29.40 0 0"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp Sm01 -5 4.5 29.47 0 0"
+   ]
+  },
+  {
+   "tick": 141,
+   "commands": [
+    "tp Sm01 -5 4.5 29.54 0 0"
+   ]
+  },
+  {
+   "tick": 142,
+   "commands": [
+    "tp Sm01 -5 4.5 29.61 0 0"
+   ]
+  },
+  {
+   "tick": 143,
+   "commands": [
+    "tp Sm01 -5 4.5 29.68 0 0"
+   ]
+  },
+  {
+   "tick": 144,
+   "commands": [
+    "tp Sm01 -5 4.5 29.75 0 0"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "tp Sm01 -5 4.5 29.82 0 0"
+   ]
+  },
+  {
+   "tick": 146,
+   "commands": [
+    "tp Sm01 -5 4.5 29.89 0 0"
+   ]
+  },
+  {
+   "tick": 147,
+   "commands": [
+    "tp Sm01 -5 4.5 29.96 0 0"
+   ]
+  },
+  {
+   "tick": 148,
+   "commands": [
+    "tp Sm01 -5 4.5 30.03 0 0"
+   ]
+  },
+  {
+   "tick": 149,
+   "commands": [
+    "tp Sm01 -5 4.5 30.10 0 0"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp Sm01 -5 4.5 30.17 0 0"
+   ]
+  },
+  {
+   "tick": 151,
+   "commands": [
+    "tp Sm01 -5 4.5 30.24 0 0"
+   ]
+  },
+  {
+   "tick": 152,
+   "commands": [
+    "tp Sm01 -5 4.5 30.31 0 0"
+   ]
+  },
+  {
+   "tick": 153,
+   "commands": [
+    "tp Sm01 -5 4.5 30.38 0 0"
+   ]
+  },
+  {
+   "tick": 154,
+   "commands": [
+    "tp Sm01 -5 4.5 30.45 0 0"
+   ]
+  },
+  {
+   "tick": 155,
+   "commands": [
+    "tp Sm01 -5 4.5 30.52 0 0"
+   ]
+  },
+  {
+   "tick": 156,
+   "commands": [
+    "tp Sm01 -5 4.5 30.59 0 0"
+   ]
+  },
+  {
+   "tick": 157,
+   "commands": [
+    "tp Sm01 -5 4.5 30.66 0 0"
+   ]
+  },
+  {
+   "tick": 158,
+   "commands": [
+    "tp Sm01 -5 4.5 30.73 0 0"
+   ]
+  },
+  {
+   "tick": 159,
+   "commands": [
+    "tp Sm01 -5 4.5 30.80 0 0"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "tp Sm01 -5 4.5 30.87 0 0"
+   ]
+  },
+  {
+   "tick": 161,
+   "commands": [
+    "tp Sm01 -5 4.5 30.94 0 0"
+   ]
+  },
+  {
+   "tick": 162,
+   "commands": [
+    "tp Sm01 -5 4.5 31.01 0 0"
+   ]
+  },
+  {
+   "tick": 163,
+   "commands": [
+    "tp Sm01 -5 4.5 31.08 0 0"
+   ]
+  },
+  {
+   "tick": 164,
+   "commands": [
+    "tp Sm01 -5 4.5 31.15 0 0"
+   ]
+  },
+  {
+   "tick": 165,
+   "commands": [
+    "tp Sm01 -5 4.5 31.22 0 0"
+   ]
+  },
+  {
+   "tick": 166,
+   "commands": [
+    "tp Sm01 -5 4.5 31.29 0 0"
+   ]
+  },
+  {
+   "tick": 167,
+   "commands": [
+    "tp Sm01 -5 4.5 31.36 0 0"
+   ]
+  },
+  {
+   "tick": 168,
+   "commands": [
+    "tp Sm01 -5 4.5 31.43 0 0"
+   ]
+  },
+  {
+   "tick": 169,
+   "commands": [
+    "tp Sm01 -5 4.5 31.50 0 0"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "tp Sm01 -5 4.5 31.57 0 0"
+   ]
+  },
+  {
+   "tick": 171,
+   "commands": [
+    "tp Sm01 -5 4.5 31.64 0 0"
+   ]
+  },
+  {
+   "tick": 172,
+   "commands": [
+    "tp Sm01 -5 4.5 31.71 0 0"
+   ]
+  },
+  {
+   "tick": 173,
+   "commands": [
+    "tp Sm01 -5 4.5 31.78 0 0"
+   ]
+  },
+  {
+   "tick": 174,
+   "commands": [
+    "tp Sm01 -5 4.5 31.85 0 0"
+   ]
+  },
+  {
+   "tick": 175,
+   "commands": [
+    "tp Sm01 -5 4.5 31.92 0 0"
+   ]
+  },
+  {
+   "tick": 176,
+   "commands": [
+    "tp Sm01 -5 4.5 31.99 0 0"
+   ]
+  },
+  {
+   "tick": 177,
+   "commands": [
+    "tp Sm01 -5 4.5 32.06 0 0"
+   ]
+  },
+  {
+   "tick": 178,
+   "commands": [
+    "tp Sm01 -5 4.5 32.13 0 0"
+   ]
+  },
+  {
+   "tick": 179,
+   "commands": [
+    "tp Sm01 -5 4.5 32.20 0 0"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "tp Sm01 -5 4.5 32.27 0 0"
+   ]
+  },
+  {
+   "tick": 181,
+   "commands": [
+    "tp Sm01 -5 4.5 32.34 0 0"
+   ]
+  },
+  {
+   "tick": 182,
+   "commands": [
+    "tp Sm01 -5 4.5 32.41 0 0"
+   ]
+  },
+  {
+   "tick": 183,
+   "commands": [
+    "tp Sm01 -5 4.5 32.48 0 0"
+   ]
+  },
+  {
+   "tick": 184,
+   "commands": [
+    "tp Sm01 -5 4.5 32.55 0 0"
+   ]
+  },
+  {
+   "tick": 185,
+   "commands": [
+    "tp Sm01 -5 4.5 32.62 0 0"
+   ]
+  },
+  {
+   "tick": 186,
+   "commands": [
+    "tp Sm01 -5 4.5 32.69 0 0"
+   ]
+  },
+  {
+   "tick": 187,
+   "commands": [
+    "tp Sm01 -5 4.5 32.76 0 0"
+   ]
+  },
+  {
+   "tick": 188,
+   "commands": [
+    "tp Sm01 -5 4.5 32.83 0 0"
+   ]
+  },
+  {
+   "tick": 189,
+   "commands": [
+    "tp Sm01 -5 4.5 32.90 0 0"
+   ]
+  },
+  {
+   "tick": 190,
+   "commands": [
+    "tp Sm01 -5 4.5 32.97 0 0"
+   ]
+  },
+  {
+   "tick": 191,
+   "commands": [
+    "tp Sm01 -5 4.5 33.04 0 0"
+   ]
+  },
+  {
+   "tick": 192,
+   "commands": [
+    "tp Sm01 -5 4.5 33.11 0 0"
+   ]
+  },
+  {
+   "tick": 193,
+   "commands": [
+    "tp Sm01 -5 4.5 33.18 0 0"
+   ]
+  },
+  {
+   "tick": 194,
+   "commands": [
+    "tp Sm01 -5 4.5 33.25 0 0"
+   ]
+  },
+  {
+   "tick": 195,
+   "commands": [
+    "tp Sm01 -5 4.5 33.32 0 0"
+   ]
+  },
+  {
+   "tick": 196,
+   "commands": [
+    "tp Sm01 -5 4.5 33.39 0 0"
+   ]
+  },
+  {
+   "tick": 197,
+   "commands": [
+    "tp Sm01 -5 4.5 33.46 0 0"
+   ]
+  },
+  {
+   "tick": 198,
+   "commands": [
+    "tp Sm01 -5 4.5 33.53 0 0"
+   ]
+  },
+  {
+   "tick": 199,
+   "commands": [
+    "tp Sm01 -5 4.5 33.60 0 0"
+   ]
+  }
+ ]
+}

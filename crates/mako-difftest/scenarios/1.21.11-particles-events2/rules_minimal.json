@@ -1,0 +1,132 @@
+{
+ "name": "rules_minimal",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    2
+   ],
+   "to": [
+    0,
+    5,
+    2
+   ],
+   "state": "minecraft:dirt"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "L"
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "send_particles": {
+    "type": "minecraft:crit",
+    "pos": [
+     0.5,
+     6.0,
+     6.0
+    ],
+    "count": 600
+   }
+  },
+  {
+   "tick": 10,
+   "send_particles": {
+    "type": "minecraft:explosion",
+    "pos": [
+     -4.0,
+     6.0,
+     8.0
+    ],
+    "count": 60
+   }
+  },
+  {
+   "tick": 10,
+   "send_particles": {
+    "type": "minecraft:enchanted_hit",
+    "pos": [
+     4.0,
+     6.0,
+     6.0
+    ],
+    "count": 900,
+    "always": true
+   }
+  },
+  {
+   "tick": 10,
+   "send_particles": {
+    "type": "minecraft:end_rod",
+    "pos": [
+     0.5,
+     8.0,
+     41.0
+    ],
+    "count": 100,
+    "force": true
+   }
+  },
+  {
+   "tick": 10,
+   "send_particles": {
+    "type": "minecraft:happy_villager",
+    "pos": [
+     0.5,
+     6.0,
+     6.0
+    ],
+    "count": 100,
+    "force": true
+   }
+  },
+  {
+   "tick": 40,
+   "level_event": {
+    "type": 2001,
+    "pos": [
+     3,
+     4,
+     4
+    ],
+    "data": 1
+   }
+  }
+ ],
+ "cleanup": [
+  "fill -24 4 -10 24 12 40 minecraft:air",
+  "kill @e[type=!player]"
+ ],
+ "options": {
+  "particles": 2
+ }
+}

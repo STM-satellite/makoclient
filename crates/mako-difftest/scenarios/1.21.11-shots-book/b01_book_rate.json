@@ -1,0 +1,398 @@
+{
+ "name": "b01_book_rate",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "inventory": [
+  {
+   "slot": 0,
+   "item": "minecraft:cobblestone",
+   "count": 32
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:diamond",
+   "count": 3
+  },
+  {
+   "slot": 11,
+   "item": "minecraft:oak_planks",
+   "count": 7
+  },
+  {
+   "slot": 26,
+   "item": "minecraft:apple",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "xp set @p 25 levels"
+   ]
+  },
+  {
+   "tick": 2,
+   "open": {
+    "kind": "enchanting",
+    "title": "Enchant",
+    "items": [
+     {
+      "slot": 0,
+      "item": "minecraft:diamond_sword",
+      "count": 1
+     },
+     {
+      "slot": 1,
+      "item": "minecraft:lapis_lazuli",
+      "count": 5
+     }
+    ],
+    "data": [
+     10,
+     20,
+     30,
+     305419896,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1
+    ]
+   }
+  },
+  {
+   "tick": 49,
+   "ui": {
+    "mouse": "press",
+    "x": 23,
+    "y": 55,
+    "button": 0
+   }
+  },
+  {
+   "tick": 50,
+   "ui": {
+    "mouse": "release",
+    "x": 23,
+    "y": 55,
+    "button": 0
+   }
+  },
+  {
+   "tick": 66,
+   "ui": {
+    "mouse": "press",
+    "x": 23,
+    "y": 55,
+    "button": 0
+   }
+  },
+  {
+   "tick": 67,
+   "ui": {
+    "mouse": "release",
+    "x": 23,
+    "y": 55,
+    "button": 0
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "o00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "o01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "o02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "o03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "o04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "o05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "o06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "o07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "o08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "o09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "o10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "o11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "o12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "o13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "o14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "o15"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "full"
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c15"
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r15"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:iron_sword",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:bread",
+   "count": 16
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:torch",
+   "count": 64
+  }
+ ]
+}

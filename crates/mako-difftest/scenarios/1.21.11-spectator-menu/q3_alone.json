@@ -1,0 +1,174 @@
+{
+ "name": "q3_alone",
+ "spectator": true,
+ "spectator_state": true,
+ "all_packets": true,
+ "wire": true,
+ "tab_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 8.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    80,
+    3,
+    90
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 30,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 38,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 46,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 54,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 62,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 70,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 78,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 86,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 94,
+   "ui": {
+    "buttons_press": [
+     2
+    ],
+    "buttons_lift": [
+     2
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "open"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "sel1"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "act1"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "sel2"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "act2"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w1"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w2"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "w3"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "mid"
+  }
+ ],
+ "cleanup": [
+  "team remove red",
+  "team remove blue",
+  "team remove empty",
+  "team remove plain",
+  "gamemode spectator @p"
+ ]
+}

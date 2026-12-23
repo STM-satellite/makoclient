@@ -1,0 +1,228 @@
+{
+ "name": "w6_edit_recreate",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "worlds",
+    "worlds": [
+     {
+      "folder": "mako-alpha",
+      "name": "Mako Alpha",
+      "played": 1766000000000,
+      "mode": 0,
+      "cheats": false
+     },
+     {
+      "folder": "mako-beta",
+      "name": "Mako Beta",
+      "played": 1765913600000,
+      "mode": 1,
+      "cheats": true
+     },
+     {
+      "folder": "mako-hard",
+      "name": "Mako Hard",
+      "played": 1765827200000,
+      "mode": 0,
+      "hardcore": true
+     },
+     {
+      "folder": "mako-long",
+      "name": "Mako world with a very long name that does not fit in one row",
+      "played": 1765740800000,
+      "mode": 2
+     }
+    ]
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 102
+   }
+  },
+  {
+   "tick": 21,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 0,
+    "y": 102
+   }
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 39,
+    "y": 222
+   }
+  },
+  {
+   "tick": 41,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 39,
+    "y": 222
+   }
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 14
+   }
+  },
+  {
+   "tick": 61,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 0,
+    "y": 14
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 124,
+    "y": 14
+   }
+  },
+  {
+   "tick": 81,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 124,
+    "y": 14
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "key": 256
+   }
+  },
+  {
+   "tick": 120,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 102
+   }
+  },
+  {
+   "tick": 121,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 0,
+    "y": 102
+   }
+  },
+  {
+   "tick": 140,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -119,
+    "y": 222
+   }
+  },
+  {
+   "tick": 141,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -119,
+    "y": 222
+   }
+  },
+  {
+   "tick": 160,
+   "ui": {
+    "text": " two"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "selected"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "recreate_game"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "recreate_world"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "recreate_more"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "after_escape"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "selected_again"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "edit"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "edit_typed"
+  }
+ ]
+}

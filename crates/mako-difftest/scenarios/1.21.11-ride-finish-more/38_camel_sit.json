@@ -1,0 +1,69 @@
+{
+ "name": "camel_sit",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": -90.0,
+  "pitch": 0.0
+ },
+ "all_packets": true,
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -12
+   ],
+   "to": [
+    30,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "server_vehicle": {
+    "type": "mob",
+    "name": "minecraft:camel",
+    "x": 4.5,
+    "y": 4.0,
+    "z": 0.5,
+    "yaw": -90.0,
+    "saddled": true,
+    "tamed": true
+   }
+  },
+  {
+   "tick": 55,
+   "server_ride": true
+  },
+  {
+   "tick": 3,
+   "command": "data merge entity @e[type=minecraft:camel,limit=1] {LastPoseTick:-1L}"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "A",
+   "yaw": 20.0
+  },
+  {
+   "ticks": 80,
+   "keys": "W"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ]
+}

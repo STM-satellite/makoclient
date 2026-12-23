@@ -1,7 +1,8 @@
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec3, Vec4};
 use mako_assets::Image;
 
+use crate::deferred::Deferred;
 use crate::queue_gate::GatedQueue;
 use crate::sky::{body_texture, valid_image};
 
@@ -17,7 +18,10 @@ const VIGNETTE_START: usize = BLOCK_START + QUAD_VERTICES;
 const PORTAL_START: usize = VIGNETTE_START + QUAD_VERTICES;
 const SLEEP_START: usize = PORTAL_START + QUAD_VERTICES;
 const FREEZE_START: usize = SLEEP_START + QUAD_VERTICES;
-const MAX_VERTICES: usize = FREEZE_START + QUAD_VERTICES;
+const SPYGLASS_START: usize = FREEZE_START + QUAD_VERTICES;
+/// The scope and the four black bars around it.
+const NAUSEA_START: usize = SPYGLASS_START + 5 * QUAD_VERTICES;
+const MAX_VERTICES: usize = NAUSEA_START + QUAD_VERTICES;
 pub const FREEZE_FULL_TICKS: i32 = 140;
 const BLOCK_TINT: f32 = 0.1;
 const BLOCK_ALPHA: f32 = 0.5;
@@ -49,6 +53,70 @@ pub struct OverlayView {
     pub portal: Option<PortalView>,
     pub sleep: Option<f32>,
     pub freeze: Option<f32>,
+    /// The spyglass scope, with its side as a part of the screen's shorter side.
+    pub spyglass: Option<f32>,
+    /// The green glow of nausea with Distortion Effects turned down, its strength 0 to 1.
+    pub nausea: Option<f32>,
+}
+
+/// The scope's side as a part of the screen's shorter side when the spyglass goes up.
+pub const SPYGLASS_OPENING: f32 = 0.5;
+/// The side it opens to.
+pub const SPYGLASS_SCALE: f32 = 1.125;
+
+/// The scope's size one frame on, `ticks` game ticks after the last: half of what is left to
+/// the full size per tick, frame by frame, so the first frame already shows a step (real
+/// client's frames, `1.21.11-shots-overlay-measure` `spyglass_open`).
+pub fn spyglass_opening(scale: f32, ticks: f32) -> f32 {
+    scale + (SPYGLASS_SCALE - scale) * (0.5 * ticks).clamp(0.0, 1.0)
+}
+
+/// How the world is squeezed and turned at distortion strength `k` (0 to 1), the turning axis
+/// being at `angle` degrees: sideways stretched about an axis half way between up and towards
+/// the viewer. The stretch grows from nothing with the strength (real client's frames,
+/// `1.21.11-shots-overlay-measure` `nausea_full` and `portal_full`).
+pub fn view_distortion(k: f32, angle: f32) -> Mat4 {
+    if k <= 0.0 {
+        return Mat4::IDENTITY;
+    }
+    let k = k.min(1.0);
+    let squeeze = 5.0 / (k * k + 5.0) - 0.04 * k;
+    let axis = Vec3::new(0.0, 1.0, 1.0).normalize();
+    let turn = Quat::from_axis_angle(axis, angle.to_radians());
+    Mat4::from_quat(turn)
+        * Mat4::from_scale(Vec3::new(1.0 / (squeeze * squeeze), 1.0, 1.0))
+        * Mat4::from_quat(turn.inverse())
+}
+
+/// The scope in the middle, then black above, below, left and right of it.
+fn spyglass_quads(aspect: f32, scale: f32) -> [[Vertex; QUAD_VERTICES]; 5] {
+    let (x, y) = if aspect >= 1.0 {
+        (scale / aspect, scale)
+    } else {
+        (scale, scale * aspect)
+    };
+    let rect = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        let corner = |x: f32, y: f32| Vec4::new(x, y, 0.0, 1.0);
+        quad(
+            [
+                corner(x0, y0),
+                corner(x1, y0),
+                corner(x1, y1),
+                corner(x0, y1),
+            ],
+            [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
+            1.0,
+            1.0,
+        )
+    };
+    let (x_in, y_in) = (x.min(1.0), y.min(1.0));
+    [
+        rect(-x, -y, x, y),
+        rect(-1.0, y_in, 1.0, 1.0),
+        rect(-1.0, -1.0, 1.0, -y_in),
+        rect(-1.0, -y_in, -x_in, y_in),
+        rect(x_in, -y_in, 1.0, y_in),
+    ]
 }
 
 pub fn sleep_alpha(ticks: f32) -> f32 {
@@ -88,18 +156,22 @@ enum Layer {
     Fire,
     Vignette,
     Pumpkin,
+    Spyglass,
     Portal,
+    Nausea,
     Sleep,
     Freeze,
 }
 
-const LAYERS: [Layer; 7] = [
+const LAYERS: [Layer; 9] = [
     Layer::Block,
     Layer::Fire,
     Layer::Vignette,
     Layer::Pumpkin,
+    Layer::Spyglass,
     Layer::Freeze,
     Layer::Portal,
+    Layer::Nausea,
     Layer::Sleep,
 ];
 
@@ -173,12 +245,17 @@ fn full_screen(alpha: f32, tint: f32, rows: (f32, f32)) -> [Vertex; QUAD_VERTICE
     )
 }
 
+struct Pipelines {
+    blend: wgpu::RenderPipeline,
+    shade: wgpu::RenderPipeline,
+    glow: wgpu::RenderPipeline,
+}
+
 pub struct ScreenOverlay {
     layout: wgpu::BindGroupLayout,
     nearest: wgpu::Sampler,
     linear: wgpu::Sampler,
-    blend: wgpu::RenderPipeline,
-    shade: wgpu::RenderPipeline,
+    pipelines: Deferred<Pipelines>,
     vertices: wgpu::Buffer,
     fire: Option<(wgpu::BindGroup, u64)>,
     pumpkin: Option<wgpu::BindGroup>,
@@ -186,6 +263,9 @@ pub struct ScreenOverlay {
     vignette: Option<wgpu::BindGroup>,
     sleep: Option<wgpu::BindGroup>,
     freeze: Option<wgpu::BindGroup>,
+    spyglass: Option<wgpu::BindGroup>,
+    black: Option<wgpu::BindGroup>,
+    nausea: Option<wgpu::BindGroup>,
     atlas: Option<wgpu::BindGroup>,
     view: OverlayView,
 }
@@ -222,70 +302,91 @@ impl ScreenOverlay {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("screen_overlay.wgsl"));
-        let pipeline = |label: &'static str, fragment: &'static str, blend: wgpu::BlendState| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<Vertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x4,
-                            1 => Float32x2,
-                            2 => Float32,
-                            3 => Float32,
-                        ],
-                    })],
-                },
-                primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::Always),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::COLOR,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let blend = pipeline(
-            "screen overlay",
-            "fs_main",
-            wgpu::BlendState::ALPHA_BLENDING,
-        );
-        let shade = pipeline(
-            "screen overlay vignette",
-            "fs_vignette",
-            wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::Zero,
-                    dst_factor: wgpu::BlendFactor::OneMinusSrc,
-                    operation: wgpu::BlendOperation::Add,
-                },
-                alpha: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::Zero,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader =
+                    device.create_shader_module(wgpu::include_wgsl!("screen_overlay.wgsl"));
+                let pipeline =
+                    |label: &'static str, fragment: &'static str, blend: wgpu::BlendState| {
+                        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                            label: Some(label),
+                            layout: Some(&pipeline_layout),
+                            vertex: wgpu::VertexState {
+                                module: &shader,
+                                entry_point: Some("vs_main"),
+                                compilation_options: Default::default(),
+                                buffers: &[Some(wgpu::VertexBufferLayout {
+                                    array_stride: std::mem::size_of::<Vertex>() as u64,
+                                    step_mode: wgpu::VertexStepMode::Vertex,
+                                    attributes: &wgpu::vertex_attr_array![
+                                        0 => Float32x4,
+                                        1 => Float32x2,
+                                        2 => Float32,
+                                        3 => Float32,
+                                    ],
+                                })],
+                            },
+                            primitive: Default::default(),
+                            depth_stencil: Some(wgpu::DepthStencilState {
+                                format: depth_format,
+                                depth_write_enabled: Some(false),
+                                depth_compare: Some(wgpu::CompareFunction::Always),
+                                stencil: Default::default(),
+                                bias: Default::default(),
+                            }),
+                            multisample: Default::default(),
+                            fragment: Some(wgpu::FragmentState {
+                                module: &shader,
+                                entry_point: Some(fragment),
+                                compilation_options: Default::default(),
+                                targets: &[Some(wgpu::ColorTargetState {
+                                    format: color_format,
+                                    blend: Some(blend),
+                                    write_mask: wgpu::ColorWrites::COLOR,
+                                })],
+                            }),
+                            multiview_mask: None,
+                            cache: None,
+                        })
+                    };
+                let blend = pipeline(
+                    "screen overlay",
+                    "fs_main",
+                    wgpu::BlendState::ALPHA_BLENDING,
+                );
+                let shade = pipeline(
+                    "screen overlay vignette",
+                    "fs_vignette",
+                    wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::Zero,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrc,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::Zero,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    },
+                );
+                let add = wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
                     dst_factor: wgpu::BlendFactor::One,
                     operation: wgpu::BlendOperation::Add,
-                },
-            },
-        );
+                };
+                let glow = pipeline(
+                    "screen overlay nausea",
+                    "fs_nausea",
+                    wgpu::BlendState {
+                        color: add,
+                        alpha: add,
+                    },
+                );
+                Pipelines { blend, shade, glow }
+            })
+        };
         let sampler = |filter: wgpu::FilterMode| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("screen overlay"),
@@ -295,8 +396,7 @@ impl ScreenOverlay {
             })
         };
         Self {
-            blend,
-            shade,
+            pipelines,
             nearest: sampler(wgpu::FilterMode::Nearest),
             linear: sampler(wgpu::FilterMode::Linear),
             vertices: device.create_buffer(&wgpu::BufferDescriptor {
@@ -312,6 +412,9 @@ impl ScreenOverlay {
             vignette: None,
             sleep: None,
             freeze: None,
+            spyglass: None,
+            black: None,
+            nausea: None,
             atlas: None,
             view: OverlayView::default(),
         }
@@ -388,7 +491,48 @@ impl ScreenOverlay {
 
     pub fn set_freeze_texture(&mut self, device: &wgpu::Device, queue: &GatedQueue, image: &Image) {
         if valid_image(image, 1, 1) {
-            self.freeze = Some(self.group(device, queue, image, &self.linear));
+            // The texture ships without blur metadata, so it is sampled texel by texel.
+            self.freeze = Some(self.group(device, queue, image, &self.nearest));
+        }
+    }
+
+    /// The texture of what the player wears over their eyes (a carved pumpkin, or any item
+    /// with a camera overlay) and whether its metadata asks for blur, `None` to drop it.
+    pub fn set_camera_overlay(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &GatedQueue,
+        image: Option<(&Image, bool)>,
+    ) {
+        self.pumpkin = image
+            .filter(|(image, _)| valid_image(image, 1, 1))
+            .map(|(image, blur)| {
+                let sampler = if blur { &self.linear } else { &self.nearest };
+                self.group(device, queue, image, sampler)
+            });
+    }
+
+    pub fn set_spyglass_texture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &GatedQueue,
+        image: &Image,
+    ) {
+        if !valid_image(image, 1, 1) {
+            return;
+        }
+        let black = Image {
+            width: 1,
+            height: 1,
+            rgba: vec![0, 0, 0, 255],
+        };
+        self.black = Some(self.group(device, queue, &black, &self.nearest));
+        self.spyglass = Some(self.group(device, queue, image, &self.nearest));
+    }
+
+    pub fn set_nausea_texture(&mut self, device: &wgpu::Device, queue: &GatedQueue, image: &Image) {
+        if valid_image(image, 1, 1) {
+            self.nausea = Some(self.group(device, queue, image, &self.linear));
         }
     }
 
@@ -405,7 +549,11 @@ impl ScreenOverlay {
             Layer::Block => self.atlas.is_some() && self.view.block.is_some(),
             Layer::Fire => self.fire.is_some() && self.view.fire.is_some(),
             Layer::Vignette => self.vignette.is_some() && self.view.vignette.is_some(),
-            Layer::Pumpkin => self.pumpkin.is_some() && self.view.pumpkin,
+            Layer::Pumpkin => {
+                self.pumpkin.is_some() && self.view.pumpkin && !self.shows(Layer::Spyglass)
+            }
+            Layer::Spyglass => self.spyglass.is_some() && self.view.spyglass.is_some(),
+            Layer::Nausea => self.nausea.is_some() && self.view.nausea.is_some(),
             Layer::Portal => self.portal.is_some() && self.view.portal.is_some(),
             Layer::Sleep => self.sleep.is_some() && self.view.sleep.is_some(),
             Layer::Freeze => self.freeze.is_some() && self.view.freeze.is_some(),
@@ -450,7 +598,19 @@ impl ScreenOverlay {
             ));
         }
         if let Some(alpha) = self.view.freeze {
-            vertices[FREEZE_START..].copy_from_slice(&full_screen(alpha, 1.0, (0.0, 1.0)));
+            vertices[FREEZE_START..SPYGLASS_START].copy_from_slice(&full_screen(
+                alpha,
+                1.0,
+                (0.0, 1.0),
+            ));
+        }
+        if let Some(scale) = self.view.spyglass {
+            let aspect = projection.y_axis.y / projection.x_axis.x;
+            let quads = spyglass_quads(aspect, scale);
+            vertices[SPYGLASS_START..NAUSEA_START].copy_from_slice(quads.as_flattened());
+        }
+        if let Some(strength) = self.view.nausea {
+            vertices[NAUSEA_START..].copy_from_slice(&nausea_quad(strength));
         }
         queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&vertices));
     }
@@ -470,31 +630,96 @@ impl ScreenOverlay {
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if let Some(group) = self.atlas.as_ref().filter(|_| self.shows(Layer::Block)) {
-            self.layer(pass, &self.blend, group, BLOCK_START..VIGNETTE_START);
+            self.layer(
+                pass,
+                &self.pipelines.blend,
+                group,
+                BLOCK_START..VIGNETTE_START,
+            );
         }
         if let Some((group, _)) = self.fire.as_ref().filter(|_| self.shows(Layer::Fire)) {
-            self.layer(pass, &self.blend, group, 0..FIRE_VERTICES);
+            self.layer(pass, &self.pipelines.blend, group, 0..FIRE_VERTICES);
         }
         if let Some(group) = self
             .vignette
             .as_ref()
             .filter(|_| self.shows(Layer::Vignette))
         {
-            self.layer(pass, &self.shade, group, VIGNETTE_START..PORTAL_START);
+            self.layer(
+                pass,
+                &self.pipelines.shade,
+                group,
+                VIGNETTE_START..PORTAL_START,
+            );
         }
         if let Some(group) = self.pumpkin.as_ref().filter(|_| self.shows(Layer::Pumpkin)) {
-            self.layer(pass, &self.blend, group, PUMPKIN_START..BLOCK_START);
+            self.layer(
+                pass,
+                &self.pipelines.blend,
+                group,
+                PUMPKIN_START..BLOCK_START,
+            );
+        }
+        if let Some((scope, black)) = self.spyglass.as_ref().zip(self.black.as_ref())
+            && self.shows(Layer::Spyglass)
+        {
+            let bars = SPYGLASS_START + QUAD_VERTICES;
+            self.layer(pass, &self.pipelines.blend, scope, SPYGLASS_START..bars);
+            self.layer(pass, &self.pipelines.blend, black, bars..NAUSEA_START);
         }
         if let Some(group) = self.freeze.as_ref().filter(|_| self.shows(Layer::Freeze)) {
-            self.layer(pass, &self.blend, group, FREEZE_START..MAX_VERTICES);
+            self.layer(
+                pass,
+                &self.pipelines.blend,
+                group,
+                FREEZE_START..SPYGLASS_START,
+            );
         }
         if let Some((group, _)) = self.portal.as_ref().filter(|_| self.shows(Layer::Portal)) {
-            self.layer(pass, &self.blend, group, PORTAL_START..SLEEP_START);
+            self.layer(
+                pass,
+                &self.pipelines.blend,
+                group,
+                PORTAL_START..SLEEP_START,
+            );
+        }
+        if let Some(group) = self.nausea.as_ref().filter(|_| self.shows(Layer::Nausea)) {
+            self.layer(
+                pass,
+                &self.pipelines.glow,
+                group,
+                NAUSEA_START..MAX_VERTICES,
+            );
         }
         if let Some(group) = self.sleep.as_ref().filter(|_| self.shows(Layer::Sleep)) {
-            self.layer(pass, &self.blend, group, SLEEP_START..FREEZE_START);
+            self.layer(
+                pass,
+                &self.pipelines.blend,
+                group,
+                SLEEP_START..FREEZE_START,
+            );
         }
     }
+}
+
+/// The nausea picture over the screen at strength `q`: a square `2 - q` times the screen's
+/// size about its middle, added with a tint that grows with `q` (Minecraft Wiki, Nausea; real
+/// client's frames, `1.21.11-shots-overlay-measure` `nausea_off`).
+fn nausea_quad(strength: f32) -> [Vertex; QUAD_VERTICES] {
+    let strength = strength.clamp(0.0, 1.0);
+    let size = 2.0 - strength;
+    let corner = |x: f32, y: f32| Vec4::new(x * size, y * size, 0.0, 1.0);
+    quad(
+        [
+            corner(-1.0, -1.0),
+            corner(1.0, -1.0),
+            corner(1.0, 1.0),
+            corner(-1.0, 1.0),
+        ],
+        [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
+        strength,
+        1.0,
+    )
 }
 
 fn portal_rows(frame: u64, frames: u64) -> (f32, f32) {
@@ -568,6 +793,30 @@ mod tests {
             assert_eq!((a.clip[0], a.uv, a.alpha), (b.clip[0], b.uv, 0.5));
             assert!((a.clip[1] - b.clip[1] - 0.25).abs() < 1e-6);
         }
+    }
+
+    #[test]
+    fn the_spyglass_scope_opens_from_half_to_nine_eighths() {
+        let mut scale = spyglass_opening(SPYGLASS_OPENING, 1.0);
+        assert!((scale - 0.8125).abs() < 1e-6);
+        scale = spyglass_opening(scale, 1.0);
+        assert!((scale - 0.96875).abs() < 1e-6);
+        // A long frame stops at the full size.
+        assert_eq!(spyglass_opening(scale, 40.0), SPYGLASS_SCALE);
+        // At full size on a 854x480 screen the scope is wider than high and the bars cover
+        // only the sides.
+        let [scope, above, _, left, _] = spyglass_quads(854.0 / 480.0, SPYGLASS_SCALE);
+        assert!((scope[1].clip[0] - 1.125 * 480.0 / 854.0).abs() < 1e-6);
+        assert_eq!(left[1].clip[0], -scope[1].clip[0]);
+        assert_eq!(above[0].clip[1], 1.0);
+    }
+
+    #[test]
+    fn the_nausea_picture_shrinks_onto_the_screen_as_it_grows_stronger() {
+        assert_eq!(nausea_quad(1.0)[2].clip, [1.0, 1.0, 0.0, 1.0]);
+        let faint = nausea_quad(0.4);
+        assert!((faint[2].clip[0] - 1.6).abs() < 1e-6);
+        assert_eq!(faint[2].alpha, 0.4);
     }
 
     #[test]

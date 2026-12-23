@@ -4,15 +4,18 @@ pub mod badge;
 pub mod biome_colors;
 pub mod block_models;
 mod blur;
+mod book_anim;
 pub mod book_model;
 pub mod boxes;
 pub mod camera;
 pub mod clouds;
+pub mod cosmetic_animation;
 pub mod cosmetic_model;
 pub mod crack;
 mod cull;
 pub mod custom_sky;
 pub mod daylight;
+mod deferred;
 pub mod entities;
 pub mod first_person;
 pub mod frame_arena;
@@ -50,6 +53,7 @@ mod shadow_pass;
 pub mod shadows;
 pub mod skin_mesh;
 pub mod sky;
+mod stars;
 pub mod tile_mesh;
 pub mod tiles;
 pub mod ui;
@@ -62,10 +66,12 @@ pub mod world_renderer;
 
 pub use atlas::checker_atlas;
 pub use blur::BlurLook;
-pub use book_model::BookPose;
+pub use book_anim::BookAnim;
+pub use book_model::{BookPose, ScreenBookFace, gui_book_faces};
 pub use boxes::Boxes;
 pub use camera::{Camera, MoveInput, world_far};
 pub use clouds::{CloudSettings, Weather};
+pub use cosmetic_animation::Animation;
 pub use cosmetic_model::{Attach, CosmeticModel, ModelError};
 pub use daylight::{DayClock, Dimension, Lamp, Lighting, SkyState, TorchFlicker, WeatherView};
 pub use entities::{
@@ -78,8 +84,9 @@ pub use entities::{
 pub use frustum::{Frustum, OriginFrustum};
 pub use glsl::ShaderPlayer;
 pub use gpu::{
-    OpenedGpu, Presented, RenderError, RenderTimings, Renderer, Screenshot, backend_candidates,
-    backend_candidates_preferring, gpu_timing_requested, instance_flags, request_gpu_timing,
+    EarlyGpu, OpenedGpu, Presented, RenderError, RenderTimings, Renderer, Screenshot,
+    backend_candidates, backend_candidates_preferring, gpu_timing_requested, instance_flags,
+    request_gpu_timing,
 };
 pub use gpu_timing::{GpuFrame, GpuTimings, PASSES, SECTIONS, SectionTiming, TimingMode};
 pub use lod::LodStats;

@@ -30,17 +30,21 @@ fn blur(uv: vec2<f32>, direction: vec2<f32>) -> vec3<f32> {
             + textureSample(background, linear_sampler, uv - far).rgb) * 0.070270;
 }
 
-// Gaussian with sigma = SIGMA_PER_RADIUS * radius pixels (measured on the real menu blur, where
-// an edge widens over about 11 pixels), 13 taps a pass at sigma / 2 apart.
-const SIGMA_PER_RADIUS: f32 = 1.075;
+// Gaussian with sigma = SIGMA_PER_RADIUS * radius pixels. Fitted to the real menu blur: its
+// frames at Menu Background Blurriness 5 and 10 are its frame at 0 under sigma 5.5 and 11.
+const SIGMA_PER_RADIUS: f32 = 1.375;
+const MAX_REACH: i32 = 24;
 
-fn gauss(uv: vec2<f32>, direction: vec2<f32>) -> vec3<f32> {
+// `step` is one tap and `sigma` the deviation in taps; taps stay two screen pixels apart, so
+// that a wide blur does not skip detail and streak.
+fn gauss(uv: vec2<f32>, step: vec2<f32>, sigma: f32) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
     var weights = 0.0;
-    for (var i = -6; i <= 6; i = i + 1) {
-        let t = f32(i) * 0.5;
+    let reach = min(i32(ceil(3.0 * sigma)), MAX_REACH);
+    for (var i = -reach; i <= reach; i = i + 1) {
+        let t = f32(i) / sigma;
         let weight = exp(-0.5 * t * t);
-        sum = sum + textureSample(background, linear_sampler, uv + direction * f32(i)).rgb * weight;
+        sum = sum + textureSample(background, linear_sampler, uv + step * f32(i)).rgb * weight;
         weights = weights + weight;
     }
     return sum / weights;
@@ -49,9 +53,9 @@ fn gauss(uv: vec2<f32>, direction: vec2<f32>) -> vec3<f32> {
 @fragment
 fn horizontal(input: VertexOutput) -> @location(0) vec4<f32> {
     if (look.pad > 0.5) {
-        let sigma = SIGMA_PER_RADIUS * look.radius;
-        let step = 0.5 * sigma / f32(textureDimensions(background).x);
-        return vec4<f32>(gauss(input.uv, vec2<f32>(step, 0.0)), 1.0);
+        let step = 2.0 / f32(textureDimensions(background).x);
+        let sigma = 0.5 * SIGMA_PER_RADIUS * look.radius;
+        return vec4<f32>(gauss(input.uv, vec2<f32>(step, 0.0), sigma), 1.0);
     }
     let step = 2.4 * look.radius / f32(textureDimensions(background).x);
     return vec4<f32>(blur(input.uv, vec2<f32>(step, 0.0)), 1.0);
@@ -61,10 +65,10 @@ fn horizontal(input: VertexOutput) -> @location(0) vec4<f32> {
 fn vertical(input: VertexOutput) -> @location(0) vec4<f32> {
     var color: vec3<f32>;
     if (look.pad > 0.5) {
-        // The input is half the size: sigma in its pixels is half.
+        // The input is half the size: one of its pixels is two of the screen's.
+        let step = 1.0 / f32(textureDimensions(background).y);
         let sigma = 0.5 * SIGMA_PER_RADIUS * look.radius;
-        let step = 0.5 * sigma / f32(textureDimensions(background).y);
-        color = gauss(input.uv, vec2<f32>(0.0, step));
+        color = gauss(input.uv, vec2<f32>(0.0, step), sigma);
     } else {
         let step = 1.2 * look.radius / f32(textureDimensions(background).y);
         color = blur(input.uv, vec2<f32>(0.0, step));

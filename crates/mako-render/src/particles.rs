@@ -5,6 +5,7 @@ use mako_world::BlockState;
 use mako_world::blocks::render_tables;
 
 use crate::daylight::FogUniform;
+use crate::deferred::Deferred;
 use crate::entities::{ENTITY_ICONS_TOP, GUI_TOP, SHEET_HEIGHT, SHEET_WIDTH};
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
@@ -69,10 +70,28 @@ impl ParticleInstance {
 
     pub const FULL_BRIGHT: [u8; 4] = [255, 255, 255, 0];
 
+    /// Turns a square that faces the camera by `roll` radians: the last byte, 1 to 127 for a
+    /// turn (under half, so it is never read as `flat`), 0 for none.
+    pub fn turned(mut light: [u8; 4], roll: f32) -> [u8; 4] {
+        let turn = (roll / std::f32::consts::TAU).rem_euclid(1.0);
+        light[3] = 1 + (turn * 126.0).round() as u8;
+        light
+    }
+
     pub fn flat(mut light: [u8; 4]) -> [u8; 4] {
         light[3] = 255;
         light
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_turned_square_is_never_taken_for_a_flat_one() {
+    for step in 0..1000 {
+        let light = ParticleInstance::turned([9, 8, 0, 0], step as f32 * 0.05 - 20.0);
+        assert!((1..=127).contains(&light[3]), "{}", light[3]);
+    }
+    assert_eq!(ParticleInstance::turned([0; 4], 0.0)[3], 1);
 }
 
 #[derive(Debug, Default)]
@@ -162,7 +181,7 @@ struct FrameUniform {
 }
 
 pub struct ParticleRenderer {
-    pipeline: wgpu::RenderPipeline,
+    pipeline: Deferred<wgpu::RenderPipeline>,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     uniform: wgpu::Buffer,
@@ -220,41 +239,46 @@ impl ParticleRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("particles.wgsl"));
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("particles"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(PARTICLE_INSTANCES)],
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth_format,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: color_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("particles.wgsl"));
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("particles"),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(PARTICLE_INSTANCES)],
+                    },
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleStrip,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: depth_format,
+                        depth_write_enabled: Some(false),
+                        depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: color_format,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            })
+        };
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("particles"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,

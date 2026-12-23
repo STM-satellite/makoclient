@@ -1,6 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 
+use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot};
 
 pub const OUTLINE_GROW: f32 = 0.002;
@@ -37,9 +38,13 @@ struct OutlineUniform {
     boxes: [[f32; 4]; MAX_OUTLINE_BOXES * 2],
 }
 
-pub struct OutlineRenderer {
-    pipeline: wgpu::RenderPipeline,
+struct Pipelines {
+    edges: wgpu::RenderPipeline,
     faces: wgpu::RenderPipeline,
+}
+
+pub struct OutlineRenderer {
+    pipelines: Deferred<Pipelines>,
     bind_group: wgpu::BindGroup,
     boxes: u32,
     style: OutlineStyle,
@@ -79,26 +84,31 @@ impl OutlineRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("outline.wgsl"));
-        let pipeline = Self::pipeline(
-            device,
-            &pipeline_layout,
-            &shader,
-            ("vs_main", "fs_main"),
-            color_format,
-            depth_format,
-        );
-        let faces = Self::pipeline(
-            device,
-            &pipeline_layout,
-            &shader,
-            ("vs_face", "fs_fill"),
-            color_format,
-            depth_format,
-        );
+        let pipelines = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("outline.wgsl"));
+                let edges = Self::pipeline(
+                    &device,
+                    &pipeline_layout,
+                    &shader,
+                    ("vs_main", "fs_main"),
+                    color_format,
+                    depth_format,
+                );
+                let faces = Self::pipeline(
+                    &device,
+                    &pipeline_layout,
+                    &shader,
+                    ("vs_face", "fs_fill"),
+                    color_format,
+                    depth_format,
+                );
+                Pipelines { edges, faces }
+            })
+        };
         Self {
-            pipeline,
-            faces,
+            pipelines,
             bind_group,
             boxes: 0,
             style: OutlineStyle::default(),
@@ -194,10 +204,10 @@ impl OutlineRenderer {
         }
         pass.set_bind_group(0, &self.bind_group, &[]);
         if self.style.fill.is_some() {
-            pass.set_pipeline(&self.faces);
+            pass.set_pipeline(&self.pipelines.faces);
             pass.draw(0..FACE_VERTICES, 0..self.boxes);
         }
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(&self.pipelines.edges);
         pass.draw(0..EDGE_VERTICES, 0..self.boxes);
     }
 }

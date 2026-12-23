@@ -1,0 +1,112 @@
+{
+ "name": "w14_delete_scale1",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "guiScale": 1
+ },
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "worlds",
+    "worlds": [
+     {
+      "folder": "mako-alpha",
+      "name": "Mako Alpha",
+      "played": 1766000000000,
+      "mode": 0,
+      "cheats": false
+     },
+     {
+      "folder": "mako-beta",
+      "name": "Mako Beta",
+      "played": 1765913600000,
+      "mode": 1,
+      "cheats": true
+     },
+     {
+      "folder": "mako-hard",
+      "name": "Mako Hard",
+      "played": 1765827200000,
+      "mode": 0,
+      "hardcore": true
+     },
+     {
+      "folder": "mako-long",
+      "name": "Mako world with a very long name that does not fit in one row",
+      "played": 1765740800000,
+      "mode": 2
+     }
+    ]
+   }
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 67
+   }
+  },
+  {
+   "tick": 41,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 0,
+    "y": 67
+   }
+  },
+  {
+   "tick": 50,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -40,
+    "y": 462
+   }
+  },
+  {
+   "tick": 51,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -40,
+    "y": 462
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 70,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "delete"
+  }
+ ]
+}

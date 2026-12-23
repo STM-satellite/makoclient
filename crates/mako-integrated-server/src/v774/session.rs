@@ -131,6 +131,9 @@ const LONG_FALL: f64 = 5.0;
 const CRAFTING_TABLE: &str = "crafting_table";
 const CRAFTING_TITLE: &str = "Crafting";
 
+/// 140 ticks to freeze and a hit every 40 ticks: the Minecraft Wiki, "Freezing". The recording
+/// (`1.21.11-freeze-edge`, `freeze_damage`) has the same, with 1 point per hit, the first hit 18
+/// ticks after the counter was full, and 2 ticks of thaw per tick.
 const FREEZE_TICKS: i32 = 140;
 const FREEZE_DAMAGE_PERIOD: u64 = 40;
 const FROZEN_TICKS_INDEX: u8 = 7;
@@ -218,7 +221,7 @@ impl Phase {
 }
 
 #[cfg(test)]
-mod bed_tests;
+pub(super) mod bed_tests;
 mod beds;
 
 pub use beds::SleepConditions;
@@ -2504,7 +2507,6 @@ impl Session {
             placement_supported(
                 &self.config.blocks,
                 |x, y, z| world.block(x, y, z),
-                face,
                 state,
                 target.x,
                 target.y,

@@ -61,7 +61,11 @@ fn vs_main(
     let flat = light.w > 0.5;
     let across = select(frame.right.xyz, vec3<f32>(1.0, 0.0, 0.0), flat);
     let along = select(frame.up.xyz, vec3<f32>(0.0, 0.0, 1.0), flat);
-    let local = position - frame.origin.xyz + (across * cx + along * cy) * half_size;
+    // A turned square: 1/255..127/255 in the flag's byte is one whole turn.
+    let turn = select(0.0, (light.w * 255.0 - 1.0) / 126.0 * 6.2831853, light.w > 0.0 && !flat);
+    let x = cx * cos(turn) - cy * sin(turn);
+    let y = cx * sin(turn) + cy * cos(turn);
+    let local = position - frame.origin.xyz + (across * x + along * y) * half_size;
     var out: VertexOut;
     out.clip = frame.view_proj * vec4<f32>(local, 1.0);
     out.uv = vec2<f32>(

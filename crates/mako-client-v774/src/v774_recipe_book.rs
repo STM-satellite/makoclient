@@ -28,6 +28,7 @@ use winit::keyboard::KeyCode;
 
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item, item_label};
 use crate::v774_crafting::table_slot_rect;
+use crate::v774_edit::{Field, Mods};
 use crate::v774_hud::{
     IconResolver, SlotIcon, inventory_origin, inventory_slot_rect, item_icon, layout_width,
 };
@@ -73,7 +74,8 @@ const FURNACE_BUTTON: (f32, f32) = (20.0, 34.0);
 const ICON: f32 = 16.0;
 const TEXT_SIZE: f32 = 10.0;
 const WHITE: u32 = 0xffffff;
-const HINT: u32 = 0x909090;
+const HINT: u32 = 0xa8a8a8;
+const HINT_SHADOW: u32 = 0x2a2a2a;
 const SEARCH_BORDER: u32 = 0xa0a0a0;
 const MAX_SEARCH_CHARS: usize = 50;
 const GRID_PLAYER: usize = 2;
@@ -353,7 +355,7 @@ pub struct RecipeBookUi {
     filtering: bool,
     tab: usize,
     page: usize,
-    search: String,
+    search: Field,
     focused: bool,
     names: Vec<String>,
     dirty: bool,
@@ -446,6 +448,32 @@ fn overlay_cells(display: &RecipeDisplay, lookups: &RegistryLookups) -> [Option<
 /// The ghost's stand-in for "any fuel".
 const FUEL_GHOST: i32 = -1;
 
+/// A furnace's input, fuel and result slot items, from the panel's corner.
+const FURNACE_GHOST_SLOTS: [(f32, f32); 3] = [(56.0, 17.0), (56.0, 53.0), (116.0, 35.0)];
+
+/// The corner of the slot (its border included) that shows ingredient `index` of a
+/// crafting ghost.
+fn ghost_slot(
+    ghost: &Ghost,
+    index: usize,
+    screen: Screen,
+    panel: (f32, f32),
+) -> Option<(f32, f32)> {
+    let cell = if ghost.shapeless {
+        index
+    } else {
+        (index / ghost.width) * screen.grid_width() + index % ghost.width
+    };
+    let slot = 1 + cell;
+    match screen {
+        Screen::Table => table_slot_rect(panel, slot),
+        Screen::Inventory => inventory_slot_rect(panel, slot),
+        Screen::Furnace | Screen::BlastFurnace | Screen::Smoker => {
+            Some((panel.0 + 55.0, panel.1 + 16.0))
+        }
+    }
+}
+
 fn shown_item(display: &SlotDisplay, lookups: &RegistryLookups) -> Option<i32> {
     match display {
         SlotDisplay::Item(id) => Some(*id),
@@ -500,7 +528,7 @@ impl RecipeBookUi {
             filtering: false,
             tab: 0,
             page: 0,
-            search: String::new(),
+            search: Field::new(MAX_SEARCH_CHARS),
             focused: false,
             names: Vec::new(),
             dirty: true,
@@ -818,7 +846,7 @@ impl RecipeBookUi {
         items: &ItemRegistry,
         language: &HashMap<String, String>,
     ) {
-        let query = self.search.trim().to_lowercase();
+        let query = self.search.text().trim().to_lowercase();
         if !query.is_empty() && self.names.len() != self.entries.len() {
             self.names = self
                 .entries
@@ -1104,7 +1132,7 @@ impl RecipeBookUi {
         match hit {
             Hit::Toggle => {
                 self.open = !self.open;
-                self.focused = self.open;
+                self.focused = false;
                 self.dirty = true;
                 // The page is laid out first (and tells the server which
                 // recipes it showed), then the setting goes out.
@@ -1274,28 +1302,19 @@ impl RecipeBookUi {
     }
 
     /// A key press while the search box has the focus. True when the box took it.
-    pub fn key(&mut self, code: KeyCode, text: Option<&str>) -> bool {
+    pub fn key(&mut self, code: KeyCode, text: Option<&str>, mods: Mods) -> bool {
         if !self.typing() {
             return false;
         }
-        let before = self.search.len();
         match code {
-            KeyCode::Backspace => {
-                self.search.pop();
-            }
             KeyCode::Enter | KeyCode::NumpadEnter => self.focused = false,
             KeyCode::Escape => return false,
             _ => {
-                for ch in text.unwrap_or("").chars().filter(|c| !c.is_control()) {
-                    if self.search.chars().count() < MAX_SEARCH_CHARS {
-                        self.search.push(ch);
-                    }
+                if self.search.key(code, text, mods) {
+                    self.page = 0;
+                    self.dirty = true;
                 }
             }
-        }
-        if self.search.len() != before {
-            self.page = 0;
-            self.dirty = true;
         }
         true
     }
@@ -1486,16 +1505,19 @@ impl RecipeBookUi {
             rgb(0x000000),
             0.0,
         );
-        let top = y + SEARCH_HEIGHT / 2.0 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
-        if self.search.is_empty() {
-            ui.text(
-                x + 4.0,
-                top,
-                "Search...",
-                TEXT_SIZE,
-                Weight::Regular,
-                rgb(HINT),
-            );
+        if self.search.text().is_empty() {
+            let top = y + 3.0;
+            for (offset, color) in [(1.0, HINT_SHADOW), (0.0, HINT)] {
+                ui.text_slanted(
+                    x + 4.0 + offset,
+                    top + offset,
+                    "Search...",
+                    TEXT_SIZE,
+                    Weight::Regular,
+                    rgb(color),
+                    true,
+                );
+            }
             if self.typing() {
                 ui.rect(x + 4.0, y + 3.0, 5.0, 1.0, rgb(0xe0e0e0), 0.0);
                 ui.rect(
@@ -1509,30 +1531,44 @@ impl RecipeBookUi {
             }
             return;
         }
-        ui.text(
-            x + 4.0,
-            top,
-            &self.search,
-            TEXT_SIZE,
-            Weight::Regular,
-            rgb(0xe0e0e0),
-        );
-        if self.typing() {
-            let width = ui.text_width(&self.search, TEXT_SIZE, Weight::Regular);
-            ui.rect(x + 4.0 + width, y + 3.0, 5.0, 1.0, rgb(0xe0e0e0), 0.0);
-            ui.rect(
-                x + 4.0 + width,
-                y + SEARCH_HEIGHT - 4.0,
-                5.0,
-                1.0,
-                rgb(0xe0e0e0),
-                0.0,
-            );
-        }
+        let at = (x + 4.0, y + 3.0, SEARCH_WIDTH - 8.0, 11.0);
+        self.search.draw(ui, at, 0xffffff, 0x000000, self.typing());
     }
 
     /// The faint items of the recipe the server could not place, over the
     /// empty grid.
+    /// The item the mouse reads a tooltip from: a cell's shown result (`true` when the cell
+    /// offers more than one recipe) or a ghost slot's item. A cell has none while the
+    /// variant popup is open.
+    pub fn hovered_item(
+        &self,
+        mouse: (f32, f32),
+        size: (f32, f32),
+        screen: Screen,
+    ) -> Option<((i32, i32), bool)> {
+        if let Some(Hit::Recipe(index)) = self.hit(mouse, size, screen) {
+            if self.overlay.is_some() {
+                return None;
+            }
+            let collection = *self.view.get(self.page * PAGE_SIZE + index)?;
+            let entry = self.entries.get(self.current(collection)? as usize)?;
+            return Some((entry.result, self.selected(collection).nth(1).is_some()));
+        }
+        let ghost = self.ghost.as_ref()?;
+        let panel = self.panel(size);
+        ghost.items.iter().enumerate().find_map(|(index, item)| {
+            let item = (*item)?;
+            let (x, y) = if ghost.furnace {
+                let (x, y) = *FURNACE_GHOST_SLOTS.get(index)?;
+                (panel.0 + x, panel.1 + y)
+            } else {
+                let (x, y) = ghost_slot(ghost, index, screen, panel)?;
+                (x + 1.0, y + 1.0)
+            };
+            (item != FUEL_GHOST && inside(mouse, x, y, ICON, ICON)).then_some(((item, 1), false))
+        })
+    }
+
     pub fn draw_ghost(&self, ui: &mut Ui, screen: Screen) {
         let Some(ghost) = &self.ghost else {
             return;
@@ -1542,25 +1578,11 @@ impl RecipeBookUi {
             self.draw_furnace_ghost(ui, panel);
             return;
         }
-        let width = screen.grid_width();
         for (index, icon) in self.ghost_icons.iter().enumerate().take(ghost.items.len()) {
             if icon.is_empty() {
                 continue;
             }
-            let cell = if ghost.shapeless {
-                index
-            } else {
-                (index / ghost.width) * width + index % ghost.width
-            };
-            let slot = 1 + cell;
-            let at = match screen {
-                Screen::Table => table_slot_rect(panel, slot),
-                Screen::Inventory => inventory_slot_rect(panel, slot),
-                Screen::Furnace | Screen::BlastFurnace | Screen::Smoker => {
-                    Some((panel.0 + 55.0, panel.1 + 16.0))
-                }
-            };
-            let Some((x, y)) = at else {
+            let Some((x, y)) = ghost_slot(ghost, index, screen, panel) else {
                 continue;
             };
             match icon.slot {
@@ -1578,12 +1600,11 @@ impl RecipeBookUi {
     fn draw_furnace_ghost(&self, ui: &mut Ui, panel: (f32, f32)) {
         let light = rgba(0xff8b8b, 0.345);
         let dark = rgba(0xff7171, 0.338);
-        let slots = [(56.0, 17.0), (56.0, 53.0), (116.0, 35.0)];
         ui.rect(panel.0 + 112.0, panel.1 + 31.0, 24.0, 4.0, dark, 0.0);
         ui.rect(panel.0 + 112.0, panel.1 + 51.0, 24.0, 4.0, dark, 0.0);
         ui.rect(panel.0 + 112.0, panel.1 + 35.0, 4.0, 16.0, dark, 0.0);
         ui.rect(panel.0 + 132.0, panel.1 + 35.0, 4.0, 16.0, dark, 0.0);
-        for ((x, y), icon) in slots.into_iter().zip(&self.ghost_icons) {
+        for ((x, y), icon) in FURNACE_GHOST_SLOTS.into_iter().zip(&self.ghost_icons) {
             let (x, y) = (panel.0 + x, panel.1 + y);
             ui.rect(x, y, ICON, ICON, light, 0.0);
             if icon.is_empty() {
@@ -2115,6 +2136,24 @@ mod tests {
     }
 
     #[test]
+    fn a_ghost_slot_and_a_recipe_cell_offer_their_item_to_the_tooltip() {
+        let mut book = book_with(Vec::new());
+        book.ghost = Some(Ghost {
+            furnace: true,
+            width: 1,
+            shapeless: true,
+            items: vec![Some(7), Some(FUEL_GHOST), Some(9)],
+        });
+        let panel = book.panel(SIZE);
+        let over =
+            |x: f32, y: f32| book.hovered_item((panel.0 + x, panel.1 + y), SIZE, Screen::Furnace);
+        assert_eq!(over(64.0, 25.0), Some(((7, 1), false)));
+        assert_eq!(over(64.0, 61.0), None);
+        assert_eq!(over(124.0, 43.0), Some(((9, 1), false)));
+        assert_eq!(over(5.0, 5.0), None);
+    }
+
+    #[test]
     fn a_ghost_recipe_keeps_the_first_item_of_each_ingredient_and_any_click_clears_it() {
         let mut book = book_with(Vec::new());
         book.set_ghost(
@@ -2172,21 +2211,24 @@ mod tests {
             });
         };
         assert!(
-            !book.key(KeyCode::KeyS, Some("s")),
+            !book.key(KeyCode::KeyS, Some("s"), Mods::default()),
             "an unfocused box ignores keys"
         );
         book.screen_opened(Screen::Inventory);
         assert!(book.typing());
         for (code, text) in [(KeyCode::KeyT, "T"), (KeyCode::KeyO, "o")] {
-            assert!(book.key(code, Some(text)));
+            assert!(book.key(code, Some(text), Mods::default()));
         }
         run(&mut book);
         assert_eq!(visible(&book), vec![2]);
-        assert!(book.key(KeyCode::Backspace, None));
-        assert!(book.key(KeyCode::Backspace, None));
+        assert!(book.key(KeyCode::Backspace, None, Mods::default()));
+        assert!(book.key(KeyCode::Backspace, None, Mods::default()));
         run(&mut book);
         assert_eq!(visible(&book), vec![1, 2]);
-        assert!(!book.key(KeyCode::Escape, None), "escape closes the screen");
+        assert!(
+            !book.key(KeyCode::Escape, None, Mods::default()),
+            "escape closes the screen"
+        );
         press_at(
             &mut book,
             book_point(FILTER_X - 5.0, FILTER_Y - 6.0),

@@ -273,6 +273,10 @@ impl Scoreboard {
         self.teams.get(name)
     }
 
+    pub fn team_names(&self) -> impl Iterator<Item = &str> {
+        self.teams.keys().map(String::as_str)
+    }
+
     pub fn team_of(&self, member: &str) -> Option<&Team> {
         self.teams
             .values()

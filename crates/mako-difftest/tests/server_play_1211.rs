@@ -228,8 +228,9 @@ fn run(scenario: &Value, base: &str, sha1: &str) -> Outcome {
                         next.extend(flow.answer(offer.uuid, accept));
                     }
                     Step::Download(offer) => {
-                        let result = download(&offer.url, &offer.hash, None, &cancelled)
-                            .map_err(|error| format!("{error:#}"));
+                        let result =
+                            download(&offer.url, &offer.hash, None, &cancelled, &|_, _| {})
+                                .map_err(|error| format!("{error:#}"));
                         next.extend(flow.downloaded(offer.uuid, result));
                     }
                     Step::Reload => next.extend(flow.reloaded(true)),
@@ -432,7 +433,7 @@ fn two_packs_asked_together_answer_like_the_real_client() {
     let cancelled = AtomicBool::new(false);
     while !sink.downloads.is_empty() {
         let offer = sink.downloads.remove(0);
-        let result = download(&offer.url, &offer.hash, None, &cancelled)
+        let result = download(&offer.url, &offer.hash, None, &cancelled, &|_, _| {})
             .map_err(|error| format!("{error:#}"));
         sink.take(flow.downloaded(offer.uuid, result));
     }
@@ -484,8 +485,9 @@ fn a_play_pack_after_a_configuration_pack_answers_like_the_real_client() {
                 match step {
                     Step::Reply(uuid, result) => statuses.push((uuid as u8 & 0xf, result)),
                     Step::Download(offer) => {
-                        let result = download(&offer.url, &offer.hash, None, &cancelled)
-                            .map_err(|error| format!("{error:#}"));
+                        let result =
+                            download(&offer.url, &offer.hash, None, &cancelled, &|_, _| {})
+                                .map_err(|error| format!("{error:#}"));
                         next.extend(flow.downloaded(offer.uuid, result));
                     }
                     Step::Reload => next.extend(flow.reloaded(true)),

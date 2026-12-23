@@ -159,6 +159,11 @@ public abstract class ClientPacketListenerMixin {
 		Oracle.get().receivedEntity("sound_entity", packet);
 	}
 
+	@Inject(method = "handleMoveVehicle", at = @At("HEAD"), require = 0)
+	private void makoOracleMoveVehicle(net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("move_vehicle", packet);
+	}
+
 	@Inject(method = "handleTeleportEntity", at = @At("HEAD"), require = 0)
 	private void makoOracleTeleportEntity(ClientboundTeleportEntityPacket packet, CallbackInfo ci) {
 		Oracle.get().receivedEntity("teleport_entity", packet);

@@ -1,0 +1,62 @@
+{
+ "name": "elytra_mannequins",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_model": true,
+ "start": {
+  "x": 1.2,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -4
+   ],
+   "to": [
+    8,
+    3,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    6
+   ],
+   "to": [
+    4,
+    4,
+    6
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:mannequin 2.6 4 3.5 {Rotation:[0f,0f],pose:\"standing\",equipment:{chest:{id:\"minecraft:elytra\"}}}",
+    "summon minecraft:mannequin 1.2 4 3.5 {Rotation:[90f,0f],pose:\"standing\",equipment:{chest:{id:\"minecraft:elytra\"}}}",
+    "summon minecraft:mannequin -0.2 4 3.5 {Rotation:[180f,0f],pose:\"standing\",equipment:{chest:{id:\"minecraft:elytra\"}}}",
+    "summon minecraft:mannequin 2.6 5 6.5 {Rotation:[0f,0f],pose:\"crouching\",equipment:{chest:{id:\"minecraft:elytra\"}}}",
+    "summon minecraft:mannequin 1.2 5 6.5 {Rotation:[90f,0f],pose:\"crouching\",equipment:{chest:{id:\"minecraft:elytra\"}}}",
+    "summon minecraft:mannequin -0.2 5 6.5 {Rotation:[180f,0f],pose:\"crouching\",equipment:{chest:{id:\"minecraft:elytra\"}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

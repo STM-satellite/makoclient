@@ -6,7 +6,7 @@ use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
 
 use super::registries::BIOME_NAMES;
 use super::terrain_v2::V2;
-use super::world::{LightOpacity, encode_chunk_biomes, opacity_of};
+use super::world::{LightOpacity, LitChunks, encode_chunk_biomes, opacity_of};
 
 pub const SEA_LEVEL: i32 = 62;
 const STONE_LINE: i32 = 90;
@@ -222,6 +222,7 @@ pub struct TerrainWorld {
     chunks: HashMap<(i32, i32), Vec<Section>>,
     dirty: HashSet<(i32, i32)>,
     opacity: Option<LightOpacity>,
+    lit: LitChunks,
     continental: Noise,
     detail: Noise,
     patch: Noise,
@@ -255,6 +256,7 @@ impl TerrainWorld {
             chunks: HashMap::new(),
             dirty: HashSet::new(),
             opacity: None,
+            lit: LitChunks::default(),
             continental: Noise::new(seed as u64, 1),
             detail: Noise::new(seed as u64, 2),
             patch: Noise::new(seed as u64, 3),
@@ -747,11 +749,32 @@ impl TerrainWorld {
         match column.get_mut(index) {
             Some(section) => {
                 section.set((x & 15) as usize, local_y, (z & 15) as usize, state);
+                self.lit.forget(key);
                 self.dirty.insert(key);
                 true
             }
             None => false,
         }
+    }
+
+    /// Sky light in a cell, 0 to 15; above the world it is 15.
+    pub fn sky_light(&mut self, x: i32, y: i32, z: i32) -> u8 {
+        let Some(height) = self
+            .section_index(y)
+            .map(|_| (y - self.dimension.min_y) as usize)
+        else {
+            return if y < self.dimension.min_y { 0 } else { 15 };
+        };
+        self.column_mut(x >> 4, z >> 4);
+        let table = self.opacity.as_ref();
+        let filters: Vec<BlockState> = [self.blocks.water, self.blocks.oak_leaves]
+            .into_iter()
+            .flatten()
+            .collect();
+        let sections = &self.chunks[&(x >> 4, z >> 4)];
+        self.lit.level(x, height, z, sections, &|state| {
+            opacity_of(table, &filters, state)
+        })
     }
 
     pub fn chunk_packet(&mut self, cx: i32, cz: i32) -> ChunkData {
@@ -834,6 +857,7 @@ impl TerrainWorld {
         {
             return false;
         }
+        self.lit.forget((cx, cz));
         let column = self.column_mut(cx, cz);
         for &(y, ref section) in sections {
             column[usize::from(y)] = section.clone();

@@ -239,17 +239,19 @@ pub fn particles(id: i32, data: i32, at: [i32; 3], rng: &mut Rng, emit: Emit<'_>
                 emit(Dust::Smoke, pos, [0.0; 3]);
             }
         }
-        2000 | 2010 => {
+        2000 => {
             let normal = FACES[usize::try_from(data).unwrap_or(0).min(5)];
             for _ in 0..10 {
                 let speed = rng.unit() * 0.2 + 0.01;
                 let mut pos = centre;
                 let mut velocity = [0.0; 3];
                 for axis in 0..3 {
-                    let jitter = if normal[axis] == 0.0 {
-                        (rng.unit() - 0.5) * 0.5
-                    } else {
+                    // Recorded: x spreads on the north and south faces, y on the top and bottom,
+                    // z on the west and east ones.
+                    let jitter = if normal[[2, 1, 0][axis]] == 0.0 {
                         0.0
+                    } else {
+                        (rng.unit() - 0.5) * 0.5
                     };
                     pos[axis] += normal[axis] * 0.61 + jitter;
                     velocity[axis] = normal[axis] * speed + rng.gaussian() * 0.01;
@@ -520,7 +522,7 @@ mod tests {
         assert_eq!(collect(1502, 0).len(), 5);
         assert_eq!(collect(1503, 0).len(), 16);
         assert_eq!(collect(2000, 1).len(), 10);
-        assert_eq!(collect(2010, 1).len(), 10);
+        assert!(collect(2010, 1).is_empty());
         assert_eq!(collect(2004, 0).len(), 40);
         assert_eq!(collect(2008, 0).len(), 1);
         assert_eq!(collect(2009, 0).len(), 8);
@@ -534,7 +536,7 @@ mod tests {
         for (face, axis, sign) in [(0, 1, -1.0), (1, 1, 1.0), (2, 2, -1.0), (5, 0, 1.0)] {
             for (_, pos, velocity) in collect(2000, face) {
                 let centre = [10.5, 64.5, -4.5][axis];
-                assert!((pos[axis] - centre) * sign > 0.5, "{face} {pos:?}");
+                assert!((pos[axis] - centre) * sign > 0.3, "{face} {pos:?}");
                 assert!(velocity[axis] * sign > -0.05, "{face} {velocity:?}");
             }
         }

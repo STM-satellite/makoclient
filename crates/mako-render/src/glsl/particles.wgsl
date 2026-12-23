@@ -21,7 +21,8 @@ struct MakoAdapterInput {
     @location(1) half_size: f32,
     @location(2) uv_rect: vec4<f32>,
     @location(3) color: vec4<f32>,
-    // Sky light in x and block light in y, from 0 to 1; z is 1 for full brightness, w for lying flat.
+    // Sky light in x and block light in y, from 0 to 1; z is 1 for full brightness. w is 1 for
+    // lying flat, and up to a half a turn of the square.
     @location(4) light: vec4<f32>,
 };
 
@@ -32,7 +33,11 @@ fn mako_adapter_particle(in: MakoAdapterInput) -> MakoAdapterVertex {
     let lies = in.light.w > 0.5;
     let across = select(mako_adapter_frame.right.xyz, vec3<f32>(1.0, 0.0, 0.0), lies);
     let along = select(mako_adapter_frame.up.xyz, vec3<f32>(0.0, 0.0, 1.0), lies);
-    let corner = across * select(-1.0, 1.0, right_side) + along * select(-1.0, 1.0, top_side);
+    let turns = in.light.w > 0.0 && !lies;
+    let turn = select(0.0, (in.light.w * 255.0 - 1.0) / 126.0 * 6.2831853, turns);
+    let x = select(-1.0, 1.0, right_side);
+    let y = select(-1.0, 1.0, top_side);
+    let corner = across * (x * cos(turn) - y * sin(turn)) + along * (x * sin(turn) + y * cos(turn));
     v.position = vec4<f32>(in.position - mako_adapter_frame.origin.xyz + corner * in.half_size, 1.0);
     v.color = in.color;
     v.tex_coord = vec4<f32>(
@@ -46,6 +51,7 @@ fn mako_adapter_particle(in: MakoAdapterInput) -> MakoAdapterVertex {
     v.light_coord = vec4<f32>(light * 240.0, 0.0, 1.0);
     // Towards the camera, or up.
     v.normal = select(cross(across, along), vec3<f32>(0.0, 1.0, 0.0), lies);
-    v.tangent = vec4<f32>(across, 1.0);
+    // The way u grows.
+    v.tangent = vec4<f32>(across * cos(turn) + along * sin(turn), 1.0);
     return v;
 }

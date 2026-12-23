@@ -1,0 +1,70 @@
+{
+ "name": "01_clouds",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -16 0 -16 16 12 16 minecraft:plains",
+    "time set 6000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 300,
+   "keys": "",
+   "screenshot": "south"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "south_up",
+   "pitch": -35.0,
+   "yaw": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "east_up",
+   "pitch": -35.0,
+   "yaw": -90.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "up",
+   "pitch": -90.0,
+   "yaw": 0.0
+  },
+  {
+   "ticks": 200,
+   "keys": "",
+   "screenshot": "up_later",
+   "pitch": -90.0,
+   "yaw": 0.0
+  }
+ ]
+}

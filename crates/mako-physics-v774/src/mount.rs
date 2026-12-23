@@ -13,10 +13,11 @@
 use mako_protocol::v774::play::serverbound::MoveVehicle;
 
 use crate::aabb::Aabb;
-use crate::collision::{BlockKind, BlockPhysics, CollisionWorld, collide_swept};
-use crate::math::{cos, floor_double, sin};
-use crate::player::{Input, water_depth};
+use crate::collision::{BlockKind, BlockPhysics, CollisionResult, CollisionWorld, collide_swept};
+use crate::math::{cos, floor_double, sin, wrap_degrees_f32};
+use crate::player::{Input, fluid_height_of, water_depth};
 use crate::projectile::{FLOW_PUSH, water_touch};
+use crate::vehicle::Glide;
 
 const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
 const GRAVITY: f64 = 0.08;
@@ -60,6 +61,8 @@ pub enum MountKind {
     Camel,
     Pig,
     Strider,
+    /// Flies where the rider looks, with a harness instead of a saddle.
+    HappyGhast,
 }
 
 impl MountKind {
@@ -69,7 +72,8 @@ impl MountKind {
             .unwrap_or(entity_type);
         Some(match name {
             "horse" | "donkey" | "mule" | "skeleton_horse" | "zombie_horse" => Self::Horse,
-            "camel" => Self::Camel,
+            "camel" | "camel_husk" => Self::Camel,
+            "happy_ghast" => Self::HappyGhast,
             "pig" => Self::Pig,
             "strider" => Self::Strider,
             _ => return None,
@@ -101,12 +105,140 @@ impl MountKind {
         let (up, forward) = match (self, name) {
             (Self::Horse, "donkey") => (1.1125f32, 0.0),
             (Self::Horse, "mule") => (1.2125, 0.0),
+            (Self::Horse, "skeleton_horse" | "zombie_horse") => (1.31875, 0.0),
+            (Self::HappyGhast, _) => (4.0, 1.7),
             (Self::Horse, _) => (1.44375, 0.0),
             (Self::Camel, _) => (2.0, 0.5),
             (Self::Pig, _) => (0.86875, 0.0),
             (Self::Strider, _) => (1.7, 0.0),
         };
         (f64::from(up), forward)
+    }
+}
+
+/// Where the passenger at `index` of `count` sits on a mob: height over its feet, distance
+/// along its heading and to its side (`1.21.11-ride-finish`). `None` for a mob not measured.
+pub fn mob_seat(entity_type: &str, index: usize, count: usize) -> Option<(f64, f64, f64)> {
+    let name = entity_type
+        .strip_prefix("minecraft:")
+        .unwrap_or(entity_type);
+    match name {
+        "llama" | "trader_llama" => return Some((1.37, -0.3, 0.0)),
+        // Sat on, but not steered: the real client sent no Move Vehicle for a saddled one
+        // (`nautilus_swim`, `nautilus_land`).
+        "nautilus" | "zombie_nautilus" => return Some((f64::from(1.1375f32), 0.0, 0.0)),
+        _ => {}
+    }
+    let kind = MountKind::of(name)?;
+    let (up, forward) = kind.seat(name);
+    Some(match (kind, index) {
+        (MountKind::HappyGhast, 1) => (up, 0.0, -forward),
+        (MountKind::HappyGhast, 2) => (up, -forward, 0.0),
+        (MountKind::HappyGhast, 3) => (up, 0.0, forward),
+        (MountKind::Camel, 1) if count > 1 => (up, -0.7, 0.0),
+        _ => (up, forward, 0.0),
+    })
+}
+
+/// The seat of a sitting camel, as the recordings have it.
+const CAMEL_SITTING_SEAT: f32 = 0.770_000_1;
+
+/// The server's flag for a horse standing on its hind legs, in entity data index 17.
+pub const HORSE_STANDING: u8 = 0x20;
+/// The tick after the rider's jump on which the client takes the stand back.
+const REAR_TICKS: u32 = 20;
+
+/// A horse standing on its hind legs, which lifts the rider's seat and moves it back
+/// (`skeleton_horse_ride`, `zombie_horse_ride`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Rear {
+    standing: bool,
+    /// Ticks since the rider's own jump stood the horse up.
+    since_jump: Option<u32>,
+    amount: f32,
+    /// What the seat shows: the amount of the tick before.
+    shown: f32,
+}
+
+impl Rear {
+    /// The server changed the standing flag.
+    pub fn set(&mut self, standing: bool) {
+        self.standing = standing;
+    }
+
+    /// Whether the horse stands because the server said so.
+    pub fn ordered(&self) -> bool {
+        self.standing && self.since_jump.is_none()
+    }
+
+    /// The rider let a jump go.
+    pub fn jump(&mut self) {
+        self.standing = true;
+        self.since_jump = Some(0);
+    }
+
+    pub fn tick(&mut self) {
+        if let Some(ticks) = &mut self.since_jump {
+            *ticks += 1;
+            if *ticks >= REAR_TICKS {
+                self.standing = false;
+                self.since_jump = None;
+            }
+        }
+        self.shown = self.amount;
+        let s = self.amount;
+        self.amount = if self.standing {
+            (s + (1.0 - s) * 0.4 + 0.05).min(1.0)
+        } else {
+            (s + (0.8 * s * s * s - s) * 0.6 - 0.05).max(0.0)
+        };
+    }
+
+    /// How far the seat is lifted and moved back.
+    pub fn seat(&self) -> (f64, f64) {
+        let s = f64::from(self.shown);
+        (0.15 * s, -0.7 * s)
+    }
+}
+
+/// Ticks a camel takes to stand up and to sit down.
+pub const CAMEL_STAND_TICKS: u32 = 52;
+pub const CAMEL_SIT_TICKS: u32 = 40;
+
+/// Whether a camel sits and for how many ticks it has been getting there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Posture {
+    pub sitting: bool,
+    pub age: u32,
+}
+
+impl Posture {
+    /// Already `sitting` (or standing) for longer than a change takes.
+    pub fn settled(sitting: bool) -> Self {
+        Self {
+            sitting,
+            age: CAMEL_STAND_TICKS + 1,
+        }
+    }
+
+    pub fn holds_still(self) -> bool {
+        self.sitting || self.age < CAMEL_STAND_TICKS
+    }
+
+    /// The seat height over the camel's feet on the way up or down (`ride_camel_sit` and the
+    /// Minecraft Wiki's timings).
+    pub fn seat_up(self) -> f64 {
+        // The seat shows the tick before the mount's last one.
+        let step = self.age.saturating_sub(1);
+        let age = step as f32;
+        let part = |from: f32, to: f32, done: f32| from + (to - from) * done.min(1.0);
+        let sat = CAMEL_SITTING_SEAT;
+        f64::from(match (self.sitting, step) {
+            (false, 0..24) => part(sat, 1.508, age / 24.0),
+            (false, _) => part(1.508, 2.0, (age - 24.0) / 28.0),
+            (true, 0..28) => part(2.0, 1.385, age / 28.0),
+            (true, _) => part(1.385, sat, (age - 28.0) / 12.0),
+        })
     }
 }
 
@@ -120,13 +252,17 @@ pub fn default_stats(entity_type: &str) -> Option<(MountStats, f32)> {
     let name = entity_type
         .strip_prefix("minecraft:")
         .unwrap_or(entity_type);
+    // The client keeps most of these as floats.
+    let (float, tall) = (f64::from(0.42f32), 1.5);
     let (speed, jump, step, health) = match name {
-        "horse" => (0.225, 0.7, 1.0, 53.0),
-        "donkey" => (0.175, 0.5, 1.0, 53.0),
-        "mule" => (0.175, 0.5, 1.0, 53.0),
-        "camel" => (0.09, 0.42, 1.5, 32.0),
-        "pig" => (0.25, 0.42, 0.6, 10.0),
-        "strider" => (0.175, 0.42, 0.6, 20.0),
+        "horse" => (f64::from(0.225f32), 0.7, 1.0, 53.0),
+        "donkey" | "mule" => (f64::from(0.175f32), 0.5, 1.0, 53.0),
+        "skeleton_horse" => (f64::from(0.2f32), 0.7, 1.0, 15.0),
+        "zombie_horse" => (f64::from(0.225f32), 0.7, 1.0, 24.0),
+        "camel" | "camel_husk" => (f64::from(0.09f32), float, tall, 32.0),
+        "happy_ghast" => (0.05, float, 0.6, 20.0),
+        "pig" => (0.25, float, 0.6, 10.0),
+        "strider" => (f64::from(0.175f32), float, 0.6, 20.0),
         _ => return None,
     };
     Some((
@@ -153,6 +289,7 @@ pub struct MountStats {
 pub struct RiderKeys {
     pub forward: f32,
     pub strafe: f32,
+    pub jump: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -170,6 +307,10 @@ pub struct Mount {
     pub pitch: f32,
     pub on_ground: bool,
     pub horizontal_collision: bool,
+    /// The walk the mount still has to finish toward the place the server gave it before the
+    /// rider sat down.
+    pub glide: Glide,
+    in_lava_at_start: bool,
     pub width: f32,
     pub height: f32,
     pub stats: MountStats,
@@ -177,8 +318,13 @@ pub struct Mount {
     /// on the ground.
     pending_jump: f32,
     jumping: bool,
+    pub rear: Rear,
     /// Ticks until the camel can dash again.
     pub dash_cooldown: u32,
+    /// The rider sprints: a camel runs.
+    pub sprinting: bool,
+    /// Set for camels only.
+    pub posture: Option<Posture>,
     boost: Option<Boost>,
     cold: bool,
     keys: RiderKeys,
@@ -203,12 +349,17 @@ impl Mount {
             pitch,
             on_ground: false,
             horizontal_collision: false,
+            glide: Glide::NONE,
+            in_lava_at_start: false,
             width: size.0,
             height: size.1,
             stats,
             pending_jump: 0.0,
             jumping: false,
+            rear: Rear::default(),
             dash_cooldown: 0,
+            sprinting: false,
+            posture: None,
             boost: None,
             cold: false,
             keys: RiderKeys::default(),
@@ -226,10 +377,25 @@ impl Mount {
         self.keys = keys;
     }
 
+    pub fn report(&self) -> String {
+        format!(
+            "{:?} pos {:?} vel {:?} yaw {} on_ground {} cold {} boost {:?} speed {} ridden {}",
+            self.kind,
+            self.position,
+            self.velocity,
+            self.yaw,
+            self.on_ground,
+            self.cold,
+            self.boost.map(|boost| (boost.time, boost.total)),
+            self.stats.speed,
+            self.ridden_speed()
+        )
+    }
+
     pub fn move_packet(&self) -> MoveVehicle {
         MoveVehicle {
-            position: self.position,
-            yaw: self.yaw,
+            position: self.glide.reported(self.position),
+            yaw: self.glide.reported_yaw(self.yaw),
             pitch: self.pitch,
             on_ground: self.on_ground,
         }
@@ -237,6 +403,9 @@ impl Mount {
 
     /// The rider let go of a charged jump (`power` is the percentage sent to the server).
     pub fn rider_jumped(&mut self, power: i32) {
+        if self.kind == MountKind::Horse {
+            self.rear.jump();
+        }
         let power = power.max(0);
         self.pending_jump = if power >= 90 {
             1.0
@@ -248,7 +417,9 @@ impl Mount {
     /// Whether the rider's jump would do anything now: a camel that dashed has to rest.
     pub fn can_jump(&self) -> bool {
         match self.kind {
-            MountKind::Camel => self.dash_cooldown == 0,
+            MountKind::Camel => {
+                self.dash_cooldown == 0 && !self.posture.is_some_and(Posture::holds_still)
+            }
             MountKind::Horse => true,
             _ => false,
         }
@@ -268,7 +439,12 @@ impl Mount {
     fn ridden_speed(&self) -> f64 {
         let speed = self.stats.speed;
         let factor = match self.kind {
-            MountKind::Horse | MountKind::Camel => return f64::from(speed as f32),
+            MountKind::Camel if self.sprinting && self.dash_cooldown == 0 => {
+                return f64::from((speed + f64::from(0.1f32)) as f32);
+            }
+            MountKind::Horse | MountKind::Camel | MountKind::HappyGhast => {
+                return f64::from(speed as f32);
+            }
             MountKind::Pig => PIG_SPEED_FACTOR,
             MountKind::Strider if self.cold => STRIDER_COLD_SPEED_FACTOR,
             MountKind::Strider => STRIDER_SPEED_FACTOR,
@@ -297,13 +473,35 @@ impl Mount {
                 (self.keys.strafe * 0.5, forward)
             }
             MountKind::Pig | MountKind::Strider => (0.0, 1.0),
+            MountKind::HappyGhast => (self.keys.strafe, self.keys.forward),
         }
     }
 
     /// One tick. `yaw` and `pitch` are the rider's look; the mount turns to it at once and
     /// holds half the pitch.
     pub fn tick(&mut self, world: &impl CollisionWorld, yaw: f32, pitch: f32) {
-        let (strafe, forward) = self.input();
+        self.rear.tick();
+        // A rider who presses forward gets a sitting camel up without waiting for the server.
+        if let Some(posture) = &mut self.posture
+            && posture.sitting
+            && posture.age >= CAMEL_SIT_TICKS
+            && self.keys.forward > 0.0
+        {
+            *posture = Posture {
+                sitting: false,
+                age: 0,
+            };
+        }
+        let still = self.posture.is_some_and(Posture::holds_still);
+        // A horse the server stood up takes no keys until it is down (`horse_hurt`).
+        let reared = self.rear.ordered() && self.on_ground && self.pending_jump <= 0.0;
+        let (strafe, forward) = if still || reared {
+            (0.0, 0.0)
+        } else {
+            self.input()
+        };
+        self.in_lava_at_start = self.kind == MountKind::Strider && self.lava_at(world);
+        self.glide.step(&mut self.position, &mut self.yaw);
         // A slow drift stops dead: each part of the motion below 0.003 is dropped before the
         // mob moves (`ride_horse_walk`: the slide after the keys are let go ends at tick 77).
         for part in &mut self.velocity {
@@ -318,8 +516,17 @@ impl Mount {
                 self.boost = None;
             }
         }
-        self.yaw = yaw;
-        self.pitch = pitch * 0.5;
+        if self.kind == MountKind::HappyGhast {
+            self.yaw += wrap_degrees_f32(yaw - self.yaw) * 0.08f32;
+            self.pitch = pitch * 0.5;
+        } else if !still {
+            self.yaw = yaw;
+            self.pitch = pitch * 0.5;
+        }
+        if still && self.on_ground {
+            self.velocity[0] = 0.0;
+            self.velocity[2] = 0.0;
+        }
         if matches!(self.kind, MountKind::Horse | MountKind::Camel) && self.on_ground {
             self.jumping = false;
             if self.pending_jump > 0.0 {
@@ -327,10 +534,87 @@ impl Mount {
             }
             self.pending_jump = 0.0;
         }
-        self.travel(world, strafe, forward);
+        match self.kind {
+            MountKind::HappyGhast => self.fly(world, pitch),
+            _ => self.travel(world, strafe, forward),
+        }
         // The rest counts down in the tick of the dash too: 54 after it, 0 in the 54th tick
         // after (`getJumpCooldown` in `1.21.11-ride-camel`).
         self.dash_cooldown = self.dash_cooldown.saturating_sub(1);
+        if let Some(posture) = &mut self.posture {
+            posture.age = posture.age.saturating_add(1);
+        }
+    }
+
+    /// The keys as a flying or swimming mount reads them: forward follows the rider's look up
+    /// and down, back goes the other way at half strength.
+    fn look_input(&self, pitch: f32) -> [f32; 3] {
+        let rad = pitch * DEG_TO_RAD;
+        let (mut forward, mut up) = (0.0, 0.0);
+        if self.keys.forward != 0.0 {
+            (forward, up) = (cos(rad), -sin(rad));
+            if self.keys.forward < 0.0 {
+                forward *= -0.5;
+                up *= -0.5;
+            }
+        }
+        [self.keys.strafe, up, forward]
+    }
+
+    /// A happy ghast: no gravity, all three axes slow alike.
+    fn fly(&mut self, world: &impl CollisionWorld, pitch: f32) {
+        let [strafe, mut up, forward] = self.look_input(pitch);
+        if self.keys.jump {
+            up += 0.5;
+        }
+        let flying = self.stats.speed as f32;
+        let scale = f64::from(3.9f32 * flying);
+        let input = [strafe, up, forward].map(|part| f64::from(part) * scale);
+        self.move_looking(f64::from(flying * 5.0 / 3.0), input);
+        self.glide_through(world, f64::from(0.91f32));
+    }
+
+    fn move_looking(&mut self, speed: f64, input: [f64; 3]) {
+        let sq = input.iter().map(|part| part * part).sum::<f64>();
+        if sq < 1.0e-7 {
+            return;
+        }
+        let scale = if sq > 1.0 { speed / sq.sqrt() } else { speed };
+        let [x, y, z] = input.map(|part| part * scale);
+        let rad = self.yaw * DEG_TO_RAD;
+        let (s, c) = (f64::from(sin(rad)), f64::from(cos(rad)));
+        self.velocity[0] += x * c - z * s;
+        self.velocity[1] += y;
+        self.velocity[2] += z * c + x * s;
+    }
+
+    fn glide_through(&mut self, world: &impl CollisionWorld, drag: f64) {
+        let [dx, dy, dz] = self.velocity;
+        let start = self.aabb();
+        let res = collide_swept(
+            &start,
+            dx,
+            dy,
+            dz,
+            self.step_height().max(1.0),
+            self.on_ground,
+            world,
+        );
+        self.position[0] += res.dx;
+        self.position[1] += res.dy;
+        self.position[2] += res.dz;
+        self.horizontal_collision = res.horizontal_collision;
+        self.on_ground = res.collided_y && dy < 0.0;
+        if res.collided_x {
+            self.velocity[0] = 0.0;
+        }
+        if res.collided_y {
+            self.velocity[1] = 0.0;
+        }
+        if res.collided_z {
+            self.velocity[2] = 0.0;
+        }
+        self.velocity = self.velocity.map(|part| part * drag);
     }
 
     fn run_jump(&mut self, world: &impl CollisionWorld, forward: f32) {
@@ -516,15 +800,30 @@ impl Mount {
 
         let [dx, dy, dz] = self.velocity;
         let start = self.aabb();
-        let res = collide_swept(
-            &start,
-            dx,
-            dy,
-            dz,
-            self.step_height(),
-            self.on_ground,
-            &floor,
-        );
+        // With nothing in the way the move goes through whole, even a part of it shorter
+        // than the collision epsilon (a camel's dash along an axis, `camel_husk_ride`).
+        let tiny = [dx, dy, dz].iter().any(|d| *d != 0.0 && d.abs() < 1.0e-7);
+        let res = if tiny && nothing_in(&start.expand_towards(dx, dy, dz), &floor) {
+            CollisionResult {
+                dx,
+                dy,
+                dz,
+                collided_x: false,
+                collided_y: false,
+                collided_z: false,
+                horizontal_collision: false,
+            }
+        } else {
+            collide_swept(
+                &start,
+                dx,
+                dy,
+                dz,
+                self.step_height(),
+                self.on_ground,
+                &floor,
+            )
+        };
         self.position[0] += res.dx;
         self.position[1] += res.dy;
         self.position[2] += res.dz;
@@ -561,6 +860,9 @@ impl Mount {
     /// A strider in lava stands on the half block floor when its feet are above it, and is
     /// pushed up when it sank below.
     fn float_on_lava(&mut self, world: &impl CollisionWorld) {
+        if !self.in_lava_at_start {
+            return;
+        }
         let (x, y, z) = (
             floor_double(self.position[0]),
             floor_double(self.position[1]),
@@ -579,6 +881,17 @@ impl Mount {
             }
             self.velocity[1] += 0.05;
         }
+    }
+
+    fn lava_at(&self, world: &impl CollisionWorld) -> bool {
+        let (x, y, z) = (
+            floor_double(self.position[0]),
+            floor_double(self.position[1]),
+            floor_double(self.position[2]),
+        );
+        world.block_physics(x, y, z).kind == BlockKind::Lava
+            && f64::from(y) + f64::from(fluid_height_of(world, true, x, y, z))
+                >= self.position[1] + 0.001
     }
 
     fn move_relative(&mut self, speed: f64, strafe: f32, forward: f32) {
@@ -712,5 +1025,23 @@ impl JumpCharge {
 /// player gets, from the keys held.
 pub fn rider_keys(input: Input) -> RiderKeys {
     let (forward, strafe) = crate::player::move_impulses(input);
-    RiderKeys { forward, strafe }
+    RiderKeys {
+        forward,
+        strafe,
+        jump: input.jump,
+    }
+}
+
+/// Whether no block shape reaches into `area`.
+fn nothing_in(area: &Aabb, world: &impl CollisionWorld) -> bool {
+    let cells = |low: f64, high: f64| floor_double(low) - 1..=floor_double(high) + 1;
+    let mut boxes = Vec::new();
+    for x in cells(area.min_x, area.max_x) {
+        for y in cells(area.min_y, area.max_y) {
+            for z in cells(area.min_z, area.max_z) {
+                world.block_boxes(x, y, z, &mut boxes);
+            }
+        }
+    }
+    !boxes.iter().any(|block| block.intersects(area))
 }

@@ -1,0 +1,260 @@
+{
+ "name": "02_mouse_default",
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -4
+   ],
+   "to": [
+    10,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    20
+   ],
+   "to": [
+    -6,
+    6,
+    20
+   ],
+   "state": "minecraft:red_concrete"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    20
+   ],
+   "to": [
+    -4,
+    7,
+    20
+   ],
+   "state": "minecraft:yellow_concrete"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    20
+   ],
+   "to": [
+    -2,
+    8,
+    20
+   ],
+   "state": "minecraft:lime_concrete"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    20
+   ],
+   "to": [
+    0,
+    6,
+    20
+   ],
+   "state": "minecraft:cyan_concrete"
+  },
+  {
+   "from": [
+    1,
+    4,
+    20
+   ],
+   "to": [
+    2,
+    7,
+    20
+   ],
+   "state": "minecraft:blue_concrete"
+  },
+  {
+   "from": [
+    3,
+    4,
+    20
+   ],
+   "to": [
+    4,
+    8,
+    20
+   ],
+   "state": "minecraft:magenta_concrete"
+  },
+  {
+   "from": [
+    5,
+    4,
+    20
+   ],
+   "to": [
+    6,
+    6,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    8
+   ],
+   "to": [
+    -3,
+    4,
+    8
+   ],
+   "state": "minecraft:gold_block"
+  },
+  {
+   "from": [
+    3,
+    4,
+    8
+   ],
+   "to": [
+    3,
+    5,
+    8
+   ],
+   "state": "minecraft:oak_log"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode survival",
+    "effect give @a minecraft:resistance 1000 5 true",
+    "effect give @a minecraft:saturation 1000 5 true",
+    "clear @a"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "item replace entity @a weapon.mainhand with minecraft:spyglass"
+   ]
+  }
+ ],
+ "cleanup": [
+  "effect clear @a",
+  "clear @a",
+  "gamemode creative"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "mouse": [
+    100,
+    0
+   ]
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "mouse": [
+    100,
+    40
+   ]
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "mouse": [
+    10,
+    0
+   ]
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "U"
+  },
+  {
+   "ticks": 5,
+   "keys": "U",
+   "mouse": [
+    100,
+    0
+   ]
+  },
+  {
+   "ticks": 5,
+   "keys": "U",
+   "mouse": [
+    100,
+    40
+   ]
+  },
+  {
+   "ticks": 5,
+   "keys": "U",
+   "mouse": [
+    10,
+    0
+   ]
+  },
+  {
+   "ticks": 2,
+   "keys": "U",
+   "screenshot": "scoped"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "mouse": [
+    100,
+    0
+   ]
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "after"
+  }
+ ],
+ "selected": 0,
+ "options": {
+  "sensitivity": 0.5
+ }
+}

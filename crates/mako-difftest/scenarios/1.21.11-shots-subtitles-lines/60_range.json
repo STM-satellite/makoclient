@@ -1,0 +1,73 @@
+{
+ "name": "60_range",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -24
+   ],
+   "to": [
+    8,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "showSubtitles": 1.0,
+  "notificationDisplayTime": 4.0
+ },
+ "master_volume": 1.0,
+ "harness_tick_clock": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "stopsound @a"
+ ],
+ "events": [
+  {
+   "tick": 80,
+   "commands": [
+    "playsound minecraft:block.anvil.land block @p 0.5 5.625 -8.5 1 1"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 95,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 50,
+   "keys": "WR"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 180.0
+  },
+  {
+   "ticks": 50,
+   "keys": "WR"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "c"
+  }
+ ]
+}

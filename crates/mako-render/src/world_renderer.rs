@@ -11,6 +11,7 @@ use crate::arena::FreeList;
 use crate::atlas::{TileMips, data_mip_chain, mip_chain};
 use crate::cull::{GpuCull, Record};
 use crate::daylight::FogUniform;
+use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
 use crate::frustum::Frustum;
 use crate::gpu_timing::Readback;
@@ -308,8 +309,8 @@ fn pack_bounds(bounds: [i8; 3]) -> u32 {
 pub struct WorldRenderer {
     device: wgpu::Device,
     queue: GatedQueue,
-    pipelines: [wgpu::RenderPipeline; 3],
-    translucent_depth: wgpu::RenderPipeline,
+    pipelines: Deferred<[wgpu::RenderPipeline; 3]>,
+    translucent_depth: Deferred<wgpu::RenderPipeline>,
     bind_group: wgpu::BindGroup,
     layout: wgpu::BindGroupLayout,
     frame_buffer: wgpu::Buffer,
@@ -348,6 +349,7 @@ pub struct WorldRenderer {
     night_vision: f32,
     fullbright: f32,
     end_light: bool,
+    nether_faces: bool,
     atlas_texture: wgpu::Texture,
     atlas_view: wgpu::TextureView,
     /// The `_n` and the `_s` atlas, from when a shader pack first reads them.
@@ -784,72 +786,95 @@ impl WorldRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
-        let make = |label, fragment, cull, blend, depth_write, write_mask| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[
-                        Some(wgpu::VertexBufferLayout {
-                            array_stride: VERTEX_SIZE,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &wgpu::vertex_attr_array![0 => Uint32x3],
-                        }),
-                        Some(SECTION_ID_LAYOUT),
-                    ],
-                },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: cull,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(depth_write),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend,
-                        write_mask,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
+        let make = {
+            let device = device.clone();
+            move |shader: &wgpu::ShaderModule,
+                  label,
+                  fragment,
+                  cull,
+                  blend,
+                  depth_write,
+                  write_mask| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: Default::default(),
+                        buffers: &[
+                            Some(wgpu::VertexBufferLayout {
+                                array_stride: VERTEX_SIZE,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![0 => Uint32x3],
+                            }),
+                            Some(SECTION_ID_LAYOUT),
+                        ],
+                    },
+                    primitive: wgpu::PrimitiveState {
+                        cull_mode: cull,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: DEPTH_FORMAT,
+                        depth_write_enabled: Some(depth_write),
+                        depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: shader,
+                        entry_point: Some(fragment),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: color_format,
+                            blend,
+                            write_mask,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            }
         };
         let back = Some(wgpu::Face::Back);
-        let all = wgpu::ColorWrites::ALL;
-        let pipelines = [
-            make("opaque", "fs_opaque", back, None, true, all),
-            make("cutout", "fs_cutout", None, None, true, all),
-            make(
-                "translucent",
-                "fs_translucent",
-                back,
-                Some(wgpu::BlendState::ALPHA_BLENDING),
-                false,
-                all,
-            ),
-        ];
-        let translucent_depth = make(
-            "translucent depth",
-            "fs_cutout",
-            back,
-            None,
-            true,
-            wgpu::ColorWrites::empty(),
-        );
+        let pipelines = {
+            let (device, make) = (device.clone(), make.clone());
+            Deferred::after_first_frame(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
+                let all = wgpu::ColorWrites::ALL;
+                [
+                    make(&shader, "opaque", "fs_opaque", back, None, true, all),
+                    make(&shader, "cutout", "fs_cutout", None, None, true, all),
+                    make(
+                        &shader,
+                        "translucent",
+                        "fs_translucent",
+                        back,
+                        Some(wgpu::BlendState::ALPHA_BLENDING),
+                        false,
+                        all,
+                    ),
+                ]
+            })
+        };
+        // On its own, so that shader packs do not wait for the pipelines they replace.
+        let translucent_depth = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
+                make(
+                    &shader,
+                    "translucent depth",
+                    "fs_cutout",
+                    back,
+                    None,
+                    true,
+                    wgpu::ColorWrites::empty(),
+                )
+            })
+        };
 
         Self {
             device: device.clone(),
@@ -892,6 +917,7 @@ impl WorldRenderer {
             night_vision: 0.0,
             fullbright: 0.0,
             end_light: false,
+            nether_faces: false,
             atlas_texture,
             atlas_view,
             companions: [None, None],
@@ -1105,7 +1131,7 @@ impl WorldRenderer {
         kind: usize,
         look: Option<&PackTerrain<'_>>,
     ) {
-        pass.set_pipeline(look.map_or(&self.pipelines[kind], |look| look.pipeline));
+        pass.set_pipeline(look.map_or_else(|| &self.pipelines[kind], |look| look.pipeline));
     }
 
     fn set_page(&self, pass: &mut wgpu::RenderPass<'_>, page: u32, look: Option<&PackTerrain<'_>>) {
@@ -1166,7 +1192,11 @@ impl WorldRenderer {
 
     pub fn light_extra(&self) -> [f32; 4] {
         [
-            f32::from(u8::from(self.end_light)),
+            if self.nether_faces {
+                -1.0
+            } else {
+                f32::from(u8::from(self.end_light))
+            },
             self.brightening(),
             self.torch_flicker,
             self.sky_rg,
@@ -1392,6 +1422,10 @@ impl WorldRenderer {
 
     pub fn set_torch_flicker(&mut self, flicker: f32) {
         self.torch_flicker = flicker;
+    }
+
+    pub fn set_nether_faces(&mut self, nether: bool) {
+        self.nether_faces = nether;
     }
 
     pub fn set_end_light(&mut self, end: bool) {
@@ -1773,7 +1807,8 @@ impl WorldRenderer {
         uniforms.set(Slot::World, bytemuck::bytes_of(&uniform));
         let frustum = Frustum::from_view_proj(&relative.view_proj);
         let shift = relative.origin.as_vec3();
-        self.culling_now = gpu_culling_for(self.gpu_culling, self.integrated, self.render_distance)
+        self.culling_now = !self.lookup.is_empty()
+            && gpu_culling_for(self.gpu_culling, self.integrated, self.render_distance)
             && self.cull.as_ref().is_some_and(GpuCull::has_depth);
         if let (false, Some(cull)) = (self.culling_now, &mut self.cull) {
             cull.forget();

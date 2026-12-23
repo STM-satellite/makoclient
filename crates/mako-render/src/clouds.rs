@@ -3,6 +3,7 @@ use glam::{Mat4, Vec3};
 use mako_assets::Image;
 
 use crate::daylight::{Dimension, Environment, brightness, horizon_glow};
+use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot};
 use crate::queue_gate::GatedQueue;
 
@@ -27,6 +28,23 @@ const RAIN_GREY: f32 = 0.6;
 const THUNDER_GREY: f32 = 0.35;
 const INITIAL_VERTICES: usize = 4096;
 const NEAR_MARGIN: f32 = 0.1;
+
+/// A cloud layer other than the 1.8.9 one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CloudLayer {
+    /// Height of the underside of the clouds.
+    pub height: f64,
+    /// How far from the eye clouds are drawn; they fade out towards it.
+    pub reach: f32,
+}
+
+/// The 1.21.11 layer. The height (and the 0.8 alpha) are the overworld's `cloud_height` and
+/// `cloud_color` in the game's `dimension_type/overworld.json`. The fade ends where the real
+/// client's frames put it: linear in the straight-line distance from the eye.
+pub const MODERN_LAYER: CloudLayer = CloudLayer {
+    height: 192.33,
+    reach: 1024.0,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CloudSettings {
@@ -267,6 +285,13 @@ pub(crate) const CLOUD_VERTICES: wgpu::VertexBufferLayout<'static> = wgpu::Verte
     attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32],
 };
 
+struct Pipelines {
+    depth: wgpu::RenderPipeline,
+    color: wgpu::RenderPipeline,
+    culled_depth: wgpu::RenderPipeline,
+    culled_color: wgpu::RenderPipeline,
+}
+
 pub struct CloudRenderer {
     device: wgpu::Device,
     queue: GatedQueue,
@@ -278,13 +303,11 @@ pub struct CloudRenderer {
     built: Option<MeshKey>,
     vertex_count: u32,
     mask: Option<CloudMask>,
-    depth_pipeline: wgpu::RenderPipeline,
-    color_pipeline: wgpu::RenderPipeline,
-    culled_depth_pipeline: wgpu::RenderPipeline,
-    culled_color_pipeline: wgpu::RenderPipeline,
+    pipelines: Deferred<Pipelines>,
     active: bool,
     fancy: bool,
     cull: bool,
+    layer: Option<CloudLayer>,
 }
 
 impl CloudRenderer {
@@ -322,55 +345,63 @@ impl CloudRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("clouds.wgsl"));
-        let targets = |mask| {
-            [Some(wgpu::ColorTargetState {
-                format: color_format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: mask,
-            })]
-        };
-        let visible = targets(wgpu::ColorWrites::ALL);
-        let hidden = targets(wgpu::ColorWrites::empty());
-        let make = |label, with_color: bool, cull: Option<wgpu::Face>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(CLOUD_VERTICES)],
-                },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: cull,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(!with_color),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(if with_color { "fs_main" } else { "fs_depth" }),
-                    compilation_options: Default::default(),
-                    targets: if with_color { &visible } else { &hidden },
-                }),
-                multiview_mask: None,
-                cache: None,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::now(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("clouds.wgsl"));
+                let targets = |mask| {
+                    [Some(wgpu::ColorTargetState {
+                        format: color_format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: mask,
+                    })]
+                };
+                let visible = targets(wgpu::ColorWrites::ALL);
+                let hidden = targets(wgpu::ColorWrites::empty());
+                let make = |label, with_color: bool, cull: Option<wgpu::Face>| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some("vs_main"),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(CLOUD_VERTICES)],
+                        },
+                        primitive: wgpu::PrimitiveState {
+                            cull_mode: cull,
+                            ..Default::default()
+                        },
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: depth_format,
+                            depth_write_enabled: Some(!with_color),
+                            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                            stencil: Default::default(),
+                            bias: Default::default(),
+                        }),
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some(if with_color { "fs_main" } else { "fs_depth" }),
+                            compilation_options: Default::default(),
+                            targets: if with_color { &visible } else { &hidden },
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                Pipelines {
+                    depth: make("cloud depth", false, None),
+                    color: make("clouds", true, None),
+                    culled_depth: make("cloud depth culled", false, Some(wgpu::Face::Back)),
+                    culled_color: make("clouds culled", true, Some(wgpu::Face::Back)),
+                }
             })
         };
         Self {
             device: device.clone(),
             queue: queue.clone(),
-            depth_pipeline: make("cloud depth", false, None),
-            color_pipeline: make("clouds", true, None),
-            culled_depth_pipeline: make("cloud depth culled", false, Some(wgpu::Face::Back)),
-            culled_color_pipeline: make("clouds culled", true, Some(wgpu::Face::Back)),
+            pipelines,
             vertices: Self::buffer(device, INITIAL_VERTICES),
             capacity: INITIAL_VERTICES,
             layout,
@@ -382,7 +413,12 @@ impl CloudRenderer {
             active: false,
             fancy: true,
             cull: false,
+            layer: None,
         }
+    }
+
+    pub fn set_layer(&mut self, layer: Option<CloudLayer>) {
+        self.layer = layer;
     }
 
     fn buffer(device: &wgpu::Device, vertices: usize) -> wgpu::Buffer {
@@ -422,15 +458,18 @@ impl CloudRenderer {
             self.active = false;
             return;
         };
-        let drift = drift(ticks);
         let cell = cell_size(settings.fancy);
-        let shift = z_shift(settings.fancy);
+        // The 1.21.11 layer reads its texture the other way round, as measured on the real
+        // client's frames: `ticks * 0.03` east of the eye and 3.96 south of it.
+        let way = if self.layer.is_some() { -1.0 } else { 1.0 };
+        let drift = way * drift(ticks);
+        let shift = way * z_shift(settings.fancy);
         let key = MeshKey {
             center: (
                 center_cell(f64::from(eye.x), drift, cell),
                 center_cell(f64::from(eye.z), shift, cell),
             ),
-            radius: cell_radius(env.far, cell),
+            radius: cell_radius(self.layer.map_or(env.far, |layer| layer.reach), cell),
             fancy: settings.fancy,
         };
         if self.built != Some(key) {
@@ -449,7 +488,10 @@ impl CloudRenderer {
         let color = cloud_color(env.angle, weather);
         let origin = Vec3::new(
             (key.center.0 as f64 * f64::from(cell) + drift - f64::from(eye.x)) as f32,
-            (HEIGHT + LAYER_OFFSET - f64::from(eye.y)) as f32,
+            (self
+                .layer
+                .map_or(HEIGHT + LAYER_OFFSET, |layer| layer.height)
+                - f64::from(eye.y)) as f32,
             (key.center.1 as f64 * f64::from(cell) + shift - f64::from(eye.z)) as f32,
         );
         self.cull = settings.fancy && !eye_inside_cloud(mask, key.center, -origin, true);
@@ -457,7 +499,13 @@ impl CloudRenderer {
             view_proj: (*view_proj * Mat4::from_translation(eye - uniforms.origin()))
                 .to_cols_array_2d(),
             color: [color[0], color[1], color[2], ALPHA],
-            fog: [env.fog[0], env.fog[1], env.fog[2], env.far],
+            // A negative end tells the shader to fade the clouds out instead of fogging them.
+            fog: [
+                env.fog[0],
+                env.fog[1],
+                env.fog[2],
+                self.layer.map_or(env.far, |layer| -layer.reach),
+            ],
             offset: [origin.x, origin.y, origin.z, env.far * env.fog_start],
         };
         uniforms.set(Slot::Clouds, bytemuck::bytes_of(&uniform));
@@ -472,10 +520,13 @@ impl CloudRenderer {
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if !self.active {
+            return;
+        }
         let (depth, color) = if self.cull {
-            (&self.culled_depth_pipeline, &self.culled_color_pipeline)
+            (&self.pipelines.culled_depth, &self.pipelines.culled_color)
         } else {
-            (&self.depth_pipeline, &self.color_pipeline)
+            (&self.pipelines.depth, &self.pipelines.color)
         };
         self.draw_with(pass, 0, depth, color);
     }

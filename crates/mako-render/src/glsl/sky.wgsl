@@ -1,7 +1,12 @@
 // The same vertices as in sky.wgsl one folder up. The projection matrix puts them behind everything.
 struct MakoAdapterSky {
     view_proj: mat4x4<f32>,
-    inverse_view_proj: mat4x4<f32>,
+    origin_x: vec4<f32>,
+    origin_y: vec4<f32>,
+    origin_c: vec4<f32>,
+    ray_x: vec4<f32>,
+    ray_y: vec4<f32>,
+    ray_c: vec4<f32>,
     celestial: mat4x4<f32>,
     sky: vec4<f32>,
     fog: vec4<f32>,
@@ -43,7 +48,7 @@ fn mako_adapter_star(in: MakoAdapterInput) -> MakoAdapterVertex {
     var v = mako_adapter_blank();
     v.position = mako_adapter_sky.celestial * vec4<f32>(in.pos, 1.0);
     v.color = vec4<f32>(
-        in.color.rgb,
+        in.color.rgb * mako_adapter_sky.params.x,
         in.color.a * mako_adapter_sky.params.x * mako_adapter_sky.params.z,
     );
     return v;

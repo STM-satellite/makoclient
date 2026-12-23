@@ -1,0 +1,125 @@
+{
+ "name": "nautilus_snap",
+ "start": {
+  "x": 0.5,
+  "y": 9.0,
+  "z": 0.5,
+  "yaw": -90.0,
+  "pitch": 20.0
+ },
+ "all_packets": true,
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -12
+   ],
+   "to": [
+    36,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -12
+   ],
+   "to": [
+    36,
+    14,
+    -12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    12
+   ],
+   "to": [
+    36,
+    14,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -12
+   ],
+   "to": [
+    -10,
+    14,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    36,
+    4,
+    -12
+   ],
+   "to": [
+    36,
+    14,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    -11
+   ],
+   "to": [
+    35,
+    14,
+    11
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "server_vehicle": {
+    "type": "mob",
+    "name": "minecraft:nautilus",
+    "x": 4.5,
+    "y": 8.0,
+    "z": 0.5,
+    "yaw": 30.0,
+    "saddled": true
+   }
+  },
+  {
+   "tick": 20,
+   "server_ride": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ],
+ "free_look": true
+}

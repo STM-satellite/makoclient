@@ -1,0 +1,188 @@
+{
+ "name": "boat_flow",
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": -2.5,
+  "yaw": -90.0,
+  "pitch": 0.0
+ },
+ "all_packets": true,
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    24,
+    3,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -3
+   ],
+   "to": [
+    24,
+    4,
+    -2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    2
+   ],
+   "to": [
+    24,
+    4,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -1
+   ],
+   "to": [
+    4,
+    4,
+    1
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    -1
+   ],
+   "to": [
+    5,
+    4,
+    1
+   ],
+   "state": "minecraft:water[level=1]"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -1
+   ],
+   "to": [
+    6,
+    4,
+    1
+   ],
+   "state": "minecraft:water[level=2]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    -1
+   ],
+   "to": [
+    7,
+    4,
+    1
+   ],
+   "state": "minecraft:water[level=3]"
+  },
+  {
+   "from": [
+    8,
+    4,
+    -1
+   ],
+   "to": [
+    8,
+    4,
+    1
+   ],
+   "state": "minecraft:water[level=4]"
+  },
+  {
+   "from": [
+    9,
+    4,
+    -1
+   ],
+   "to": [
+    9,
+    4,
+    1
+   ],
+   "state": "minecraft:water[level=5]"
+  },
+  {
+   "from": [
+    10,
+    4,
+    -1
+   ],
+   "to": [
+    10,
+    4,
+    1
+   ],
+   "state": "minecraft:water[level=6]"
+  },
+  {
+   "from": [
+    11,
+    4,
+    -1
+   ],
+   "to": [
+    11,
+    4,
+    1
+   ],
+   "state": "minecraft:water[level=7]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "server_vehicle": {
+    "type": "object",
+    "name": "minecraft:oak_boat",
+    "x": 5.5,
+    "y": 5.0,
+    "z": 0.5,
+    "yaw": -90.0
+   }
+  },
+  {
+   "tick": 4,
+   "server_ride": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ]
+}

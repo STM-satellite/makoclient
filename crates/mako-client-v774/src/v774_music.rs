@@ -16,7 +16,7 @@ use crate::v774_sounds::Sounds;
 
 const TICK_SECONDS: f32 = 0.05;
 const MAX_TICKS_PER_FRAME: u32 = 5;
-/// The toast slides for 600 ms and stays five seconds (measured on the real client).
+/// The toast slides for 600 ms and stays five seconds (fitted to frames of the real client).
 const TOAST_SLIDE: f32 = 0.6;
 const TOAST_SHOWN: f32 = 5.0;
 const TOAST_HEIGHT: f32 = 30.0;
@@ -30,11 +30,12 @@ const ICON_AT: f32 = 7.0;
 const ICON_SIZE: f32 = 16.0;
 const ICON_FRAMES: u128 = 8;
 const ICON_FRAME_MS: u128 = 100;
-/// The note's tint: the dye colours the real client runs through, one a second
-/// of toast on screen, each channel times 1.25 and cut to a byte as measured.
-const NOTE_COLORS: [u32; 11] = [
-    0xc4c4bc, 0x48df10, 0x4b55d4, 0x1bc3c3, 0x759b1b, 0xa0f826, 0x3d0e4c, 0x37a024, 0x2fadd4,
-    0xdc392f, 0xf861ec,
+/// The note's tint, one colour blending into the next each second of toast on screen. Solved from
+/// the frames of oracle run 50916215199: twelve colours, a straight blend and 1000 ms fit them;
+/// holding or easing between colours does not.
+const NOTE_COLORS: [u32; 12] = [
+    0xc5c2c0, 0x49e00f, 0x4a57d2, 0x1cc3bf, 0x7a9c15, 0xa0fd26, 0x3e104b, 0x369e25, 0x31acd2,
+    0xdd382f, 0xf763ee, 0xe6e6e4,
 ];
 const TOAST_MODE_NEVER: i32 = 0;
 const TOAST_MODE_ALWAYS: i32 = 2;
@@ -486,14 +487,15 @@ impl Music {
     }
 }
 
-/// How much of the toast is on screen, `age` seconds after it began to slide
-/// in: the curve of the real client's toasts.
+/// How much of the toast is on screen, `age` seconds after it began to slide in. It gathers speed
+/// both ways, by the square of the time passed: the fit to a frame of every tick of oracle run
+/// 51055259179.
 fn slid_in(age: f32) -> f32 {
     let out = age - TOAST_SLIDE - TOAST_SHOWN;
     if out > 0.0 {
         1.0 - (out / TOAST_SLIDE).min(1.0).powi(2)
     } else {
-        1.0 - (1.0 - (age / TOAST_SLIDE).clamp(0.0, 1.0)).powi(2)
+        (age / TOAST_SLIDE).clamp(0.0, 1.0).powi(2)
     }
 }
 
@@ -675,50 +677,54 @@ mod tests {
     #[test]
     fn the_toast_slides_in_stays_and_leaves() {
         assert_eq!(slid_in(0.0), 0.0);
-        assert!((slid_in(0.3) - 0.75).abs() < 1e-6);
+        assert!((slid_in(0.3) - 0.25).abs() < 1e-6);
+        assert!((slid_in(5.9) - 0.75).abs() < 1e-6);
         assert_eq!(slid_in(3.0), 1.0);
         assert_eq!(slid_in(6.5), 0.0);
     }
 
-    /// Right edges of the toast in the real client's frames: sliding in at
-    /// ticks 110, 112 and 116 (width 306, run 50912970022) and out at ticks
-    /// 200 and 202 (width 254, run 50929090678). The same time per tick has
-    /// to explain every pair.
     #[test]
     fn the_toast_moves_as_in_the_real_frames() {
-        let age_of = |visible: f32, from: f32, to: f32| {
-            (0..2000)
-                .map(|step| from + (to - from) * step as f32 / 2000.0)
-                .min_by(|a, b| {
-                    (slid_in(*a) - visible)
-                        .abs()
-                        .total_cmp(&(slid_in(*b) - visible).abs())
-                })
-                .unwrap()
-        };
-        let entering = |edge: f32| age_of(edge / 306.0, 0.0, TOAST_SLIDE);
-        let leaving = |edge: f32| {
-            let start = TOAST_SLIDE + TOAST_SHOWN;
-            age_of(edge / 254.0, start, start + TOAST_SLIDE)
-        };
-        for seconds_per_tick in [
-            (entering(152.0) - entering(61.0)) / 2.0,
-            (entering(268.0) - entering(152.0)) / 4.0,
-            (leaving(17.0) - leaving(96.0)) / 2.0,
-        ] {
-            assert!(
-                (0.05..0.058).contains(&seconds_per_tick),
-                "{seconds_per_tick}"
-            );
+        // Milliseconds since the run's first frame, and the pixels of the 228 wide toast on
+        // screen (oracle run 51055259179).
+        const FRAMES: [(u32, f32); 22] = [
+            (1033, 2.0),
+            (1089, 15.0),
+            (1128, 25.0),
+            (1179, 42.0),
+            (1235, 62.0),
+            (1285, 86.0),
+            (1340, 116.0),
+            (1389, 145.0),
+            (1444, 177.0),
+            (1482, 208.0),
+            (6538, 227.0),
+            (6587, 224.0),
+            (6642, 217.0),
+            (6676, 210.0),
+            (6728, 197.0),
+            (6777, 182.0),
+            (6831, 161.0),
+            (6880, 139.0),
+            (6930, 114.0),
+            (6985, 83.0),
+            (7039, 47.0),
+            (7089, 12.0),
+        ];
+        const START: f32 = 0.914;
+        for (millis, seen) in FRAMES {
+            let ours = 228.0 * slid_in(millis as f32 / 1000.0 - START);
+            assert!((ours - seen).abs() <= 8.0, "{millis} ms: {ours} for {seen}");
         }
     }
 
     #[test]
-    fn the_note_blends_from_one_dye_to_the_next() {
-        assert_eq!(note_color(0), 0xc4c4bc);
-        assert_eq!(note_color(1000), 0x48df10);
-        assert_eq!(note_color(2500), 0x338ccb);
-        assert_eq!(note_color(11_000), 0xc4c4bc);
+    fn the_note_blends_from_one_colour_to_the_next() {
+        assert_eq!(note_color(0), 0xc5c2c0);
+        assert_eq!(note_color(1000), 0x49e00f);
+        assert_eq!(note_color(2500), 0x338dc8);
+        assert_eq!(note_color(11_000), 0xe6e6e4);
+        assert_eq!(note_color(12_000), 0xc5c2c0);
     }
 
     #[test]

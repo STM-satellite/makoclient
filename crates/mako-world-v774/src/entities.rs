@@ -96,9 +96,25 @@ pub struct Entity {
     pub equipment: FxHashMap<u8, Slot>,
     /// How many teleports this entity has had: a teleport moves it without making it walk.
     pub teleports: u32,
+    /// How many position or turn packets this entity has had: each one starts a new walk.
+    pub moves: u32,
+    /// How many move, turn and place packets it has had, with riders or without: a vehicle
+    /// starts a new walk at each.
+    pub places: u32,
+    /// How many times the server has set this entity's motion.
+    pub motions: u32,
+    /// How many times the server has listed who sits on it.
+    pub seatings: u32,
 }
 
 impl Entity {
+    fn count_move(&mut self) {
+        self.places = self.places.wrapping_add(1);
+        if self.passengers.is_empty() {
+            self.moves = self.moves.wrapping_add(1);
+        }
+    }
+
     pub fn is_invisible(&self) -> bool {
         matches!(self.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 0x20 != 0)
     }
@@ -135,6 +151,10 @@ impl EntityStore {
                 metadata: FxHashMap::default(),
                 equipment: FxHashMap::default(),
                 teleports: 0,
+                moves: 0,
+                motions: 0,
+                places: 0,
+                seatings: 0,
             },
         );
     }
@@ -155,6 +175,7 @@ impl EntityStore {
         };
         e.position = moved(e.position, p.dx, p.dy, p.dz);
         e.on_ground = p.on_ground;
+        e.count_move();
         true
     }
 
@@ -166,6 +187,7 @@ impl EntityStore {
         e.yaw = byte_angle(p.yaw);
         e.pitch = byte_angle(p.pitch);
         e.on_ground = p.on_ground;
+        e.count_move();
         true
     }
 
@@ -176,6 +198,7 @@ impl EntityStore {
         e.yaw = byte_angle(p.yaw);
         e.pitch = byte_angle(p.pitch);
         e.on_ground = p.on_ground;
+        e.count_move();
         true
     }
 
@@ -192,10 +215,10 @@ impl EntityStore {
             return false;
         };
         e.position = p.position;
-        e.velocity = p.motion;
         e.yaw = p.yaw;
         e.pitch = p.pitch;
         e.on_ground = p.on_ground;
+        e.count_move();
         true
     }
 
@@ -232,6 +255,8 @@ impl EntityStore {
         };
         e.on_ground = p.on_ground;
         e.teleports = e.teleports.wrapping_add(1);
+        e.count_move();
+        e.motions = e.motions.wrapping_add(1);
         true
     }
 
@@ -254,6 +279,8 @@ impl EntityStore {
         ];
         e.yaw = step.yaw;
         e.pitch = step.pitch;
+        e.count_move();
+        e.motions = e.motions.wrapping_add(1);
         true
     }
 
@@ -262,6 +289,7 @@ impl EntityStore {
             return false;
         };
         e.velocity = p.velocity.0;
+        e.motions = e.motions.wrapping_add(1);
         true
     }
 
@@ -275,7 +303,7 @@ impl EntityStore {
         true
     }
 
-    /// Set Entity Link: a holder id below zero takes the lead off.
+    /// Set Entity Link: a holder id that is not above zero takes the lead off.
     pub fn attach(&mut self, p: &AttachEntity) -> bool {
         let Some(e) = self.entities.get_mut(&p.entity_id) else {
             return false;
@@ -289,6 +317,7 @@ impl EntityStore {
             return false;
         };
         e.passengers = p.passengers.clone();
+        e.seatings = e.seatings.wrapping_add(1);
         true
     }
 
@@ -421,6 +450,10 @@ pub struct PlayerList {
 impl PlayerList {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.players.values().map(|info| info.name.as_str())
     }
 
     /// Changes with every add, update or remove, so the tab list can keep its

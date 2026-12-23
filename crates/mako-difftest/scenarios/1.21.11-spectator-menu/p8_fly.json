@@ -1,0 +1,309 @@
+{
+ "name": "p8_fly",
+ "spectator": true,
+ "spectator_state": true,
+ "all_packets": true,
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    90
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    11
+   ],
+   "to": [
+    3,
+    5,
+    11
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    15
+   ],
+   "to": [
+    3,
+    5,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    12
+   ],
+   "to": [
+    -3,
+    5,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    12
+   ],
+   "to": [
+    3,
+    5,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    17
+   ],
+   "to": [
+    3,
+    5,
+    17
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    21
+   ],
+   "to": [
+    3,
+    5,
+    21
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    18
+   ],
+   "to": [
+    -3,
+    5,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    18
+   ],
+   "to": [
+    3,
+    5,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    6
+   ],
+   "to": [
+    2,
+    7,
+    7
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    12
+   ],
+   "to": [
+    2,
+    5,
+    14
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    18
+   ],
+   "to": [
+    2,
+    5,
+    20
+   ],
+   "state": "minecraft:lava[level=0]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    24
+   ],
+   "to": [
+    2,
+    5,
+    26
+   ],
+   "state": "minecraft:cobweb"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    30
+   ],
+   "to": [
+    2,
+    5,
+    32
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 92,
+   "ui": {
+    "wheel": 4
+   }
+  },
+  {
+   "tick": 152,
+   "ui": {
+    "wheel": -2
+   }
+  },
+  {
+   "tick": 200,
+   "ui": {
+    "wheel": 100
+   }
+  },
+  {
+   "tick": 206,
+   "ui": {
+    "wheel": -37
+   }
+  },
+  {
+   "tick": 250,
+   "ui": {
+    "wheel": 0.5
+   }
+  },
+  {
+   "tick": 252,
+   "ui": {
+    "wheel": 0.5
+   }
+  },
+  {
+   "tick": 254,
+   "ui": {
+    "wheel": -100
+   }
+  },
+  {
+   "tick": 262,
+   "ui": {
+    "wheel": 7
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 60,
+   "keys": "W"
+  },
+  {
+   "ticks": 10,
+   "keys": "N"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 12,
+   "keys": "J"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "WR"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "SA"
+  },
+  {
+   "ticks": 20,
+   "keys": "WD"
+  },
+  {
+   "ticks": 16,
+   "keys": "WN"
+  },
+  {
+   "ticks": 16,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 30,
+   "keys": "W"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "gamemode spectator @p"
+ ]
+}

@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use glam::DVec3;
 use mako_assets::MinecraftDir;
@@ -31,6 +31,8 @@ const IMPACT_PITCH: f32 = 0.5;
 
 pub struct Sounds {
     audio: Audio,
+    /// The options' output device, which a rebuilt engine gets again.
+    device: String,
     events: SoundEventRegistry,
     rng: u64,
     volumes: Arc<Volumes>,
@@ -38,7 +40,21 @@ pub struct Sounds {
     // request volume instead.
     voice: f32,
     ui: f32,
+    /// The sounds with words heard since the captions last took them.
+    heard: Mutex<Vec<Heard>>,
 }
+
+/// A sound Show Subtitles has words for: their language key and where it was.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Heard {
+    pub key: String,
+    pub at: [f64; 3],
+    /// How close the player has to be for the line to show.
+    pub range: f32,
+}
+
+/// Heard sounds kept while nothing takes them.
+const MAX_HEARD: usize = 64;
 
 impl Sounds {
     pub fn start() -> Self {
@@ -70,11 +86,13 @@ impl Sounds {
         };
         Self {
             audio,
+            device: String::new(),
             events,
             rng: 0x9E37_79B9_7F4A_7C15,
             volumes,
             voice: 1.0,
             ui: 1.0,
+            heard: Mutex::default(),
         }
     }
 
@@ -99,7 +117,14 @@ impl Sounds {
     /// the volumes.
     pub fn reload(&mut self, packs: Vec<mako_assets::ResourcePack>) {
         match MinecraftDir::locate() {
-            Ok(dir) => self.audio = Self::engine(&dir, packs, &self.volumes),
+            Ok(dir) => {
+                self.audio = Self::engine(&dir, packs, &self.volumes);
+                self.audio.set_device(
+                    Some(&self.device)
+                        .filter(|name| !name.is_empty())
+                        .map(String::as_str),
+                );
+            }
             Err(error) => log::warn!("1.21.11 sound stays as it was: {error:#}"),
         }
     }
@@ -111,6 +136,14 @@ impl Sounds {
             if let Some(category) = category {
                 self.volumes.set(category, options.modern.get(setting));
             }
+        }
+        if self.device != options.sound_device {
+            self.device.clone_from(&options.sound_device);
+            self.audio.set_device(
+                Some(&self.device)
+                    .filter(|name| !name.is_empty())
+                    .map(String::as_str),
+            );
         }
         self.voice = options.modern.get(Setting::VolumeVoice);
         self.ui = options.modern.get(Setting::VolumeUi);
@@ -142,7 +175,38 @@ impl Sounds {
     }
 
     fn play(&self, request: PlayRequest) {
+        self.hear(&request);
         self.audio.play_request(request);
+    }
+
+    /// Notes the words of a sound, whatever the volume sliders say.
+    fn hear(&self, request: &PlayRequest) {
+        let Some(at) = request.at else {
+            return;
+        };
+        let Some(caption) = self.audio.caption(&request.event) else {
+            return;
+        };
+        let range = request
+            .range
+            .unwrap_or(caption.attenuation * request.volume.max(1.0));
+        if let Ok(mut heard) = self.heard.lock()
+            && heard.len() < MAX_HEARD
+        {
+            heard.push(Heard {
+                key: caption.key.clone(),
+                at,
+                range,
+            });
+        }
+    }
+
+    /// The sounds with words heard since the last call.
+    pub fn take_heard(&self) -> Vec<Heard> {
+        self.heard
+            .lock()
+            .map(|mut heard| std::mem::take(&mut *heard))
+            .unwrap_or_default()
     }
 
     fn request(
@@ -309,6 +373,14 @@ impl Sounds {
         });
     }
 
+    /// A button of a screen was clicked (the real client plays it at a quarter of the
+    /// UI volume, pitch 1).
+    pub fn play_button_click(&self) {
+        let volume = BUTTON_CLICK_VOLUME * self.ui;
+        let event = "minecraft:ui.button.click";
+        self.play_event(event, None, volume, 1.0, Category::Master);
+    }
+
     /// An interface sound, heard everywhere at the UI volume.
     pub fn play_ui(&self, event: &str) {
         self.play_event(event, None, self.ui, 1.0, Category::Master);
@@ -408,6 +480,8 @@ fn category(source: i32) -> Category {
         _ => Category::Master,
     }
 }
+
+const BUTTON_CLICK_VOLUME: f32 = 0.25;
 
 /// Pitch around 1 from two rolls in `0..1`, between 0.8 and 1.2.
 pub fn spread_pitch(a: f32, b: f32) -> f32 {

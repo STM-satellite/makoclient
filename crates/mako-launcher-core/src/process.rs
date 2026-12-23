@@ -149,7 +149,9 @@ pub fn arguments(
     }
     if preferences.safe_mode {
         args.push("--safe-mode".into());
-    } else if let Some(api) = preferences.graphics_api {
+    }
+    // Entering safe mode clears the choice; one made after that is there to get the game running.
+    if let Some(api) = preferences.graphics_api {
         args.push("--prefer-backend".into());
         args.push(api.flag().into());
     }
@@ -767,7 +769,7 @@ mod tests {
     }
 
     #[test]
-    fn safe_mode_passes_its_flag_and_skips_the_graphics_api() -> Result<()> {
+    fn safe_mode_passes_its_flag_and_only_a_graphics_api_chosen_since() -> Result<()> {
         let api = crate::preferences::GraphicsApi::offered()[0];
         let preferences = Preferences {
             graphics_api: Some(api),
@@ -776,16 +778,16 @@ mod tests {
         let normal = arguments(&preferences, None, Start::Multiplayer)?;
         assert!(normal.iter().any(|arg| arg == "--prefer-backend"));
         assert!(!normal.iter().any(|arg| arg == "--safe-mode"));
-        let safe = arguments(
-            &Preferences {
-                safe_mode: true,
-                ..preferences
-            },
-            None,
-            Start::Multiplayer,
-        )?;
+        let mut crashing = preferences;
+        crashing.record_session(true);
+        crashing.record_session(true);
+        let safe = arguments(&crashing, None, Start::Multiplayer)?;
         assert!(safe.iter().any(|arg| arg == "--safe-mode"));
         assert!(!safe.iter().any(|arg| arg == "--prefer-backend"));
+        crashing.record_session(true);
+        let other = arguments(&crashing, None, Start::Multiplayer)?;
+        assert!(other.iter().any(|arg| arg == "--safe-mode"));
+        assert!(other.iter().any(|arg| arg == "--prefer-backend"));
         Ok(())
     }
 }

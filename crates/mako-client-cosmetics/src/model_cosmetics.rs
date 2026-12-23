@@ -1,11 +1,16 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
+use std::time::Instant;
 
 use anyhow::{Result, ensure};
-use mako_render::{Attach, COSMETIC_TEXTURE_SIZE, COSMETIC_TEXTURES, CosmeticModel, WornModel};
+use mako_render::{
+    Animation, Attach, COSMETIC_TEXTURE_SIZE, COSMETIC_TEXTURES, CosmeticModel, WornModel,
+};
 
 use crate::cosmetics::{ItemMeta, valid_item};
 
+const HALO_ITEM: &str = "hat_halo";
 const SLOTS: usize = COSMETIC_TEXTURES as usize;
 const MAX_ITEMS: usize = 512;
 const MAX_REMOTE: usize = 4096;
@@ -44,6 +49,7 @@ fn png_size(png: &[u8]) -> Option<(u32, u32)> {
 }
 
 pub fn read_art(
+    item: &str,
     geometry: &[u8],
     png: &[u8],
     attach: Attach,
@@ -55,7 +61,11 @@ pub fn read_art(
         "the texture must be a PNG of at most {COSMETIC_TEXTURE_SIZE} x {COSMETIC_TEXTURE_SIZE} pixels"
     );
     let image = mako_assets::decode_png(png)?;
-    let model = CosmeticModel::parse(geometry, attach, (image.width, image.height))?;
+    let mut model = CosmeticModel::parse(geometry, attach, (image.width, image.height))?;
+    model.tint_sparks(&image.rgba);
+    if item == HALO_ITEM {
+        model.animate_by_default(Animation::HALO);
+    }
     Ok((model, image))
 }
 
@@ -250,18 +260,43 @@ impl Slots {
     }
 }
 
+static HATS_REPLACE_HELMETS: AtomicBool = AtomicBool::new(true);
+
+pub fn set_hats_replace_helmets(on: bool) {
+    HATS_REPLACE_HELMETS.store(on, Ordering::Relaxed);
+}
+
+pub fn hats_replace_helmets() -> bool {
+    HATS_REPLACE_HELMETS.load(Ordering::Relaxed)
+}
+
+fn phase_of(model: &CosmeticModel, owner: u128) -> f32 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    model.animation().map_or(0.0, |animation| {
+        let seconds = START.get_or_init(Instant::now).elapsed().as_secs_f64();
+        animation.phase(seconds, owner)
+    })
+}
+
 pub fn worn(item: &str) -> Option<WornModel> {
+    worn_by(item, 0)
+}
+
+fn worn_by(item: &str, owner: u128) -> Option<WornModel> {
     let item = get(item)?;
     let texture = slots().want(&item)?;
     Some(WornModel {
         model: item.model.clone(),
         texture,
         over_armour: item.over_armour,
+        replaces_helmet: hats_replace_helmets(),
+        phase: phase_of(&item.model, owner),
     })
 }
 
-pub fn wear(mesh: &mut mako_render::EntityMesh, item: Option<&str>) {
-    if let Some(worn) = item.and_then(worn) {
+/// `owner` is the other player wearing the item, or 0 for the own player and previews.
+pub fn wear(mesh: &mut mako_render::EntityMesh, item: Option<&str>, owner: u128) {
+    if let Some(worn) = item.and_then(|item| worn_by(item, owner)) {
         mesh.wear(worn);
     }
 }
@@ -411,9 +446,9 @@ mod tests {
         big.extend_from_slice(&65u32.to_be_bytes());
         big.extend_from_slice(&8u32.to_be_bytes());
         assert_eq!(png_size(&big), Some((65, 8)));
-        assert!(read_art(GEOMETRY.as_bytes(), &big, Attach::Head).is_err());
+        assert!(read_art("hat", GEOMETRY.as_bytes(), &big, Attach::Head).is_err());
         assert_eq!(png_size(b"not a png at all, but long enough to read"), None);
-        assert!(read_art(GEOMETRY.as_bytes(), b"", Attach::Head).is_err());
+        assert!(read_art("hat", GEOMETRY.as_bytes(), b"", Attach::Head).is_err());
     }
 
     #[test]

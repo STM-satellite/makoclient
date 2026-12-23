@@ -1,0 +1,70 @@
+{
+ "name": "own_walk_sneak",
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    80
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "item replace entity @p weapon.mainhand with minecraft:iron_sword"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "f5": 1
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 15,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "N"
+  },
+  {
+   "ticks": 20,
+   "keys": "NW"
+  },
+  {
+   "ticks": 15,
+   "keys": ""
+  },
+  {
+   "ticks": 25,
+   "keys": "WR"
+  },
+  {
+   "ticks": 15,
+   "keys": ""
+  }
+ ]
+}

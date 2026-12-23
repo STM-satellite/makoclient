@@ -1,6 +1,11 @@
 struct Sky {
     view_proj: mat4x4<f32>,
-    inverse_view_proj: mat4x4<f32>,
+    origin_x: vec4<f32>,
+    origin_y: vec4<f32>,
+    origin_c: vec4<f32>,
+    ray_x: vec4<f32>,
+    ray_y: vec4<f32>,
+    ray_c: vec4<f32>,
     celestial: mat4x4<f32>,
     sky: vec4<f32>,
     fog: vec4<f32>,
@@ -46,16 +51,10 @@ fn vs_flat(v: VertexIn) -> VertexOut {
 fn vs_plane(v: VertexIn) -> VertexOut {
     var out: VertexOut;
     out.clip = vec4<f32>(v.pos.xy, SKY_DEPTH, 1.0);
-    let origin = unproject(v.pos.xy, 0.0);
-    out.pos = origin;
+    out.pos = (sky.origin_x * v.pos.x + sky.origin_y * v.pos.y + sky.origin_c).xyz;
     out.uv = v.uv;
-    out.color = vec4<f32>(unproject(v.pos.xy, 1.0) - origin, 1.0);
+    out.color = vec4<f32>((sky.ray_x * v.pos.x + sky.ray_y * v.pos.y + sky.ray_c).xyz, 1.0);
     return out;
-}
-
-fn unproject(ndc: vec2<f32>, depth: f32) -> vec3<f32> {
-    let h = sky.inverse_view_proj * vec4<f32>(ndc, depth, 1.0);
-    return h.xyz / h.w;
 }
 
 @vertex
@@ -93,7 +92,7 @@ fn fs_color(v: VertexOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_star(v: VertexOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(v.color.rgb, v.color.a * sky.params.x * sky.params.z);
+    return vec4<f32>(v.color.rgb * sky.params.x, v.color.a * sky.params.x * sky.params.z);
 }
 
 @fragment

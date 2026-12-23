@@ -1,0 +1,59 @@
+{
+ "name": "seam_front",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    5,
+    7
+   ],
+   "to": [
+    6,
+    5,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:mannequin 2.3 4 3.5 {Rotation:[180f,0f],equipment:{legs:{id:\"minecraft:leather_leggings\",components:{\"minecraft:dyed_color\":3949738}}}}",
+    "summon minecraft:mannequin 1.1 4 3.5 {Rotation:[180f,0f],equipment:{chest:{id:\"minecraft:leather_chestplate\",components:{\"minecraft:dyed_color\":3949738}},legs:{id:\"minecraft:leather_leggings\",components:{\"minecraft:dyed_color\":3949738}}}}",
+    "summon minecraft:mannequin -0.1 4 3.5 {Rotation:[180f,0f],equipment:{head:{id:\"minecraft:leather_helmet\",components:{\"minecraft:dyed_color\":3949738,\"minecraft:trim\":{pattern:\"minecraft:silence\",material:\"minecraft:quartz\"}}},chest:{id:\"minecraft:leather_chestplate\",components:{\"minecraft:dyed_color\":3949738,\"minecraft:trim\":{pattern:\"minecraft:silence\",material:\"minecraft:quartz\"}}},legs:{id:\"minecraft:leather_leggings\",components:{\"minecraft:dyed_color\":3949738,\"minecraft:trim\":{pattern:\"minecraft:silence\",material:\"minecraft:quartz\"}}},feet:{id:\"minecraft:leather_boots\",components:{\"minecraft:dyed_color\":3949738,\"minecraft:trim\":{pattern:\"minecraft:silence\",material:\"minecraft:quartz\"}}}}}",
+    "summon minecraft:mannequin -1.3 4 3.5 {Rotation:[180f,0f],equipment:{chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:golden_leggings\"},feet:{id:\"minecraft:diamond_boots\"}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

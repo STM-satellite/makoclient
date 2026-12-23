@@ -10,6 +10,7 @@
 - [ ] `cargo clippy -p <crate> --all-targets -- -D warnings`
 - [ ] `cargo test -p <crate>`
 - [ ] Behaviour change: differential test against the real 1.8.9 client added or updated
+- [ ] Changes 1.8.9 or shared client code: label `anticheat` added and `grim-189-before-merge` is green
 
 ## AI use
 

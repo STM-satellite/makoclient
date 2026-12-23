@@ -1,0 +1,67 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "showSubtitles": 1.0
+ },
+ "master_volume": 1.0,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "stopsound @a"
+ ],
+ "name": "21_angles_left",
+ "events": [
+  {
+   "tick": 80,
+   "commands": [
+    "playsound minecraft:block.note_block.harp block @p 2.61 5 5.03 1 1"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "playsound minecraft:block.anvil.land block @p 3.0 5 4.83 1 1"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "playsound minecraft:block.chest.open block @p 3.71 5 4.33 1 1"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "playsound minecraft:entity.zombie.ambient block @p 5.5 5 0.5 1 1"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 85,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "harness_tick_clock": true
+}

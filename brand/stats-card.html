@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mako stats card</title>
+<style>
+  html, body { margin: 0; background: #02060f; }
+  @font-face { font-family: "Poppins"; font-weight: 600; src: url("__ROOT__/web/assets/fonts/poppins-latin-600-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Poppins"; font-weight: 400; src: url("__ROOT__/web/assets/fonts/poppins-latin-400-normal.woff2") format("woff2"); }
+</style>
+</head>
+<body>
+<pre id="out"></pre>
+<script src="__ROOT__/web/scene.js"></script>
+<script>
+(async () => {
+  const L = __LAYOUT__;
+  const LOGO = "__LOGO__";
+  const FONTS = __FONTS__;
+  const CHARS = "__CHARS__";
+  const b64 = (bytes) => {
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  };
+  await Promise.all(Object.values(FONTS).map((f) => document.fonts.load(`${f.weight} ${f.size}px Poppins`, CHARS)));
+  await document.fonts.load("600 40px Poppins", "client");
+  await document.fonts.load("400 40px Poppins", "Players");
+
+  const PX = 4;
+  const low = document.createElement("canvas");
+  low.width = Math.ceil(L.W / PX);
+  low.height = Math.ceil(L.H / PX);
+  MakoScene.draw(low.getContext("2d"), MakoScene.build(low.width, low.height, 7, { horizon: L.horizon, moonX: 1.6, moonY: 0.1, finX: L.finX }), 3);
+
+  const c = document.createElement("canvas");
+  c.width = L.W;
+  c.height = L.H;
+  const ctx = c.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(low, 0, 0, low.width * PX, low.height * PX);
+
+  const veil = ctx.createLinearGradient(0, 0, 0, L.H);
+  veil.addColorStop(0, "rgba(2,6,15,0.55)");
+  veil.addColorStop(0.8, "rgba(2,6,15,0.35)");
+  veil.addColorStop(1, "rgba(2,6,15,0)");
+  ctx.fillStyle = veil;
+  ctx.fillRect(0, 0, L.W, L.H);
+
+  const img = new Image();
+  img.src = LOGO;
+  await img.decode();
+  const lw = Math.round((L.logo.h * img.naturalWidth) / img.naturalHeight);
+  ctx.drawImage(img, L.logo.x, L.logo.y, lw, L.logo.h);
+  const logoBase = L.logo.y + (L.logo.h * 224.7) / 298;
+  ctx.fillStyle = "#0772fe";
+  ctx.font = `600 ${Math.round(L.logo.h * 0.71)}px Poppins`;
+  ctx.letterSpacing = `${-L.logo.h * 0.0071}px`;
+  ctx.textBaseline = "alphabetic";
+  ctx.fillText("client", L.logo.x + lw + Math.round(L.logo.h * 0.16), logoBase);
+  ctx.letterSpacing = "0px";
+
+  ctx.fillStyle = "#eef4fa";
+  ctx.font = `600 ${L.title.size}px Poppins`;
+  ctx.fillText(L.title.text, L.title.x, L.title.base);
+
+  ctx.font = `400 ${L.label.size}px Poppins`;
+  ctx.fillStyle = "#b0c7e4";
+  for (const s of L.stats) ctx.fillText(s.label, L.stats_x, s.labelBase);
+
+  ctx.fillStyle = "#16355f";
+  ctx.fillRect(L.chart.x0 - 6, L.chart.base, L.chart.pitch * 14 + 0, 3);
+
+  const rgba = ctx.getImageData(0, 0, L.W, L.H).data;
+
+  const sc = document.createElement("canvas");
+  const sx = sc.getContext("2d", { willReadFrequently: true });
+  const glyphs = {};
+  const cov = [];
+  let offset = 0;
+  for (const [name, f] of Object.entries(FONTS)) {
+    const pad = Math.ceil(f.size * 0.4);
+    sc.width = Math.ceil(f.size * 1.2) + pad * 2;
+    sc.height = Math.ceil(f.size * 1.8) + pad * 2;
+    const base = pad + Math.ceil(f.size * 1.2);
+    const set = {};
+    for (const ch of CHARS) {
+      sx.clearRect(0, 0, sc.width, sc.height);
+      sx.font = `${f.weight} ${f.size}px Poppins`;
+      sx.fillStyle = "#fff";
+      sx.textBaseline = "alphabetic";
+      sx.fillText(ch, pad, base);
+      const adv = sx.measureText(ch).width;
+      const data = sx.getImageData(0, 0, sc.width, sc.height).data;
+      let x0 = sc.width, y0 = sc.height, x1 = -1, y1 = -1;
+      for (let y = 0; y < sc.height; y++) {
+        for (let x = 0; x < sc.width; x++) {
+          if (data[(y * sc.width + x) * 4 + 3] > 0) {
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+          }
+        }
+      }
+      if (x1 < 0) {
+        set[ch] = [Math.round(adv * 100) / 100, 0, 0, 0, 0, offset];
+        continue;
+      }
+      const w = x1 - x0 + 1;
+      const h = y1 - y0 + 1;
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) cov.push(Math.round((data[(y * sc.width + x) * 4 + 3] / 255) * 4));
+      }
+      set[ch] = [Math.round(adv * 100) / 100, x0 - pad, y0 - base, w, h, offset];
+      offset += w * h;
+    }
+    glyphs[name] = set;
+  }
+
+  document.getElementById("out").textContent = JSON.stringify({
+    rgba: b64(new Uint8Array(rgba.buffer)),
+    cov: b64(Uint8Array.from(cov)),
+    glyphs,
+  });
+})();
+</script>
+</body>
+</html>

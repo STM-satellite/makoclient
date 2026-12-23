@@ -1,0 +1,63 @@
+{
+ "name": "72_pause",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -24
+   ],
+   "to": [
+    8,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "showSubtitles": 1.0,
+  "guiScale": 3.0,
+  "notificationDisplayTime": 4.0
+ },
+ "master_volume": 1.0,
+ "harness_tick_clock": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "stopsound @a"
+ ],
+ "events": [
+  {
+   "tick": 80,
+   "commands": [
+    "playsound minecraft:block.note_block.harp block @p -6.5 5.625 0.5 1 1"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "playsound minecraft:entity.zombie.ambient block @p 0.5 5.625 8.5 1 1"
+   ]
+  },
+  {
+   "tick": 90,
+   "ui": {
+    "open": "pause"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

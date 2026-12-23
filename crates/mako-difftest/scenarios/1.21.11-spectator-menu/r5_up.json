@@ -1,0 +1,161 @@
+{
+ "harness_tick_clock": true,
+ "name": "r5_up",
+ "spectator": true,
+ "spectator_state": true,
+ "all_packets": true,
+ "wire": true,
+ "tab_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 8.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    80,
+    3,
+    90
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Bob",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "carol",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "alice",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Dave",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "mallory",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Zed",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Bob 10 4 20 0 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp carol 13 4 23 10 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp alice 16 4 26 20 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Dave 19 4 29 30 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp mallory 22 4 32 40 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Zed 25 4 35 50 0"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": []
+  },
+  {
+   "tick": 140,
+   "ui": {
+    "press": [
+     53
+    ],
+    "lift": [
+     53
+    ]
+   }
+  },
+  {
+   "tick": 148,
+   "ui": {
+    "wheel": 1
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "open"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "up"
+  }
+ ],
+ "cleanup": [
+  "team remove red",
+  "team remove blue",
+  "team remove empty",
+  "team remove plain",
+  "gamemode spectator @p"
+ ]
+}

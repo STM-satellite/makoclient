@@ -1,0 +1,149 @@
+{
+ "name": "20_endon",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -30.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "cloudStatus": 0.0
+ },
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "stopsound @a"
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t000"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t001"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t002"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t003"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t004"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t005"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t006"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t007"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t008"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t009"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t010"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t011"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t012"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t013"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t014"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t015"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t016"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t017"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t018"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t019"
+  }
+ ],
+ "entities": [
+  {
+   "type": "object",
+   "name": "minecraft:end_crystal",
+   "x": 0.5,
+   "y": 6.5,
+   "z": 4.0,
+   "floating": true,
+   "beam_target": [
+    0,
+    10,
+    12
+   ]
+  }
+ ]
+}

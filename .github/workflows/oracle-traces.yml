@@ -62,6 +62,13 @@ jobs:
       - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends xvfb x11-xserver-utils libgl1 libglx-mesa0 libgl1-mesa-dri
       # Maven Central answers 429 when many recordings start at once. Only libraries are kept: no Minecraft
       # jar (Loom has its own folder) and nothing of Mojang's.
+      # Two silent sound devices, for the scenarios that list and pick the output device.
+      - if: contains(inputs.scenarios, 'audio-device')
+        run: |
+          sudo apt-get install -yq --no-install-recommends pulseaudio pulseaudio-utils libasound2-plugins
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=first sink_properties=device.description=FirstSink
+          pactl load-module module-null-sink sink_name=second sink_properties=device.description=SecondSink
       - uses: actions/cache@v6
         with:
           path: |
@@ -119,7 +126,7 @@ jobs:
             cd tools/oracle-1211
             shots=()
             if [ "$SHOTS" = "true" ]; then shots+=("-PoracleShots=true"); fi
-            xvfb-run -a -s "-screen 0 1280x720x24" timeout 1800 ./gradlew --no-daemon runClient \
+            xvfb-run -a -s "-screen 0 1280x1024x24" timeout 1800 ./gradlew --no-daemon runClient \
               -PoracleScenarios="$root/crates/mako-difftest/scenarios/1.21.11-packserver" -PoracleOut="$out" \
               -PoraclePackServer=127.0.0.1:25599 -PoraclePackScenarios="$root/$PACK_SERVER" "${shots[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 20 || true
             cat "$out/server.log"
@@ -163,7 +170,7 @@ jobs:
             printf 'resourcePacks:["vanilla","file/%s"]\n' "$(basename "$PACKS")" > "tools/$ORACLE/run/options.txt"
           fi
           cd "tools/$ORACLE"
-          xvfb-run -a -s "-screen 0 1280x720x24" timeout 3600 ./gradlew --no-daemon runClient \
+          xvfb-run -a -s "-screen 0 1280x1024x24" timeout 3600 ./gradlew --no-daemon runClient \
             -PoracleScenarios="$root/$SCENARIOS" -PoracleOut="$out" "${extra[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 40
           ls -la "$out"
           if grep -q "FAILED" "$out/oracle.log"; then echo "a scenario failed"; exit 1; fi

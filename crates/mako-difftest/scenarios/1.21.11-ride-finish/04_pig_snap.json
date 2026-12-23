@@ -1,0 +1,78 @@
+{
+ "name": "pig_snap",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": -90.0,
+  "pitch": 20.0
+ },
+ "all_packets": true,
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -12
+   ],
+   "to": [
+    30,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "server_vehicle": {
+    "type": "mob",
+    "name": "minecraft:pig",
+    "x": 4.5,
+    "y": 4.0,
+    "z": 0.5,
+    "yaw": 30.0,
+    "saddled": true
+   }
+  },
+  {
+   "tick": 20,
+   "server_ride": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "turn": [
+    50,
+    10
+   ]
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ],
+ "free_look": true,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:carrot_on_a_stick"
+  }
+ ]
+}

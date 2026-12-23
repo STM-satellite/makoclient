@@ -51,10 +51,16 @@ pub struct SkyState {
     pub eye_y: f32,
     /// Height of the camera, which the dark void plane is measured from.
     pub camera_y: f32,
+    /// Whether the dark plane under the horizon is drawn. 1.21.11 leaves the fog colour there
+    /// while the camera is above the horizon height.
+    pub void_plane: bool,
     pub flat: bool,
     pub fog_start: f32,
     /// The 1.21 water fog: the biome's water fog colour and a denser fog than 1.8.9's.
     pub modern_water_fog: bool,
+    /// 1.21.11's stars and sun rather than 1.8.9's: the brightness track of its timeline, and no
+    /// eye height under the sky.
+    pub modern_sky: bool,
     /// The sky colour of the biome around the camera (1.21 biomes name it); `None` derives it
     /// from `temperature` like 1.8.9.
     pub biome_sky: Option<[f32; 3]>,
@@ -77,9 +83,11 @@ impl Default for SkyState {
             fog_brightness: 1.0,
             eye_y: 64.0,
             camera_y: 65.62,
+            void_plane: true,
             flat: false,
             fog_start: FOG_START_FRACTION,
             modern_water_fog: false,
+            modern_sky: false,
             biome_sky: None,
             biome_fog: None,
         }
@@ -104,7 +112,7 @@ const WATER_BREATHING_FOG_SCALE: f32 = 0.3;
 const WATER_BREATHING_FOG_LIFT: f32 = 0.6;
 const VOID_FOG_FACTOR: f32 = 0.031_25;
 const FLAT_VOID_FOG_FACTOR: f32 = 1.0;
-const VANILLA_HORIZON: f32 = 63.0;
+pub const VANILLA_HORIZON: f32 = 63.0;
 const SUNRISE_FOG_MIN_CHUNKS: u32 = 4;
 const SKYLIGHT_SUBTRACT_MAX: f32 = 11.0;
 const EYE_FOG_CHASE: f32 = 0.1;
@@ -360,6 +368,39 @@ pub fn star_brightness(angle: f32) -> f32 {
     b * b * 0.5
 }
 
+/// 1.21.11's star brightness by the day time, the `star_brightness` track of the jar's
+/// `data/minecraft/timeline/day.json`. Frames of the real client show stars `v * v * 255` over
+/// the sky for these values, so the stars are added onto it with `v` as colour and as alpha.
+fn timeline_star_brightness(time: f64) -> f32 {
+    const KEYS: [(f64, f32); 12] = [
+        (92.0, 0.037),
+        (627.0, 0.0),
+        (11373.0, 0.0),
+        (11732.0, 0.016),
+        (11959.0, 0.044),
+        (12399.0, 0.143),
+        (12729.0, 0.258),
+        (13228.0, 0.5),
+        (22772.0, 0.5),
+        (23032.0, 0.364),
+        (23356.0, 0.225),
+        (23758.0, 0.101),
+    ];
+    let mut now = time.rem_euclid(DAY_TICKS);
+    if now < KEYS[0].0 {
+        now += DAY_TICKS;
+    }
+    let mut from = KEYS[KEYS.len() - 1];
+    let mut to = (KEYS[0].0 + DAY_TICKS, KEYS[0].1);
+    for pair in KEYS.windows(2) {
+        if now >= pair[0].0 && now < pair[1].0 {
+            (from, to) = (pair[0], pair[1]);
+        }
+    }
+    let step = ((now - from.0) / (to.0 - from.0)) as f32;
+    from.1 + (to.1 - from.1) * step
+}
+
 pub fn moon_phase(time: f64) -> u32 {
     (time.div_euclid(DAY_TICKS) as i64).rem_euclid(8) as u32
 }
@@ -451,6 +492,9 @@ pub struct Environment {
     /// How far the dark void plane lies below the eye: the eye height above the horizon (63, 0 in a
     /// superflat world), or 0 at and below it (the plane then stays 16 blocks down).
     pub void_drop: f32,
+    pub void_plane: bool,
+    pub stars: f32,
+    pub modern_sky: bool,
 }
 
 impl Environment {
@@ -560,6 +604,13 @@ impl Environment {
             bodies_hidden: hidden,
             fog_start: state.fog_start.clamp(FOG_START_FRACTION, 0.99),
             void_drop: (state.camera_y - if state.flat { 0.0 } else { VANILLA_HORIZON }).max(0.0),
+            void_plane: state.void_plane,
+            modern_sky: state.modern_sky,
+            stars: if state.modern_sky {
+                timeline_star_brightness(state.time)
+            } else {
+                star_brightness(angle)
+            },
         }
     }
 
@@ -623,6 +674,15 @@ mod tests {
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-4
+    }
+
+    #[test]
+    fn the_1_21_11_stars_follow_the_timeline() {
+        assert_eq!(timeline_star_brightness(6000.0), 0.0);
+        assert_eq!(timeline_star_brightness(18000.0), 0.5);
+        assert!(close(timeline_star_brightness(12729.0), 0.258));
+        assert!(close(timeline_star_brightness(13228.0 + 24000.0), 0.5));
+        assert!(close(timeline_star_brightness(0.0), 0.0546));
     }
 
     #[test]

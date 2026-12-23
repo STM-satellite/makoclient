@@ -14,6 +14,7 @@
 
 use mako_protocol::v774::slot::Slot;
 
+use crate::bundle;
 use crate::inventory::{InventoryState, max_stack_size, same_kind};
 use crate::machine_rules::{Machine, MachineRules};
 use crate::menus::MenuKind;
@@ -337,6 +338,7 @@ pub struct MenuCopy<'a> {
     /// What the selected trade costs: (item id, count) for each payment slot.
     trades: Vec<Trade>,
     hint: Option<usize>,
+    bundle_selected: Option<(i16, usize)>,
 }
 
 impl<'a> MenuCopy<'a> {
@@ -368,6 +370,7 @@ impl<'a> MenuCopy<'a> {
                 Vec::new()
             },
             hint: inventory.selected_trade,
+            bundle_selected: inventory.bundle_selected,
         }
     }
 
@@ -556,8 +559,11 @@ impl<'a> MenuCopy<'a> {
         if menu >= self.slots.len() {
             return;
         }
-        let held = self.slots[menu].clone();
         let is_result = self.layout.result() == Some(menu);
+        if !is_result && self.bundle_click(menu, primary) {
+            return;
+        }
+        let held = self.slots[menu].clone();
         if held.is_empty() {
             if !self.cursor.is_empty() {
                 let amount = if primary { self.cursor.count } else { 1 };
@@ -598,6 +604,46 @@ impl<'a> MenuCopy<'a> {
                 }
             }
         }
+    }
+
+    /// A click that moves items into or out of a bundle, in the slot or on
+    /// the cursor. False when the click is an ordinary one.
+    fn bundle_click(&mut self, menu: usize, primary: bool) -> bool {
+        let items = self.items;
+        let held_empty = self.slots[menu].is_empty();
+        if bundle::is_bundle(items, &self.cursor) {
+            if primary && !held_empty {
+                bundle::insert(items, &mut self.cursor, &mut self.slots[menu]);
+                return true;
+            }
+            if !primary && held_empty {
+                let mut cursor = self.cursor.clone();
+                if let Some(mut taken) = bundle::remove(&mut cursor, None) {
+                    let count = taken.count;
+                    taken = self.insert(menu, taken, count);
+                    bundle::insert(items, &mut cursor, &mut taken);
+                }
+                self.cursor = cursor;
+                return true;
+            }
+        }
+        if bundle::is_bundle(items, &self.slots[menu]) {
+            if primary && !self.cursor.is_empty() {
+                bundle::insert(items, &mut self.slots[menu], &mut self.cursor);
+                return true;
+            }
+            if !primary && self.cursor.is_empty() {
+                let selected = self
+                    .bundle_selected
+                    .filter(|&(slot, _)| usize::try_from(slot) == Ok(menu))
+                    .map(|(_, index)| index);
+                if let Some(taken) = bundle::remove(&mut self.slots[menu], selected) {
+                    self.cursor = taken;
+                }
+                return true;
+            }
+        }
+        false
     }
 
     fn quick_move_repeated(&mut self, menu: usize) {

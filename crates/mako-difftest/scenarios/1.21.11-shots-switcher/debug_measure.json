@@ -1,0 +1,62 @@
+{
+ "name": "debug_measure",
+ "all_packets": true,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -24
+   ],
+   "to": [
+    24,
+    3,
+    32
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:pig -2.5 4 5.5 {NoAI:1b,Rotation:[90f,0f]}",
+    "summon minecraft:iron_golem 1.5 4 7.5 {NoAI:1b,Rotation:[90f,0f]}",
+    "summon minecraft:armor_stand 3.5 4 5.5",
+    "summon minecraft:item -0.5 4 3.5 {Item:{id:\"minecraft:stone\",count:1},PickupDelay:32767s}",
+    "summon minecraft:oak_boat -3.5 4 8.5",
+    "summon minecraft:minecart 4.5 4 8.5",
+    "summon minecraft:end_crystal -0.5 4 10.5"
+   ]
+  },
+  {
+   "ui": {
+    "press": [
+     292,
+     293
+    ],
+    "open": "f3_switcher"
+   },
+   "tick": 32
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "switch_fresh"
+  }
+ ]
+}

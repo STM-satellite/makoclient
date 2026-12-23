@@ -31,6 +31,9 @@ final class Scenario {
 	Integer viewDistance;
 	/** Clouds in screenshot runs; true (fancy) when absent. */
 	Boolean clouds;
+	/** Fancy graphics and smooth lighting (0 off, 1 minimum, 2 maximum) for a screenshot run. */
+	Boolean fancy;
+	Integer ao;
 	/** "clear" (default), "rain" or "thunder". */
 	String weather = "clear";
 	/** Screenshot runs show ordinary particles instead of the minimal setting. */

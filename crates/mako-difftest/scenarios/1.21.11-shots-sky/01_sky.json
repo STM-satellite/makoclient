@@ -1,0 +1,77 @@
+{
+ "name": "01_sky",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -16 0 -16 16 12 16 minecraft:plains",
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 106,
+   "commands": [
+    "time set 18000"
+   ]
+  },
+  {
+   "tick": 166,
+   "commands": [
+    "time set 90000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "noon_up",
+   "pitch": -90.0,
+   "yaw": 0.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "night_up",
+   "pitch": -90.0,
+   "yaw": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "night_side",
+   "pitch": -35.0,
+   "yaw": -90.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "crescent_up",
+   "pitch": -90.0,
+   "yaw": 0.0
+  }
+ ]
+}

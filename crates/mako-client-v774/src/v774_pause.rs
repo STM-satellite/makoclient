@@ -312,6 +312,11 @@ impl Pause {
         self.is_open()
     }
 
+    /// Whether the key binds page waits for the key to bind.
+    pub fn capturing(&self) -> bool {
+        self.options.capturing()
+    }
+
     pub fn is_open(&self) -> bool {
         self.page != Page::Closed
     }

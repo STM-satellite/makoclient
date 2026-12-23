@@ -1,6 +1,7 @@
 # Ride a horse and let go of charged jumps while standing and while walking.
 # expect-log: steering mount on
 # expect-log: mount jump sent
+# The mount stands still until the rider sits: docs/anticheat-testing.md, "Mounting a moving mount".
 chat /effect clear Bot
 3
 chat /clear Bot
@@ -9,10 +10,12 @@ chat /kill @e[type=minecraft:horse]
 3
 chat /tp Bot 200.5 67 -140.5 -90 0
 30
-chat /summon minecraft:horse 200.5 67 -140.5 {Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+chat /summon minecraft:horse 200.5 67 -140.5 {attributes:[{id:"minecraft:movement_speed",base:0.0d}],Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
 10
 chat /ride Bot mount @e[type=minecraft:horse,limit=1,sort=nearest]
-30
+5
+chat /attribute @e[type=minecraft:horse,limit=1,sort=nearest] minecraft:movement_speed base set 0.225
+25
 repeat 3
 12 jump
 30

@@ -1,0 +1,33 @@
+{
+ "name": "glint_speed_000",
+ "record_model": true,
+ "glint_speed": 0.0,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    4
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ]
+}

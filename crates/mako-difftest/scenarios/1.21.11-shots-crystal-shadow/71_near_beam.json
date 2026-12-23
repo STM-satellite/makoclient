@@ -1,0 +1,50 @@
+{
+ "name": "71_near_beam",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "entities": [
+  {
+   "type": "object",
+   "name": "minecraft:end_crystal",
+   "x": 0.5,
+   "y": 4.0,
+   "z": 3.5,
+   "show_bottom": false,
+   "beam_target": [
+    -6,
+    7,
+    7
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

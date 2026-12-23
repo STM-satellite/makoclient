@@ -1,0 +1,356 @@
+{
+ "name": "w11_worlds_40",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "worlds",
+    "worlds": [
+     {
+      "folder": "mako-00",
+      "name": "World 00",
+      "played": 1766000000000,
+      "mode": 0,
+      "cheats": false
+     },
+     {
+      "folder": "mako-01",
+      "name": "World 01",
+      "played": 1765913600000,
+      "mode": 1,
+      "cheats": true
+     },
+     {
+      "folder": "mako-02",
+      "name": "World 02",
+      "played": 1765827200000,
+      "mode": 0,
+      "hardcore": true
+     },
+     {
+      "folder": "mako-03",
+      "name": "World 03",
+      "played": 1765740800000,
+      "mode": 2
+     },
+     {
+      "folder": "mako-04",
+      "name": "World 04",
+      "played": 1765654400000,
+      "mode": 0,
+      "cheats": false
+     },
+     {
+      "folder": "mako-05",
+      "name": "World 05",
+      "played": 1765568000000,
+      "mode": 1,
+      "cheats": true
+     },
+     {
+      "folder": "mako-06",
+      "name": "World 06",
+      "played": 1765481600000,
+      "mode": 0,
+      "hardcore": true
+     },
+     {
+      "folder": "mako-07",
+      "name": "World 07",
+      "played": 1765395200000,
+      "mode": 2
+     },
+     {
+      "folder": "mako-08",
+      "name": "World 08",
+      "played": 1765308800000,
+      "mode": 0,
+      "cheats": false
+     },
+     {
+      "folder": "mako-09",
+      "name": "World 09",
+      "played": 1765222400000,
+      "mode": 1,
+      "cheats": true
+     },
+     {
+      "folder": "mako-10",
+      "name": "World 10",
+      "played": 1765136000000,
+      "mode": 0,
+      "hardcore": true
+     },
+     {
+      "folder": "mako-11",
+      "name": "World 11",
+      "played": 1765049600000,
+      "mode": 2
+     },
+     {
+      "folder": "mako-12",
+      "name": "World 12",
+      "played": 1764963200000,
+      "mode": 0,
+      "cheats": false
+     },
+     {
+      "folder": "mako-13",
+      "name": "World 13",
+      "played": 1764876800000,
+      "mode": 1,
+      "cheats": true
+     },
+     {
+      "folder": "mako-14",
+      "name": "World 14",
+      "played": 1764790400000,
+      "mode": 0,
+      "hardcore": true
+     },
+     {
+      "folder": "mako-15",
+      "name": "World 15",
+      "played": 1764704000000,
+      "mode": 2
+     },
+     {
+      "folder": "mako-16",
+      "name": "World 16",
+      "played": 1764617600000,
+      "mode": 0,
+      "cheats": false
+     },
+     {
+      "folder": "mako-17",
+      "name": "World 17",
+      "played": 1764531200000,
+      "mode": 1,
+      "cheats": true
+     },
+     {
+      "folder": "mako-18",
+      "name": "World 18",
+      "played": 1764444800000,
+      "mode": 0,
+      "hardcore": true
+     },
+     {
+      "folder": "mako-19",
+      "name": "World 19",
+      "played": 1764358400000,
+      "mode": 2
+     },
+     {
+      "folder": "mako-20",
+      "name": "World 20",
+      "played": 1764272000000,
+      "mode": 0,
+      "cheats": false
+     },
+     {
+      "folder": "mako-21",
+      "name": "World 21",
+      "played": 1764185600000,
+      "mode": 1,
+      "cheats": true
+     },
+     {
+      "folder": "mako-22",
+      "name": "World 22",
+      "played": 1764099200000,
+      "mode": 0,
+      "hardcore": true
+     },
+     {
+      "folder": "mako-23",
+      "name": "World 23",
+      "played": 1764012800000,
+      "mode": 2
+     },
+     {
+      "folder": "mako-24",
+      "name": "World 24",
+      "played": 1763926400000,
+      "mode": 0,
+      "cheats": false
+     },
+     {
+      "folder": "mako-25",
+      "name": "World 25",
+      "played": 1763840000000,
+      "mode": 1,
+      "cheats": true
+     },
+     {
+      "folder": "mako-26",
+      "name": "World 26",
+      "played": 1763753600000,
+      "mode": 0,
+      "hardcore": true
+     },
+     {
+      "folder": "mako-27",
+      "name": "World 27",
+      "played": 1763667200000,
+      "mode": 2
+     },
+     {
+      "folder": "mako-28",
+      "name": "World 28",
+      "played": 1763580800000,
+      "mode": 0,
+      "cheats": false
+     },
+     {
+      "folder": "mako-29",
+      "name": "World 29",
+      "played": 1763494400000,
+      "mode": 1,
+      "cheats": true
+     },
+     {
+      "folder": "mako-30",
+      "name": "World 30",
+      "played": 1763408000000,
+      "mode": 0,
+      "hardcore": true
+     },
+     {
+      "folder": "mako-31",
+      "name": "World 31",
+      "played": 1763321600000,
+      "mode": 2
+     },
+     {
+      "folder": "mako-32",
+      "name": "World 32",
+      "played": 1763235200000,
+      "mode": 0,
+      "cheats": false
+     },
+     {
+      "folder": "mako-33",
+      "name": "World 33",
+      "played": 1763148800000,
+      "mode": 1,
+      "cheats": true
+     },
+     {
+      "folder": "mako-34",
+      "name": "World 34",
+      "played": 1763062400000,
+      "mode": 0,
+      "hardcore": true
+     },
+     {
+      "folder": "mako-35",
+      "name": "World 35",
+      "played": 1762976000000,
+      "mode": 2
+     },
+     {
+      "folder": "mako-36",
+      "name": "World 36",
+      "played": 1762889600000,
+      "mode": 0,
+      "cheats": false
+     },
+     {
+      "folder": "mako-37",
+      "name": "World 37",
+      "played": 1762803200000,
+      "mode": 1,
+      "cheats": true
+     },
+     {
+      "folder": "mako-38",
+      "name": "World 38",
+      "played": 1762716800000,
+      "mode": 0,
+      "hardcore": true
+     },
+     {
+      "folder": "mako-39",
+      "name": "World 39",
+      "played": 1762630400000,
+      "mode": 2
+     }
+    ]
+   }
+  },
+  {
+   "tick": 42,
+   "ui": {
+    "scroll": -1
+   }
+  },
+  {
+   "tick": 52,
+   "ui": {
+    "scroll": -1
+   }
+  },
+  {
+   "tick": 62,
+   "ui": {
+    "scroll": -3
+   }
+  },
+  {
+   "tick": 72,
+   "ui": {
+    "scroll": -40
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "s0"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s1"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s2"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s3"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s4"
+  }
+ ]
+}

@@ -8,22 +8,28 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use mako_client_v774::ride_ready::Waiting;
 use mako_physics_v774::{
-    Aabb, BlockKind, BlockPhysics, Boat, CollisionWorld, Input, MovePacket, PLAYER_RIDING_OFFSET,
-    Player, SentState, TickOutput, WithEntityBoxes, movement_flags, passenger_attachment,
-    turn_with_boat, vehicle,
+    Aabb, BlockKind, BlockPhysics, Boat, BoatStatus, CollisionWorld, Input, Mount, MountKind,
+    MountStats, MovePacket, PLAYER_RIDING_OFFSET, Player, SentState, TickOutput, WithEntityBoxes,
+    movement_flags, passenger_attachment, rider_keys, turn_with_boat, vehicle,
 };
 use mako_protocol::Packet;
+use mako_protocol::v774::entities::clientbound::{
+    MoveEntityPos, MoveEntityPosRot, MoveEntityRot, SetEntityMotion, SetPassengers, SpawnEntity,
+    SyncEntityPosition,
+};
 use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::play::serverbound::MovePlayerPosRot;
+use mako_world_v774::{Entity, EntityStore};
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
-const SET: &str = "1.21.11-ride";
+const SETS: &[&str] = &["1.21.11-ride", "1.21.11-ride-boat-pool"];
 
-fn dir(kind: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(SET)
+fn dir(kind: &str, set: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(set)
 }
 
 fn int(v: &Value) -> Result<i32> {
@@ -234,10 +240,12 @@ fn java_packets(expected: &Value) -> Result<Vec<String>> {
             }
             "action" => list.push(format!("action {}", p["action"].as_str().ok_or("action")?)),
             "other" => match p["class"].as_str().ok_or("class")? {
-                "ServerboundClientTickEndPacket" => {}
+                "ServerboundClientTickEndPacket" | "ServerboundChunkBatchReceivedPacket" => {}
                 "ServerboundAcceptTeleportationPacket" => list.push("accept_teleport".into()),
                 other => list.push(other.to_string()),
             },
+            // What the client received is recorded too; only what it sent is compared.
+            other if other.starts_with("recv_") => {}
             other => list.push(other.to_string()),
         }
     }
@@ -325,7 +333,7 @@ fn server_mount(scenario: &Value) -> Result<Option<(String, [f64; 3], f32)>> {
 enum Ride {
     None,
     /// A boat the rider steers on the client.
-    Boat(Boat),
+    Boat(Box<Boat>),
     /// A vehicle the server moves (a minecart): the trace says where it is.
     Server(String),
 }
@@ -403,7 +411,12 @@ fn compare_player(player: &Player, want: &Value, diffs: &mut Vec<String>) -> Res
 fn replay(path: &Path) -> Result<Vec<String>> {
     let scenario: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let name = scenario["name"].as_str().ok_or("name")?;
-    let trace_path = dir("traces").join(format!("{name}.json"));
+    let set = path
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        .ok_or("scenario set")?;
+    let trace_path = dir("traces", set).join(format!("{name}.json"));
     let trace: Value = serde_json::from_str(
         &fs::read_to_string(&trace_path)
             .map_err(|e| format!("missing trace {} ({e})", trace_path.display()))?,
@@ -413,7 +426,7 @@ fn replay(path: &Path) -> Result<Vec<String>> {
     let world = GridWorld::from_scenario(&scenario)?;
     let mut player = build_player(initial)?;
     let mut ride = match initial.get("vehicle") {
-        Some(v) => Ride::Boat(boat_from_trace(v, &world)?),
+        Some(v) => Ride::Boat(Box::new(boat_from_trace(v, &world)?)),
         None => Ride::None,
     };
     let mounting = server_mount(&scenario)?;
@@ -435,7 +448,7 @@ fn replay(path: &Path) -> Result<Vec<String>> {
                     .clone()
                     .ok_or("a vehicle appeared without server_mount")?;
                 ride = if vehicle::is_boat(&kind) {
-                    Ride::Boat(Boat::new(feet, vehicle_yaw))
+                    Ride::Boat(Box::new(Boat::new(feet, vehicle_yaw)))
                 } else {
                     Ride::Server(kind)
                 };
@@ -556,9 +569,12 @@ impl<P: Packet> EncodeBody for P {
 }
 
 fn scenario_paths() -> Result<Vec<PathBuf>> {
-    let mut paths: Vec<PathBuf> = fs::read_dir(dir("scenarios"))?
-        .map(|e| e.map(|e| e.path()))
-        .collect::<std::io::Result<_>>()?;
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for set in SETS {
+        for entry in fs::read_dir(dir("scenarios", set))? {
+            paths.push(entry?.path());
+        }
+    }
     paths.retain(|p| p.extension().is_some_and(|e| e == "json"));
     paths.sort();
     Ok(paths)
@@ -590,7 +606,7 @@ fn riding_matches_vanilla_1_21_11_tick_for_tick() -> Result {
         .filter(|path| !path.file_stem().is_some_and(|s| s == "00_warmup"))
         .collect::<Vec<_>>();
     if paths.is_empty() {
-        return Err(format!("{} has no behavior scenarios", dir("scenarios").display()).into());
+        return Err("no behavior scenarios".into());
     }
     let mut failures = Vec::new();
     for path in paths {
@@ -601,5 +617,405 @@ fn riding_matches_vanilla_1_21_11_tick_for_tick() -> Result {
         "first mismatch per scenario:\n{}",
         failures.join("\n")
     );
+    Ok(())
+}
+
+const LATE_SET: &str = "1.21.11-ride-late-mount";
+/// How many ticks after the mount are compared: the walk the vehicle was in and the server's
+/// motion packets are over long before.
+const LATE_RIDDEN_TICKS: usize = 20;
+
+fn unhex(text: &str) -> Result<Vec<u8>> {
+    (0..text.len())
+        .step_by(2)
+        .map(|at| -> Result<u8> {
+            Ok(u8::from_str_radix(
+                text.get(at..at + 2).ok_or("odd hex")?,
+                16,
+            )?)
+        })
+        .collect()
+}
+
+/// Hands the tick's clientbound packets about entities to the entity store, in order, and
+/// returns the id of an entity that was spawned.
+fn apply_packets(store: &mut EntityStore, want: &Value) -> Result<Option<i32>> {
+    let mut spawned = None;
+    for p in want["packets"].as_array().ok_or("packets")? {
+        let kind = p["type"].as_str().unwrap_or("");
+        let class = p["class"].as_str().unwrap_or("");
+        let wire = || -> Result<Vec<u8>> { unhex(p["wire"].as_str().ok_or("wire")?) };
+        match (kind, class) {
+            ("recv_add_entity", _) => {
+                let bytes = wire()?;
+                let packet = SpawnEntity::decode_body(&mut bytes.as_slice())?;
+                spawned = Some(packet.entity_id);
+                store.spawn(&packet);
+            }
+            ("recv_move_entity", "Pos") => {
+                let bytes = wire()?;
+                store.move_rel(&MoveEntityPos::decode_body(&mut bytes.as_slice())?);
+            }
+            ("recv_move_entity", "PosRot") => {
+                let bytes = wire()?;
+                store.move_rel_rot(&MoveEntityPosRot::decode_body(&mut bytes.as_slice())?);
+            }
+            ("recv_move_entity", "Rot") => {
+                let bytes = wire()?;
+                store.rotate(&MoveEntityRot::decode_body(&mut bytes.as_slice())?);
+            }
+            ("recv_set_passengers", _) => {
+                let bytes = wire()?;
+                store.set_passengers(&SetPassengers::decode_body(&mut bytes.as_slice())?);
+            }
+            ("recv_set_entity_motion", _) => {
+                let bytes = wire()?;
+                store.set_velocity(&SetEntityMotion::decode_body(&mut bytes.as_slice())?);
+            }
+            ("recv_entity_position_sync", _) => {
+                let bytes = wire()?;
+                store.sync_position(&SyncEntityPosition::decode_body(&mut bytes.as_slice())?);
+            }
+            _ => {}
+        }
+    }
+    Ok(spawned)
+}
+
+fn status_name(status: BoatStatus) -> &'static str {
+    match status {
+        BoatStatus::InWater => "IN_WATER",
+        BoatStatus::UnderWater => "UNDER_WATER",
+        BoatStatus::UnderFlowingWater => "UNDER_FLOWING_WATER",
+        BoatStatus::OnLand => "ON_LAND",
+        BoatStatus::InAir => "IN_AIR",
+    }
+}
+
+fn compare_waiting(waiting: &Waiting, seen: &Value, boat: bool, diffs: &mut Vec<String>) -> Result {
+    for (i, axis) in ["x", "y", "z"].iter().enumerate() {
+        compare(
+            &format!("client vehicle {axis}"),
+            waiting.position()[i].to_bits(),
+            hex64(&seen[*axis])?,
+            diffs,
+        );
+        let key = format!("motion_{axis}");
+        compare(
+            &format!("client vehicle {key}"),
+            waiting.velocity()[i].to_bits(),
+            hex64(&seen[key.as_str()])?,
+            diffs,
+        );
+    }
+    if boat {
+        let ours = waiting.status().map(status_name);
+        let theirs = seen["status"].as_str();
+        if ours != theirs {
+            diffs.push(format!(
+                "client vehicle status: ours {ours:?} vs vanilla {theirs:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn compare_late_mount(mount: &Mount, v: &Value, diffs: &mut Vec<String>) -> Result {
+    for (i, axis) in ["x", "y", "z"].iter().enumerate() {
+        compare(
+            &format!("vehicle {axis}"),
+            mount.position[i].to_bits(),
+            hex64(&v[*axis])?,
+            diffs,
+        );
+        let key = format!("motion_{axis}");
+        compare(
+            &format!("vehicle {key}"),
+            mount.velocity[i].to_bits(),
+            hex64(&v[key.as_str()])?,
+            diffs,
+        );
+    }
+    for (what, ours) in [("yaw", mount.yaw), ("pitch", mount.pitch)] {
+        if ours.to_bits() != hex32(&v[what])? {
+            diffs.push(format!(
+                "vehicle {what}: ours {ours} vs vanilla {}",
+                f32_at(v, what)?
+            ));
+        }
+    }
+    if mount.on_ground != v["on_ground"].as_bool().ok_or("on_ground")? {
+        diffs.push(format!("vehicle on_ground: ours {}", mount.on_ground));
+    }
+    Ok(())
+}
+
+fn late_mount(v: &Value, entity: &Entity, name: &str) -> Result<Mount> {
+    let kind = MountKind::of(name).ok_or_else(|| format!("{name} is not a mount"))?;
+    let size = mako_world_v774::sizes::entity_size(name).ok_or("entity size")?;
+    let stats = MountStats {
+        speed: f64_at(v, "movement_speed")?,
+        jump_strength: v
+            .get("jump_strength")
+            .map(|_| f64_at(v, "jump_strength"))
+            .transpose()?
+            .unwrap_or(0.0),
+        step_height: f64_at(v, "step_height")?,
+    };
+    let mut mount = Mount::new(
+        kind,
+        entity.position,
+        [0.0; 3],
+        entity.yaw,
+        0.0,
+        (size.width, size.height),
+        stats,
+    );
+    mount.on_ground = entity.on_ground;
+    Ok(mount)
+}
+
+/// The place the real client's Move Vehicle of this tick carried, as bits.
+fn steered_place(want: &Value) -> Result<Option<[u64; 3]>> {
+    let Some(packet) = want["packets"]
+        .as_array()
+        .ok_or("packets")?
+        .iter()
+        .find(|p| p["type"].as_str() == Some("steer"))
+    else {
+        return Ok(None);
+    };
+    let bytes = unhex(packet["wire"].as_str().ok_or("wire")?)?;
+    let at = |i: usize| -> Result<u64> {
+        let slice = bytes.get(i * 8..i * 8 + 8).ok_or("short Move Vehicle")?;
+        Ok(u64::from_be_bytes(slice.try_into()?))
+    };
+    Ok(Some([at(0)?, at(1)?, at(2)?]))
+}
+
+enum LateSeat {
+    Boat(Boat),
+    Mount(Mount, Option<String>),
+}
+
+/// A vehicle the server spawns, lets the client see for a while and then seats the rider on:
+/// the entity store and the waiting vehicle follow the recorded packets, and once the rider
+/// sits down the vehicle is compared with the real client's every tick. With `carry` false the
+/// vehicle starts from nothing at the mount, like the client did before it followed vehicles.
+fn replay_late(path: &Path, carry: bool) -> Result<Vec<String>> {
+    let scenario: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+    let name = scenario["name"].as_str().ok_or("name")?;
+    let trace_path = dir("traces", LATE_SET).join(format!("{name}.json"));
+    let trace: Value = serde_json::from_str(
+        &fs::read_to_string(&trace_path)
+            .map_err(|e| format!("missing trace {} ({e})", trace_path.display()))?,
+    )?;
+    let ticks = trace["ticks"].as_array().ok_or("ticks")?;
+    let (initial, recorded) = ticks.split_first().ok_or("empty trace")?;
+    let world = GridWorld::from_scenario(&scenario)?;
+    let vehicle_name = scenario["events"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|event| event["server_vehicle"]["name"].as_str())
+        .ok_or("server_vehicle")?;
+    let is_boat = vehicle::is_boat(vehicle_name);
+    let inputs: Vec<(Input, Option<f32>, Option<f32>)> = steps(&scenario)?
+        .into_iter()
+        .flat_map(|step| std::iter::repeat_n((step.input, step.yaw, step.pitch), step.ticks))
+        .collect();
+    let mut yaw = f32_at(initial, "yaw")?;
+    let mut pitch = f32_at(initial, "pitch")?;
+    let mut store = EntityStore::new();
+    let mut vehicle_id = None;
+    let mut waiting: Option<Waiting> = None;
+    let mut seat: Option<LateSeat> = None;
+    let mut last_motions = 0;
+    let mut ridden = 0usize;
+    for (tick, want) in recorded.iter().enumerate() {
+        if let Some(id) = apply_packets(&mut store, want)? {
+            vehicle_id = Some(id);
+        }
+        let (input, step_yaw, step_pitch) = *inputs
+            .get(tick)
+            .ok_or_else(|| format!("{name}: trace has more ticks than the scenario"))?;
+        if let Some((_, to_yaw, to_pitch)) = teleport_in(want)? {
+            yaw = to_yaw;
+            pitch = to_pitch;
+        }
+        if let Some(y) = step_yaw {
+            yaw = y;
+        }
+        if let Some(p) = step_pitch {
+            pitch = p;
+        }
+        let Some(entity) = vehicle_id.and_then(|id| store.get(id)) else {
+            continue;
+        };
+        let mut diffs = Vec::new();
+        let v = want.get("vehicle");
+        if v.is_none() {
+            if let Some(w) = &mut waiting {
+                w.observe(entity, !entity.passengers.is_empty());
+            } else {
+                waiting = Some(Waiting::new(entity, is_boat));
+            }
+            let w = waiting.as_mut().ok_or("waiting")?;
+            w.tick(&world);
+            if let Some(seen) = want.get("client_vehicle") {
+                compare_waiting(w, seen, is_boat, &mut diffs)?;
+            }
+        } else if let Some(v) = v {
+            let mut place = None;
+            if seat.is_none() {
+                if let Some(w) = &mut waiting {
+                    w.observe(entity, !entity.passengers.is_empty());
+                } else {
+                    waiting = Some(Waiting::new(entity, is_boat));
+                }
+                let w = waiting.take().ok_or("waiting")?;
+                last_motions = entity.motions;
+                seat = Some(if is_boat {
+                    LateSeat::Boat(if carry {
+                        w.boat()
+                    } else {
+                        Boat::new(entity.position, entity.yaw)
+                    })
+                } else {
+                    let mut mount = late_mount(v, entity, vehicle_name)?;
+                    if carry {
+                        w.carry_into(&mut mount);
+                    }
+                    mount.set_cold(v["data"]["18"].as_str() == Some("true"));
+                    LateSeat::Mount(mount, v["data"]["18"].as_str().map(str::to_string))
+                });
+            } else if carry && entity.motions != last_motions {
+                last_motions = entity.motions;
+                match &mut seat {
+                    Some(LateSeat::Boat(boat)) => boat.velocity = entity.velocity,
+                    Some(LateSeat::Mount(mount, _)) => mount.velocity = entity.velocity,
+                    None => {}
+                }
+            }
+            match &mut seat {
+                Some(LateSeat::Boat(boat)) => {
+                    boat.tick(&world);
+                    place = Some(boat.move_packet().position);
+                    compare_boat(boat, v, &mut diffs)?;
+                    boat.set_keys(input);
+                }
+                Some(LateSeat::Mount(mount, cold)) => {
+                    let now = v["data"]["18"].as_str();
+                    if now != cold.as_deref()
+                        && let Some(now) = now
+                    {
+                        mount.set_cold(now == "true");
+                        *cold = Some(now.to_string());
+                    }
+                    mount.tick(&world, yaw, pitch);
+                    place = Some(mount.move_packet().position);
+                    compare_late_mount(mount, v, &mut diffs)?;
+                    mount.set_keys(rider_keys(input));
+                }
+                None => {}
+            }
+            if carry
+                && let Some(place) = place
+                && let Some(sent) = steered_place(want)?
+            {
+                for (axis, (ours, theirs)) in ["x", "y", "z"].iter().zip(place.iter().zip(sent)) {
+                    compare(
+                        &format!("sent vehicle {axis}"),
+                        ours.to_bits(),
+                        theirs,
+                        &mut diffs,
+                    );
+                }
+            }
+            ridden += 1;
+        }
+        if let Some(first) = diffs.first() {
+            return Ok(vec![format!("{name} tick {tick}: {first}")]);
+        }
+        if ridden >= LATE_RIDDEN_TICKS {
+            return Ok(Vec::new());
+        }
+    }
+    Err(format!("{name}: the rider never sat down").into())
+}
+
+fn late_paths() -> Result<Vec<PathBuf>> {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for entry in fs::read_dir(dir("scenarios", LATE_SET))? {
+        paths.push(entry?.path());
+    }
+    paths.retain(|p| {
+        p.extension().is_some_and(|e| e == "json")
+            && !p.file_stem().is_some_and(|s| s == "00_warmup")
+    });
+    paths.sort();
+    Ok(paths)
+}
+
+#[test]
+fn late_mount_scenarios_are_well_formed() -> Result {
+    let paths = late_paths()?;
+    assert!(paths.len() >= 13);
+    for path in paths {
+        let scenario: Value = serde_json::from_str(&fs::read_to_string(&path)?)?;
+        let name = scenario["name"].as_str().ok_or("name")?;
+        let stem = path.file_stem().and_then(|s| s.to_str()).ok_or("stem")?;
+        assert!(stem.ends_with(name), "{stem} must end with its name {name}");
+        GridWorld::from_scenario(&scenario)?;
+        steps(&scenario)?;
+        let events = scenario["events"].as_array().ok_or("events")?;
+        let summoned = events
+            .iter()
+            .find(|e| e["server_vehicle"].is_object())
+            .ok_or("server_vehicle")?;
+        let ridden = events
+            .iter()
+            .find(|e| e["server_ride"].as_bool() == Some(true))
+            .ok_or("server_ride")?;
+        assert!(ridden["tick"].as_i64() > summoned["tick"].as_i64());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_vehicle_boarded_late_keeps_what_the_client_did_to_it() -> Result {
+    let mut failures = Vec::new();
+    for path in late_paths()? {
+        failures.extend(replay_late(&path, true).map_err(|e| format!("{}: {e}", path.display()))?);
+    }
+    assert!(
+        failures.is_empty(),
+        "first mismatch per scenario:\n{}",
+        failures.join("\n")
+    );
+    Ok(())
+}
+
+#[test]
+fn boarding_late_from_nothing_is_not_what_vanilla_does() -> Result {
+    for name in [
+        "boat_late_5",
+        "boat_late_14",
+        "strider_ground_late_14",
+        "pig_late_14",
+    ] {
+        let found = late_paths()?
+            .into_iter()
+            .find(|path| {
+                path.file_stem()
+                    .is_some_and(|s| s.to_string_lossy().ends_with(name))
+            })
+            .ok_or("scenario")?;
+        let failures = replay_late(&found, false)?;
+        assert!(
+            !failures.is_empty(),
+            "{name} matches without the carried state"
+        );
+    }
     Ok(())
 }

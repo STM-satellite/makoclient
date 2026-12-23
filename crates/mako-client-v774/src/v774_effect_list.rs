@@ -1,5 +1,6 @@
 //! The status effects listed right of the inventory and creative panels (measured on the real
-//! client, run 50949184456).
+//! client: layout in run 50949184456; order, spacing, levels and widths in runs 51052808673,
+//! 51054841142 and 51057420874).
 
 use std::collections::HashMap;
 
@@ -14,7 +15,8 @@ use crate::v774_player::ActiveEffect;
 /// Panel edge to list.
 const GAP: f32 = 2.0;
 const BOX: f32 = 32.0;
-/// Less room than this and the boxes carry the icon alone.
+/// Less room than this and the boxes carry the icon alone (a window 419 wide shows names beside
+/// the inventory, 417 does not).
 const WIDE_ROOM: f32 = 120.0;
 /// The box of a named effect is this much wider than its text.
 const TEXT_EXTRA: f32 = 39.0;
@@ -22,8 +24,9 @@ const RIGHT_MARGIN: f32 = 7.0;
 const STEP: f32 = 33.0;
 /// More than five effects share this height between their top edges.
 const SQUEEZED: i32 = 132;
-/// Ticks above which two effects are ordered by colour, not time.
-const LONG: i32 = 32_147;
+/// Ticks above which two effects are ordered by colour, not time: the real client still went by
+/// time with the shorter one at 32141 ticks and by colour at 32161. The middle is taken.
+const LONG: i32 = 32_150;
 const NAME_COLOR: u32 = 0xffffff;
 const TIME_COLOR: u32 = 0x7f7f7f;
 

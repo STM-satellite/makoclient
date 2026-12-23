@@ -1,0 +1,233 @@
+{
+ "name": "31_l_ao_corners",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 6.0,
+  "z": -0.5,
+  "yaw": 0.0,
+  "pitch": 40.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -2
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    3
+   ],
+   "to": [
+    -4,
+    4,
+    3
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    4
+   ],
+   "to": [
+    -3,
+    4,
+    4
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    3
+   ],
+   "to": [
+    -1,
+    5,
+    3
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    4,
+    4
+   ],
+   "to": [
+    0,
+    5,
+    4
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    2,
+    4,
+    3
+   ],
+   "to": [
+    2,
+    4,
+    3
+   ],
+   "state": "minecraft:glowstone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    4
+   ],
+   "to": [
+    3,
+    4,
+    4
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    7
+   ],
+   "to": [
+    -4,
+    4,
+    7
+   ],
+   "state": "minecraft:ice"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    7
+   ],
+   "to": [
+    -2,
+    4,
+    7
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    7
+   ],
+   "to": [
+    0,
+    4,
+    7
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    2,
+    4,
+    8
+   ],
+   "to": [
+    4,
+    5,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    2,
+    4,
+    7
+   ],
+   "to": [
+    2,
+    4,
+    7
+   ],
+   "state": "minecraft:smooth_stone_slab"
+  },
+  {
+   "from": [
+    3,
+    4,
+    7
+   ],
+   "to": [
+    3,
+    4,
+    7
+   ],
+   "state": "minecraft:quartz_stairs[facing=south]"
+  },
+  {
+   "from": [
+    0,
+    5,
+    -1
+   ],
+   "to": [
+    0,
+    5,
+    -1
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 300,
+   "keys": "",
+   "screenshot": "view"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "down",
+   "pitch": 60.0,
+   "yaw": 0.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "left",
+   "yaw": -35.0,
+   "pitch": 40.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "right",
+   "yaw": 35.0,
+   "pitch": 40.0
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -16 0 -12 16 12 34 minecraft:plains",
+    "time set 6000"
+   ]
+  }
+ ]
+}

@@ -212,6 +212,8 @@ pub struct Player {
     pub pose: Pose,
     pub sprinting: bool,
     pub crouching: bool,
+    /// Spectator mode: always flying, through every block and fluid.
+    pub spectator: bool,
     pub swimming: bool,
     pub fall_flying: bool,
     /// A worn glider (elytra) that still has durability, from the equipment.
@@ -238,7 +240,8 @@ pub struct Player {
     /// The velocity the last move used (after this tick's acceleration, before friction and
     /// gravity): what the splash and swim sounds measure.
     pub move_velocity: [f64; 3],
-    /// The velocity after this tick's fluid pushes and before its input: what the view bob reads.
+    /// The velocity after this tick's fluid pushes and before its input: what the view bob reads
+    /// (the order that fits the recorded traces, `view_bob_1211`).
     pub start_motion: [f64; 3],
     /// The eyes were under water at the last refresh; the swim start reads it one tick late.
     pub eyes_in_water: bool,
@@ -314,6 +317,7 @@ impl Player {
             descending: false,
             flight_toggled: false,
             flight_landed: false,
+            spectator: false,
             fly_timer: 0,
             fly_jump_down: false,
             spin_attack: false,
@@ -518,8 +522,6 @@ impl Player {
         // The last sent position stays: the next move compares against it, so the tick after
         // a teleport sends a position even when the player stood still (`server_boat_dismount`
         // in the 1.21.11-ride traces, where the server pulls the player back every few ticks).
-        self.sent.yaw = self.yaw;
-        self.sent.pitch = self.pitch;
     }
 
     /// A tick on a vehicle that already moved this tick. The rider sends its keys when they
@@ -572,8 +574,8 @@ impl Player {
             pitch: self.pitch,
             flags: movement_flags(self.on_ground, self.horizontal_collision),
         };
-        self.sent.yaw = self.yaw;
-        self.sent.pitch = self.pitch;
+        // The rider's turns do not count as sent: the first walking tick after getting off
+        // reports them again (`1.21.11-ride-finish` `donkey_bare`).
         self.sent.on_ground = self.on_ground;
         self.sent.horizontal_collision = self.horizontal_collision;
         RideOutput {
@@ -615,10 +617,27 @@ impl Player {
         pushers: &[Pusher],
         spin_targets: &[SpinTarget],
     ) -> TickOutput {
+        if self.spectator {
+            self.abilities.flying = true;
+            self.tick_in(input, &Void(world), pushers, spin_targets)
+        } else {
+            self.tick_in(input, world, pushers, spin_targets)
+        }
+    }
+
+    fn tick_in(
+        &mut self,
+        input: Input,
+        world: &impl CollisionWorld,
+        pushers: &[Pusher],
+        spin_targets: &[SpinTarget],
+    ) -> TickOutput {
         // The game ticks the camera before the player: it eases toward the pose of the last tick.
         self.ease_camera_eye();
         self.descending = input.shift;
-        self.update_flight_toggle(input);
+        if !self.spectator {
+            self.update_flight_toggle(input);
+        }
         let chunk_x = floor_double(self.position[0]) >> 4;
         let chunk_z = floor_double(self.position[2]) >> 4;
         let wire_bits = input.to_wire_bits();
@@ -2203,6 +2222,21 @@ fn rotate_vector(v: [f64; 3], pitch_deg: f32, yaw_deg: f32) -> [f64; 3] {
 /// falling body (fall distance above 2.5) lands on its top 0.9 and a walker in leather boots
 /// stands on a full block when its feet are above that block and it is not sneaking
 /// (`powder_fall_far`, `powder_walk_boots`).
+/// The world a spectator moves in: loaded where the real one is, and empty.
+struct Void<'a, W: CollisionWorld>(&'a W);
+
+impl<W: CollisionWorld> CollisionWorld for Void<'_, W> {
+    fn block_physics(&self, _: i32, _: i32, _: i32) -> crate::collision::BlockPhysics {
+        crate::collision::BlockPhysics::AIR
+    }
+
+    fn block_boxes(&self, _: i32, _: i32, _: i32, _: &mut Vec<Aabb>) {}
+
+    fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        self.0.is_loaded(chunk_x, chunk_z)
+    }
+}
+
 struct PowderView<'a, W: CollisionWorld> {
     inner: &'a W,
     feet_y: f64,

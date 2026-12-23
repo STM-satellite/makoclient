@@ -90,7 +90,7 @@ fn run(offer: Offer, press: Option<u64>, base: &str) -> Vec<Vec<u8>> {
                     next.extend(flow.answer(offer.uuid, press == Some(0)));
                 }
                 Step::Download(offer) => {
-                    let result = download(&offer.url, &offer.hash, None, &cancelled)
+                    let result = download(&offer.url, &offer.hash, None, &cancelled, &|_, _| {})
                         .map_err(|error| format!("{error:#}"));
                     next.extend(flow.downloaded(offer.uuid, result));
                 }

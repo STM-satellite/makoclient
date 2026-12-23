@@ -766,6 +766,14 @@ public final class Oracle {
 				world.setTimeOfDay(target.time == null ? 6000L : target.time);
 				MinecraftClient.getInstance().options.viewDistance = target.viewDistance == null ? 8 : target.viewDistance;
 				setClouds(MinecraftClient.getInstance().options, target.clouds == null || target.clouds);
+				GameOptions look = MinecraftClient.getInstance().options;
+				boolean fancy = target.fancy == null || target.fancy;
+				int ao = target.ao == null ? 2 : target.ao;
+				if (look.fancyGraphics != fancy || look.ao != ao) {
+					look.fancyGraphics = fancy;
+					look.ao = ao;
+					MinecraftClient.getInstance().submit(() -> MinecraftClient.getInstance().worldRenderer.reload());
+				}
 				LevelProperties levelProperties = world.getLevelProperties();
 				boolean wet = !target.weather.equals("clear");
 				levelProperties.setRaining(wet);

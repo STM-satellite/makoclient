@@ -20,6 +20,7 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 use winit::window::CursorIcon;
 
+use crate::keybinds::Bind;
 use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, wrap_spans};
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item};
 use crate::v774_hud::SlotIcon;
@@ -400,10 +401,11 @@ impl Advancements {
         }
     }
 
-    pub fn key(&mut self, code: KeyCode) -> Outcome {
+    /// `bound` is the advancements key, which also leaves the screen.
+    pub fn key(&mut self, code: KeyCode, bound: Bind) -> Outcome {
         match code {
             KeyCode::Escape => self.back(),
-            KeyCode::KeyL => self.close(),
+            _ if bound == Bind::Key(code) => self.close(),
             _ => Outcome::default(),
         }
     }
@@ -1278,7 +1280,7 @@ mod tests {
             id: Some("b:root".into()),
         });
         assert_eq!(a.selected.as_deref(), Some("b:root"));
-        let out = a.key(KeyCode::Escape);
+        let out = a.key(KeyCode::Escape, Bind::Key(KeyCode::KeyL));
         assert!(out.closed);
         assert_eq!(out.send, vec![ScreenSend::Tab(AdvancementTab::Close)]);
     }
@@ -1287,10 +1289,12 @@ mod tests {
     fn escape_goes_back_to_the_pause_menu_and_the_key_does_not() {
         let mut a = Advancements::default();
         a.open(true);
-        assert!(!a.key(KeyCode::Escape).closed);
+        assert!(!a.key(KeyCode::Escape, Bind::Key(KeyCode::KeyL)).closed);
         assert!(a.take_reopen_pause());
         a.open(true);
-        assert!(a.key(KeyCode::KeyL).closed);
+        let bound = Bind::Key(KeyCode::KeyJ);
+        assert!(!a.key(KeyCode::KeyL, bound).closed);
+        assert!(a.key(KeyCode::KeyJ, bound).closed);
         assert!(!a.take_reopen_pause());
     }
 

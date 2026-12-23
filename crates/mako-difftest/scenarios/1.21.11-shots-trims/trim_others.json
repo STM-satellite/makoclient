@@ -1,0 +1,58 @@
+{
+ "name": "trim_others",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    5,
+    7
+   ],
+   "to": [
+    6,
+    5,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:armor_stand 2.0 4 3.5 {Rotation:[180f,0f],equipment:{head:{id:\"minecraft:iron_helmet\",components:{\"minecraft:trim\":{pattern:\"minecraft:spire\",material:\"minecraft:redstone\"}}},chest:{id:\"minecraft:iron_chestplate\",components:{\"minecraft:trim\":{pattern:\"minecraft:spire\",material:\"minecraft:redstone\"}}},legs:{id:\"minecraft:iron_leggings\",components:{\"minecraft:trim\":{pattern:\"minecraft:spire\",material:\"minecraft:redstone\"}}},feet:{id:\"minecraft:iron_boots\",components:{\"minecraft:trim\":{pattern:\"minecraft:spire\",material:\"minecraft:redstone\"}}}}}",
+    "summon minecraft:husk 0.5 4 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:golden_helmet\",components:{\"minecraft:trim\":{pattern:\"minecraft:raiser\",material:\"minecraft:diamond\"}}},chest:{id:\"minecraft:golden_chestplate\",components:{\"minecraft:trim\":{pattern:\"minecraft:raiser\",material:\"minecraft:diamond\"}}},legs:{id:\"minecraft:golden_leggings\",components:{\"minecraft:trim\":{pattern:\"minecraft:raiser\",material:\"minecraft:diamond\"}}},feet:{id:\"minecraft:golden_boots\",components:{\"minecraft:trim\":{pattern:\"minecraft:raiser\",material:\"minecraft:diamond\"}}}}}",
+    "summon minecraft:mannequin -1.0 4 3.5 {Rotation:[180f,0f],equipment:{head:{id:\"minecraft:turtle_helmet\",components:{\"minecraft:trim\":{pattern:\"minecraft:rib\",material:\"minecraft:resin\"}}},chest:{id:\"minecraft:diamond_chestplate\",components:{\"minecraft:trim\":{pattern:\"minecraft:snout\",material:\"minecraft:iron\"}}},legs:{id:\"minecraft:diamond_leggings\",components:{\"minecraft:trim\":{pattern:\"minecraft:snout\",material:\"minecraft:iron\"}}},feet:{id:\"minecraft:diamond_boots\",components:{\"minecraft:trim\":{pattern:\"minecraft:snout\",material:\"minecraft:iron\"}}}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

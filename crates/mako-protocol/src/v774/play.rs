@@ -1518,7 +1518,7 @@ pub mod clientbound {
         }
     }
 
-    #[derive(Debug, Clone, PartialEq, Eq)]
+    #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub enum WaypointId {
         Uuid(u128),
         Named(String),
@@ -2430,6 +2430,29 @@ pub mod serverbound {
     /// Edition protocol).
     pub const CLIENT_COMMAND_REQUEST_STATS: i32 = 1;
     pub const CLIENT_COMMAND_STATS: i32 = 1;
+
+    /// Asks the server for a game mode: 0 survival, 1 creative, 2 adventure, 3 spectator.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct ChangeGameMode {
+        pub mode: i32,
+    }
+
+    impl Packet for ChangeGameMode {
+        const ID: i32 = 0x04;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_var_int(out, self.mode);
+            Ok(())
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| {
+                Ok(Self {
+                    mode: read_var_int(s)?,
+                })
+            })
+        }
+    }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct ChatCommand {
@@ -3475,6 +3498,12 @@ pub(crate) mod tests {
         assert_eq!(
             sb::ChatCommand::decode(&cmd.encode().unwrap()).unwrap(),
             cmd
+        );
+        let mode = sb::ChangeGameMode { mode: 3 };
+        assert_eq!(mode.encode().unwrap(), [0x04, 0x03]);
+        assert_eq!(
+            sb::ChangeGameMode::decode(&mode.encode().unwrap()).unwrap(),
+            mode
         );
         let cc = sb::ClientCommand {
             action: sb::CLIENT_COMMAND_RESPAWN,

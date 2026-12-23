@@ -39,6 +39,7 @@ struct RawFull {
 #[derive(Deserialize)]
 struct RawEvent {
     category: Option<String>,
+    subtitle: Option<String>,
     #[serde(default)]
     replace: bool,
     #[serde(default)]
@@ -60,6 +61,8 @@ pub struct Variant {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Event {
     pub category: Category,
+    /// The language key of the words Show Subtitles writes for it.
+    pub subtitle: Option<String>,
     pub variants: Vec<Variant>,
 }
 
@@ -70,6 +73,14 @@ pub struct Picked {
     pub volume: f32,
     pub pitch: f32,
     pub stream: bool,
+    pub attenuation: f32,
+}
+
+/// The words of a sound event, see [`Catalog::captions`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Caption {
+    pub key: String,
+    pub category: Category,
     pub attenuation: f32,
 }
 
@@ -152,8 +163,12 @@ impl Catalog {
             }
             let entry = self.events.entry(name).or_insert_with(|| Event {
                 category,
+                subtitle: None,
                 variants: Vec::new(),
             });
+            if event.subtitle.is_some() {
+                entry.subtitle = event.subtitle;
+            }
             let remaining = MAX_VARIANTS - entry.variants.len();
             entry.variants.extend(variants.into_iter().take(remaining));
         }
@@ -170,6 +185,22 @@ impl Catalog {
 
     pub fn event(&self, name: &str) -> Option<&Event> {
         self.events.get(bare(name))
+    }
+
+    /// What Show Subtitles needs of every event that has words: their language key, the
+    /// category and how far a sound of volume 1 carries.
+    pub fn captions(&self) -> HashMap<String, Caption> {
+        self.events
+            .iter()
+            .filter_map(|(name, event)| {
+                let caption = Caption {
+                    key: event.subtitle.clone()?,
+                    category: event.category,
+                    attenuation: self.pick(name, 0.0)?.attenuation,
+                };
+                Some((name.clone(), caption))
+            })
+            .collect()
     }
 
     pub fn pick(&self, name: &str, roll: f32) -> Option<Picked> {
@@ -231,6 +262,20 @@ mod tests {
         "test.bad": {"category": "unknown", "sounds": ["x"]},
         "test.empty": {"category": "block", "sounds": []}
     }"#;
+
+    #[test]
+    fn captions_are_the_events_with_words() {
+        let catalog = Catalog::parse(
+            br#"{"a.said": {"subtitle": "subtitles.a", "sounds": [
+                    {"name": "a", "attenuation_distance": 48}]},
+                 "a.mute": {"sounds": ["b"]}}"#,
+        )
+        .unwrap();
+        let captions = catalog.captions();
+        assert_eq!(captions.len(), 1);
+        assert_eq!(captions["a.said"].key, "subtitles.a");
+        assert_eq!(captions["a.said"].attenuation, 48.0);
+    }
 
     fn catalog() -> Catalog {
         Catalog::parse(FIXTURE.as_bytes()).unwrap()

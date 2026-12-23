@@ -1,0 +1,329 @@
+{
+ "name": "debug_measure",
+ "all_packets": true,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -24
+   ],
+   "to": [
+    24,
+    3,
+    32
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:pig -2.5 4 5.5 {NoAI:1b,Rotation:[90f,0f]}",
+    "summon minecraft:iron_golem 1.5 4 7.5 {NoAI:1b,Rotation:[90f,0f]}",
+    "summon minecraft:armor_stand 3.5 4 5.5",
+    "summon minecraft:item -0.5 4 3.5 {Item:{id:\"minecraft:stone\",count:1},PickupDelay:32767s}",
+    "summon minecraft:oak_boat -3.5 4 8.5",
+    "summon minecraft:minecart 4.5 4 8.5",
+    "summon minecraft:end_crystal -0.5 4 10.5"
+   ]
+  },
+  {
+   "ui": {
+    "press": [
+     292,
+     293
+    ]
+   },
+   "tick": 32
+  },
+  {
+   "ui": {
+    "lift": [
+     293,
+     292
+    ]
+   },
+   "tick": 47
+  },
+  {
+   "tick": 64,
+   "ui": {
+    "press": [
+     292,
+     78
+    ],
+    "lift": [
+     78,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "press": [
+     292,
+     78
+    ],
+    "lift": [
+     78,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 96,
+   "ui": {
+    "press": [
+     292,
+     66
+    ],
+    "lift": [
+     66,
+     292
+    ],
+    "open": "f3_hitboxes"
+   }
+  },
+  {
+   "tick": 120,
+   "ui": {
+    "press": [
+     292,
+     66
+    ],
+    "lift": [
+     66,
+     292
+    ],
+    "open": "f3_hitboxes"
+   }
+  },
+  {
+   "gamemode": "survival",
+   "tick": 135
+  },
+  {
+   "entity_event": {
+    "status": 24
+   },
+   "tick": 136
+  },
+  {
+   "tick": 140,
+   "ui": {
+    "press": [
+     292,
+     78
+    ],
+    "lift": [
+     78,
+     292
+    ]
+   }
+  },
+  {
+   "gamemode": "survival",
+   "tick": 151
+  },
+  {
+   "ui": {
+    "press": [
+     292,
+     293
+    ]
+   },
+   "tick": 154
+  },
+  {
+   "ui": {
+    "lift": [
+     293,
+     292
+    ]
+   },
+   "tick": 167
+  },
+  {
+   "gamemode": "survival",
+   "tick": 183
+  },
+  {
+   "entity_event": {
+    "status": 25
+   },
+   "tick": 184
+  },
+  {
+   "tick": 188,
+   "ui": {
+    "press": [
+     292,
+     78
+    ],
+    "lift": [
+     78,
+     292
+    ]
+   }
+  },
+  {
+   "gamemode": "survival",
+   "tick": 199
+  },
+  {
+   "ui": {
+    "press": [
+     292,
+     293
+    ]
+   },
+   "tick": 202
+  },
+  {
+   "ui": {
+    "lift": [
+     293,
+     292
+    ]
+   },
+   "tick": 215
+  },
+  {
+   "gamemode": "survival",
+   "tick": 231
+  },
+  {
+   "entity_event": {
+    "status": 26
+   },
+   "tick": 232
+  },
+  {
+   "tick": 236,
+   "ui": {
+    "press": [
+     292,
+     78
+    ],
+    "lift": [
+     78,
+     292
+    ]
+   }
+  },
+  {
+   "gamemode": "survival",
+   "tick": 247
+  },
+  {
+   "ui": {
+    "press": [
+     292,
+     293
+    ]
+   },
+   "tick": 250
+  },
+  {
+   "ui": {
+    "lift": [
+     293,
+     292
+    ]
+   },
+   "tick": 263
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "switch_fresh"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "switch_fresh_done"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "cycle_fresh"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "cycle_back"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "boxes"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "boxes_off"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "level0_cycle"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "level0_switch"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "level0_done"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "level1_cycle"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "level1_switch"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "level1_done"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "level2_cycle"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "level2_switch"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "level2_done"
+  }
+ ]
+}

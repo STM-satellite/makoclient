@@ -47,7 +47,12 @@
   if (q.has("mx")) opts.moonX = +q.get("mx");
   if (q.has("my")) opts.moonY = +q.get("my");
   if (q.has("fx")) opts.finX = +q.get("fx");
-  MakoScene.draw(lctx, MakoScene.build(aw, ah, SEED, opts), 3);
+  const scene = MakoScene.build(aw, ah, SEED, opts);
+  if (q.has("clear")) {
+    const [x0, y0, x1, y1] = q.get("clear").split(",").map(Number);
+    scene.stars = scene.stars.filter((s) => s.x < x0 * aw || s.x > x1 * aw || s.y < y0 * ah || s.y > y1 * ah);
+  }
+  MakoScene.draw(lctx, scene, 3);
 
   const c = document.getElementById("c");
   c.width = W;

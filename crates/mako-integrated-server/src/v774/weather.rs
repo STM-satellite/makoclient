@@ -15,6 +15,9 @@ const STEP: f32 = 0.01;
 /// Rain is falling above this level.
 const RAINING: f32 = 0.2;
 const THUNDERING: f32 = 0.9;
+/// A sleeper in a daytime storm stays down while rain times thunder is above this: in
+/// `1.21.11-bed-rules` it stayed at levels 0.79 each and got up at 0.78.
+const SLEEPING_STORM: f32 = 0.62;
 const CLEAR_TICKS: (u32, u32) = (12_000, 180_000);
 const RAIN_TICKS: (u32, u32) = (12_000, 24_000);
 const THUNDER_TICKS: (u32, u32) = (3_600, 15_600);
@@ -62,6 +65,10 @@ impl Weather {
 
     pub fn thundering(&self) -> bool {
         self.raining() && self.rain * self.thunder > THUNDERING
+    }
+
+    pub fn dark_enough_to_sleep(&self) -> bool {
+        self.rain * self.thunder > SLEEPING_STORM
     }
 
     fn duration(rng: &mut Rng, (low, high): (u32, u32)) -> u32 {

@@ -1,0 +1,48 @@
+{
+ "name": "10_blur00",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "menuBackgroundBlurriness": 0.0
+ },
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "pause"
+   }
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @a",
+  "time set 6000"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "menu"
+  }
+ ]
+}

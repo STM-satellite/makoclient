@@ -9,7 +9,7 @@ mod testing;
 mod walk;
 
 use mako_integrated_server::{SavedMob, SavedMobs, knockback_189};
-use mako_physics::{Aabb, Player, Projectile, floor_double};
+use mako_physics::{Aabb, EntityHit, HitBox, Player, Projectile, floor_double};
 use mako_sysmem::helpers::Helpers;
 use mako_world::{
     Entity, EntityKind, FLAG_BURNING, FixedPos, ItemStack, MetaValue, SLOT_HELD, World, Worn,
@@ -79,9 +79,11 @@ const SHOT_EYE_DROP: f64 = 0.1;
 const ARROW_SPEED: f64 = 1.6;
 const ARROW_SPREAD: f64 = 0.0075 * 6.0;
 const ARROW_LIFT: f64 = 0.2;
-const ARROW_REACH: f64 = 0.3;
 const ARROW_LIFETIME: u32 = 200;
-const ARROW_STUCK_TICKS: u32 = 40;
+const ARROW_STUCK_TICKS: u32 = 1200;
+const PLAYER_BOX: i32 = i32::MIN;
+const BOW_SOUND: &str = "random.bow";
+const BOW_HIT_SOUND: &str = "random.bowhit";
 const FUSE_TICKS: i32 = 30;
 const FUSE_START: f64 = 3.0;
 const FUSE_HOLD: f64 = 7.0;
@@ -206,9 +208,19 @@ struct Target {
 }
 
 enum Action {
-    Strike { damage: f32, from: [f64; 3] },
-    Shoot { from: [f64; 3], to: [f64; 3] },
-    Explode { id: i32, at: [f64; 3] },
+    Strike {
+        damage: f32,
+        from: [f64; 3],
+    },
+    Shoot {
+        owner: i32,
+        from: [f64; 3],
+        to: [f64; 3],
+    },
+    Explode {
+        id: i32,
+        at: [f64; 3],
+    },
 }
 
 struct Death {
@@ -238,6 +250,7 @@ pub struct Mobs {
     next: i32,
     ticks: u64,
     scratch: Vec<Aabb>,
+    boxes: Vec<HitBox>,
     out: Outcome,
     lanes: Vec<Lane>,
     parallel_from: usize,
@@ -455,6 +468,7 @@ impl Mobs {
             next: 0,
             ticks: 0,
             scratch: Vec::new(),
+            boxes: Vec::new(),
             out: Outcome::default(),
             lanes: (0..MAX_JOBS).map(|_| Lane::default()).collect(),
             parallel_from: PARALLEL_FROM,
@@ -640,8 +654,8 @@ impl Mobs {
             brain.update(mob, world, &target, time, darkness);
         }
         self.settle_deaths(world, survival);
-        self.run_actions(world, player, survival, changed);
         self.fly_arrows(world, player, survival, &target);
+        self.run_actions(world, player, survival, changed);
         self.sync(world);
     }
 
@@ -956,6 +970,7 @@ impl Brain<'_> {
                         self.out.events.push((mob.id, EntityEvent::Swing));
                         let eye = mob.eye();
                         self.out.actions.push(Action::Shoot {
+                            owner: mob.id,
                             from: [eye[0], eye[1] - SHOT_EYE_DROP, eye[2]],
                             to: [
                                 target.pos[0],
@@ -1192,7 +1207,7 @@ impl Mobs {
                         knock_player(player, from);
                     }
                 }
-                Action::Shoot { from, to } => self.shoot(world, from, to),
+                Action::Shoot { owner, from, to } => self.shoot(world, owner, from, to),
                 Action::Explode { id, at } => {
                     self.explode(world, player, survival, id, at, changed)
                 }
@@ -1202,9 +1217,22 @@ impl Mobs {
         self.out.actions.clear();
     }
 
-    fn shoot(&mut self, world: &mut World, from: [f64; 3], to: [f64; 3]) {
-        if self.arrows.len() >= MAX_ARROWS || self.list.len() >= MAX_MOBS {
+    pub fn arrow_at(&self, id: i32) -> Option<[f64; 3]> {
+        self.arrows
+            .iter()
+            .find(|arrow| arrow.id == id)
+            .map(|arrow| arrow.shot.position())
+    }
+
+    fn shoot(&mut self, world: &mut World, owner: i32, from: [f64; 3], to: [f64; 3]) {
+        if self.list.len() >= MAX_MOBS {
             return;
+        }
+        if self.arrows.len() >= MAX_ARROWS {
+            let Some(oldest) = self.arrows.iter().position(|arrow| arrow.shot.is_stuck()) else {
+                return;
+            };
+            world.entities.remove(self.arrows.remove(oldest).id);
         }
         let dx = to[0] - from[0];
         let dz = to[2] - from[2];
@@ -1218,17 +1246,22 @@ impl Mobs {
             (v / length + spread) * ARROW_SPEED
         });
         let packed = velocity.map(|v| (v * 8000.0).round().clamp(-32_000.0, 32_000.0) as i16);
-        let Some(shot) = Projectile::spawn(OBJECT_ARROW, from, 0.0, 0.0, Some(packed)) else {
+        let start = fixed(from);
+        let (x, y, z) = start.to_blocks();
+        let Some(mut shot) = Projectile::spawn(OBJECT_ARROW, [x, y, z], 0.0, 0.0, Some(packed))
+        else {
             return;
         };
         let id = FIRST_ID + self.next;
         self.next += 1;
+        shot.set_owner(Some(owner));
+        shot.seed_random(i64::from(id));
         let mut entity = Entity::new(
             EntityKind::Object {
                 kind: OBJECT_ARROW,
-                data: 0,
+                data: owner,
             },
-            fixed(from),
+            start,
             0,
             0,
         );
@@ -1240,7 +1273,18 @@ impl Mobs {
                 age: 0,
                 stuck: 0,
             });
+            let pitch = (1.0 / (self.rng.unit() * 0.4 + 0.8)) as f32;
+            self.arrow_sound(BOW_SOUND, from, pitch);
         }
+    }
+
+    fn arrow_sound(&mut self, event: &'static str, at: [f64; 3], pitch: f32) {
+        self.out.sounds.push(MobSound {
+            event,
+            at,
+            volume: 1.0,
+            pitch,
+        });
     }
 
     fn fly_arrows(
@@ -1250,36 +1294,89 @@ impl Mobs {
         survival: &mut Survival,
         target: &Target,
     ) {
-        let reach = target.body.expand(ARROW_REACH, ARROW_REACH, ARROW_REACH);
+        if self.arrows.is_empty() {
+            return;
+        }
+        self.boxes.clear();
+        if target.alive {
+            self.boxes.push(HitBox {
+                id: PLAYER_BOX,
+                bb: target.body,
+                hit: EntityHit::Remove,
+            });
+        }
+        let mobs = self.list.iter().filter(|mob| mob.alive() && !mob.gone);
+        self.boxes.extend(mobs.map(|mob| HitBox {
+            id: mob.id,
+            bb: walk::bounds(mob.body.pos, mob.shape()),
+            hit: EntityHit::Remove,
+        }));
         let mut arrows = std::mem::take(&mut self.arrows);
         arrows.retain_mut(|arrow| {
-            arrow.age += 1;
-            arrow.shot.tick(world, &[], &mut self.scratch);
-            let at = arrow.shot.position();
-            let live = !arrow.shot.is_stuck();
-            let hit = live
-                && target.alive
-                && (reach.min_x..=reach.max_x).contains(&at[0])
-                && (reach.min_y..=reach.max_y).contains(&at[1])
-                && (reach.min_z..=reach.max_z).contains(&at[2]);
-            if hit {
-                let motion = arrow.shot.motion();
-                let speed =
-                    (motion[0] * motion[0] + motion[1] * motion[1] + motion[2] * motion[2]).sqrt();
-                if survival.hurt_player(world, Damage::Arrow, combat::arrow_damage(speed)) {
-                    knock_player(player, [at[0] - motion[0], at[1], at[2] - motion[2]]);
-                }
-            }
-            if !live {
-                arrow.stuck += 1;
-            }
-            let done = hit || arrow.age > ARROW_LIFETIME || arrow.stuck > ARROW_STUCK_TICKS;
-            if done {
+            let keep = self.fly_arrow(arrow, world, player, survival);
+            if !keep {
                 world.entities.remove(arrow.id);
             }
-            !done
+            keep
         });
         self.arrows = arrows;
+    }
+
+    fn fly_arrow(
+        &mut self,
+        arrow: &mut Arrow,
+        world: &mut World,
+        player: &mut Player,
+        survival: &mut Survival,
+    ) -> bool {
+        let from = arrow.shot.position();
+        if !column_loaded(world, from[0], from[2]) {
+            return false;
+        }
+        arrow.age += 1;
+        let was_stuck = arrow.shot.is_stuck();
+        arrow.shot.tick(world, &self.boxes, &mut self.scratch);
+        let struck = arrow.shot.struck();
+        if struck.is_some() || (!was_stuck && arrow.shot.is_stuck()) {
+            let pitch = (1.2 / (self.rng.unit() * 0.2 + 0.9)) as f32;
+            self.arrow_sound(BOW_HIT_SOUND, arrow.shot.position(), pitch);
+        }
+        if let Some(id) = struck {
+            let motion = arrow.shot.motion();
+            let speed =
+                (motion[0] * motion[0] + motion[1] * motion[1] + motion[2] * motion[2]).sqrt();
+            let damage = combat::arrow_damage(speed);
+            if id == PLAYER_BOX {
+                if survival.hurt_player(world, Damage::Arrow, damage) {
+                    knock_player(player, [from[0] - motion[0], from[1], from[2] - motion[2]]);
+                }
+            } else {
+                self.arrow_hurts_mob(id, damage);
+            }
+            return false;
+        }
+        if arrow.shot.is_stuck() {
+            arrow.stuck += 1;
+            arrow.age = 0;
+        } else {
+            arrow.stuck = 0;
+        }
+        arrow.age <= ARROW_LIFETIME && arrow.stuck < ARROW_STUCK_TICKS
+    }
+
+    fn arrow_hurts_mob(&mut self, id: i32, damage: f32) {
+        let mut brain = Brain {
+            out: &mut self.out,
+            scratch: &mut self.scratch,
+            hostiles: self.hostiles,
+        };
+        if let Some(mob) = self.list.iter_mut().find(|mob| mob.id == id)
+            && mob.resist <= HURT_HALF
+        {
+            mob.resist = HURT_RESIST;
+            mob.last_hurt = damage;
+            brain.hurt_mob(mob, damage);
+        }
     }
 
     fn explode(

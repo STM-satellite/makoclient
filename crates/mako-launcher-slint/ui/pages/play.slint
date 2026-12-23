@@ -347,6 +347,9 @@ component SplitButton inherits Rectangle {
     property <bool> running: root.state == LaunchPhase.running;
     property <bool> starting: root.state == LaunchPhase.starting;
     property <length> arrow-width: root.play-height * 0.95;
+    property <float> label-scale: root.running || root.starting ? 0.26 : 0.32;
+    // Splits the two lines so their ink, not their line boxes, sits in the middle.
+    property <length> text-split: root.play-height * (0.791 + root.label-scale) / 2 - 1px;
     property <length> main-width: max(root.button-min, 1.75 * Theme.rem + 2.625 * Theme.rem + max(label-text.preferred-width, version-row.preferred-width));
 
     width: root.main-width + root.arrow-width;
@@ -400,18 +403,18 @@ component SplitButton inherits Rectangle {
 
         label-text := Text {
             x: 1.75 * Theme.rem;
-            y: root.play-height / 2 - self.height - 1px;
+            y: root.text-split - self.height - 1px;
             text: root.label.to-uppercase();
             color: !root.enabled && !root.running && !root.starting ? Theme.a(Theme.text, 153) : (root.starting || root.running) ? #d5e6ff : ThemeParts.button-text;
             font-family: Theme.brand-font;
-            font-size: root.play-height * (root.running || root.starting ? 0.26 : 0.32);
+            font-size: root.play-height * root.label-scale;
             font-weight: Theme.bold;
-            letter-spacing: 0.16 * root.play-height * (root.running || root.starting ? 0.26 : 0.32);
+            letter-spacing: 0.16 * root.play-height * root.label-scale;
         }
 
         version-row := HorizontalLayout {
             x: 1.75 * Theme.rem;
-            y: root.play-height / 2 + 3px;
+            y: root.text-split + 3px;
             spacing: 0.375 * Theme.rem;
             height: root.play-height * 0.19 * 1.5;
 

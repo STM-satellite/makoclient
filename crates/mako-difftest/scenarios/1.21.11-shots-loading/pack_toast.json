@@ -1,0 +1,29 @@
+{
+ "name": "pack_toast",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "download": 100,
+   "screenshot": "progress"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "download": -1,
+   "screenshot": "failed"
+  }
+ ]
+}

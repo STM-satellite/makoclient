@@ -623,12 +623,9 @@ const MENU_MAIN: usize = 9;
 const MENU_HOTBAR: usize = 36;
 const MENU_OFFHAND: usize = 45;
 
-/// A slot as a widget stack: the menu icon plus the stack's damage and its max damage (the
-/// `max_damage` component of the stack, else the item's own from the registry).
-pub fn modern_stack(slot: &Slot, icon: SlotIcon, registry: &ItemRegistry) -> ModernStack {
-    if slot.is_empty() || icon.is_empty() {
-        return ModernStack::EMPTY;
-    }
+/// The stack's damage and its max damage (the `max_damage` component of the stack, else the
+/// item's own from the registry).
+pub fn durability(slot: &Slot, registry: &ItemRegistry) -> (i32, i32) {
     let mut max = u16::try_from(slot.item_id)
         .ok()
         .and_then(|id| registry.item(id))
@@ -641,6 +638,16 @@ pub fn modern_stack(slot: &Slot, icon: SlotIcon, registry: &ItemRegistry) -> Mod
             _ => {}
         }
     }
+    (damage, max)
+}
+
+/// A slot as a widget stack: the menu icon plus the stack's damage and its max damage (the
+/// `max_damage` component of the stack, else the item's own from the registry).
+pub fn modern_stack(slot: &Slot, icon: SlotIcon, registry: &ItemRegistry) -> ModernStack {
+    if slot.is_empty() || icon.is_empty() {
+        return ModernStack::EMPTY;
+    }
+    let (damage, max) = durability(slot, registry);
     ModernStack {
         icon: icon.slot,
         rgb: icon.rgb,

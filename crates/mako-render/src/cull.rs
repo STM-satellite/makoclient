@@ -6,6 +6,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat4, Vec3};
 use rayon::prelude::*;
 
+use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot};
 use crate::gpu_timing::Readback;
 use crate::queue_gate::GatedQueue;
@@ -153,17 +154,17 @@ struct StatSlot {
 }
 
 struct Kernels {
-    test: [wgpu::ComputePipeline; 3],
-    scan_blocks: wgpu::ComputePipeline,
-    scan_pages: [wgpu::ComputePipeline; 3],
-    write: [wgpu::ComputePipeline; 3],
+    test: [Deferred<wgpu::ComputePipeline>; 3],
+    scan_blocks: Deferred<wgpu::ComputePipeline>,
+    scan_pages: [Deferred<wgpu::ComputePipeline>; 3],
+    write: [Deferred<wgpu::ComputePipeline>; 3],
 }
 
 pub struct GpuCull {
     device: wgpu::Device,
     kernels: Kernels,
     layout: wgpu::BindGroupLayout,
-    reduce: [wgpu::ComputePipeline; 4],
+    reduce: [Deferred<wgpu::ComputePipeline>; 4],
     reduce_layouts: [wgpu::BindGroupLayout; 4],
     records: wgpu::Buffer,
     visible: wgpu::Buffer,
@@ -261,29 +262,39 @@ fn store_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
+fn shader_module(
+    device: &wgpu::Device,
+    source: wgpu::ShaderModuleDescriptor<'static>,
+) -> Deferred<wgpu::ShaderModule> {
+    let device = device.clone();
+    Deferred::after_first_frame(move || device.create_shader_module(source))
+}
+
 fn compute_pipeline(
     device: &wgpu::Device,
-    label: &str,
     layout: &wgpu::BindGroupLayout,
-    module: &wgpu::ShaderModule,
-    entry: &str,
-    constants: &[(&str, f64)],
-) -> wgpu::ComputePipeline {
+    module: &Deferred<wgpu::ShaderModule>,
+    entry: &'static str,
+    phase: Option<f64>,
+) -> Deferred<wgpu::ComputePipeline> {
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some(label),
+        label: Some(entry),
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
-    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some(label),
-        layout: Some(&pipeline_layout),
-        module,
-        entry_point: Some(entry),
-        compilation_options: wgpu::PipelineCompilationOptions {
-            constants,
-            ..Default::default()
-        },
-        cache: None,
+    let (device, module) = (device.clone(), module.clone());
+    Deferred::after_first_frame(move || {
+        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(entry),
+            layout: Some(&pipeline_layout),
+            module: &module,
+            entry_point: Some(entry),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: phase.map(|phase| ("phase", phase)).as_slice(),
+                ..Default::default()
+            },
+            cache: None,
+        })
     })
 }
 
@@ -310,7 +321,7 @@ fn section_of(eye: Vec3) -> IVec3 {
 
 impl GpuCull {
     pub fn new(device: &wgpu::Device) -> Self {
-        let module = device.create_shader_module(wgpu::include_wgsl!("cull.wgsl"));
+        let module = shader_module(device, wgpu::include_wgsl!("cull.wgsl"));
         let uniform = wgpu::BindGroupLayoutEntry {
             binding: 0,
             visibility: wgpu::ShaderStages::COMPUTE,
@@ -335,25 +346,17 @@ impl GpuCull {
                 storage_entry(8, false),
             ],
         });
-        let phased = |entry: &str| {
-            [0.0, 1.0, 2.0].map(|phase| {
-                compute_pipeline(device, entry, &layout, &module, entry, &[("phase", phase)])
-            })
+        let phased = |entry| {
+            [0.0, 1.0, 2.0]
+                .map(|phase| compute_pipeline(device, &layout, &module, entry, Some(phase)))
         };
         let kernels = Kernels {
             test: phased("test"),
-            scan_blocks: compute_pipeline(
-                device,
-                "scan_blocks",
-                &layout,
-                &module,
-                "scan_blocks",
-                &[],
-            ),
+            scan_blocks: compute_pipeline(device, &layout, &module, "scan_blocks", None),
             scan_pages: phased("scan_pages"),
             write: phased("write"),
         };
-        let hiz_module = device.create_shader_module(wgpu::include_wgsl!("hiz.wgsl"));
+        let hiz_module = shader_module(device, wgpu::include_wgsl!("hiz.wgsl"));
         let depth_source = texture_entry(0, wgpu::TextureSampleType::Depth);
         let finer_source = texture_entry(1, wgpu::TextureSampleType::Float { filterable: false });
         let reduce_layouts = [
@@ -381,14 +384,7 @@ impl GpuCull {
             "pair_from_finer",
         ];
         let reduce = std::array::from_fn(|i| {
-            compute_pipeline(
-                device,
-                reducers[i],
-                &reduce_layouts[i],
-                &hiz_module,
-                reducers[i],
-                &[],
-            )
+            compute_pipeline(device, &reduce_layouts[i], &hiz_module, reducers[i], None)
         });
         let stat_slots = (0..STAT_SLOTS)
             .map(|_| StatSlot {

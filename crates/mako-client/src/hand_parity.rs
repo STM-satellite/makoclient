@@ -381,7 +381,7 @@ impl Rig {
             camera_pitch(self.sim.player.pitch),
         );
         first.fov_y = 70.0_f32.to_radians() * self.fov_ease.factor(alpha) * view_scale;
-        let camera = render_camera(&first, Perspective::First, |_, _, _| false);
+        let camera = render_camera(&first, Perspective::First, |_, _| None);
         let bobbing = if self.bob_enabled {
             self.view_bob.sample(alpha)
         } else {

@@ -264,10 +264,15 @@ fn plain(text: String, color: u32) -> FlatSpan {
     }
 }
 
-fn team_color(team: &Team) -> Option<u32> {
-    usize::try_from(team.color)
+/// The colour a team's formatting number stands for.
+pub fn team_rgb(color: i32) -> Option<u32> {
+    usize::try_from(color)
         .ok()
         .and_then(|index| LEGACY.get(index).copied())
+}
+
+fn team_color(team: &Team) -> Option<u32> {
+    team_rgb(team.color)
 }
 
 /// The hyphenated text form of a UUID: the name a server's scoreboard uses for an entity.
@@ -527,30 +532,51 @@ impl TabHeads {
         self.generation = self.generation.wrapping_add(1);
     }
 
+    /// Draws a player's face, 12 across, and returns the hash of a skin still to be fetched.
+    pub fn draw_large(
+        &self,
+        ui: &mut Ui,
+        uuid: u128,
+        properties: &[ProfileProperty],
+        (x, y): (f32, f32),
+        alpha: f32,
+    ) -> bool {
+        let (missing, head) = self.head(uuid, properties, true);
+        let tint = [1.0, 1.0, 1.0, alpha];
+        ui.sprite(x, y, 12.0, 12.0, head.face, tint);
+        if let Some(hat) = head.hat {
+            ui.sprite(x, y, 12.0, 12.0, hat, tint);
+        }
+        missing.is_some()
+    }
+
     pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, ((u32, u32), Image)> {
         self.uploads.drain(..)
     }
 
-    fn head(&self, info: &PlayerInfo) -> (Option<String>, Head) {
-        let hash = skin_hash(&info.properties);
+    fn head(
+        &self,
+        uuid: u128,
+        properties: &[ProfileProperty],
+        show_hat: bool,
+    ) -> (Option<String>, Head) {
+        let hash = skin_hash(properties);
         let cell = hash.as_ref().and_then(|h| self.cells.get(h)).copied();
         let head = match cell {
             Some(cell) => Head {
                 face: cell_src(head_origin(cell * 2)),
-                hat: info.show_hat.then(|| cell_src(head_origin(cell * 2 + 1))),
+                hat: show_hat.then(|| cell_src(head_origin(cell * 2 + 1))),
             },
             None => {
-                let index = default_skin_index(info.uuid);
+                let index = default_skin_index(uuid);
                 if self.defaults[index] {
                     Head {
                         face: cell_src(heads::default_skin_origin(index, false)),
-                        hat: info
-                            .show_hat
-                            .then(|| cell_src(heads::default_skin_origin(index, true))),
+                        hat: show_hat.then(|| cell_src(heads::default_skin_origin(index, true))),
                     }
                 } else {
                     Head {
-                        face: cell_src(heads::default_origin(default_skin_model(info.uuid))),
+                        face: cell_src(heads::default_origin(default_skin_model(uuid))),
                         hat: None,
                     }
                 }
@@ -735,7 +761,9 @@ impl TabList {
             if score_width > 0.0 {
                 self.max_score = self.max_score.max(space + score_width);
             }
-            let (missing, head) = source.heads.head(info);
+            let (missing, head) = source
+                .heads
+                .head(info.uuid, &info.properties, info.show_hat);
             if missing.is_some() {
                 request(info.uuid, &info.properties);
             }
@@ -1898,6 +1926,10 @@ mod tests {
             metadata: FxHashMap::default(),
             equipment: FxHashMap::default(),
             teleports: 0,
+            places: 0,
+            seatings: 0,
+            moves: 0,
+            motions: 0,
         };
         assert!((entity_height("minecraft:husk", &entity) - 1.95).abs() < 1e-6);
         assert!((entity_height("minecraft:pig", &entity) - 0.9).abs() < 1e-6);
@@ -2076,6 +2108,10 @@ mod tests {
             metadata: FxHashMap::default(),
             equipment: FxHashMap::default(),
             teleports: 0,
+            places: 0,
+            seatings: 0,
+            moves: 0,
+            motions: 0,
         };
         assert!((entity_height(PLAYER, &entity) - 1.8).abs() < 1e-6);
         entity

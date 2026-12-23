@@ -1,0 +1,41 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "showSubtitles": 1.0
+ },
+ "master_volume": 1.0,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "stopsound @a"
+ ],
+ "name": "00_warmup",
+ "events": [],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ],
+ "harness_tick_clock": true
+}

@@ -5,11 +5,6 @@ on:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - 'docs/**'
-      - 'web/**'
-      - '**/*.md'
-      - 'brand/**'
   workflow_dispatch:
 
 concurrency:
@@ -21,8 +16,34 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
+  # A pull request that only touches texts and pictures no crate or test reads
+  # skips the builds. A skipped job still satisfies the required `linux` check.
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      docs_only: ${{ steps.files.outputs.docs_only }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          files="$(gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --jq '.[] | .filename, (.previous_filename // empty)')"
+          unused='\.md$|^docs/images/|^brand/'
+          used='^docs/(server-control-features|16-server-mod-control)\.md$|^docs/images/wallpapers/|^brand/(icons|cosmetics)/'
+          docs_only=false
+          if [ -n "$files" ] && ! grep -qvE "$unused" <<<"$files" && ! grep -qE "$used" <<<"$files"; then
+            docs_only=true
+          fi
+          echo "Docs only: $docs_only"
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
   linux:
-    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && (github.event_name == 'push' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-24.04
     env:
       CARGO_PROFILE_DEV_OPT_LEVEL: '1'
@@ -86,6 +107,8 @@ jobs:
         working-directory: launcher
       - run: node --test tools/release-files.test.mjs
       - run: node --test tools/world-draw.test.mjs
+      - run: node --test tools/site-home.test.mjs tools/site-menu.test.mjs
+      - run: node --test tools/site-worker/stats-card.test.mjs
       - run: python3 tools/test-package-launcher-slint.py
       - run: cargo clippy --workspace --all-targets
       # The shot harness only builds with `dev`; without this a broken harness passes CI.
@@ -110,7 +133,8 @@ jobs:
       - run: cargo machete
 
   windows-cross:
-    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && (github.event_name == 'push' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-24.04
     env:
       CARGO_TARGET_DIR: target/windows-cross
@@ -123,6 +147,11 @@ jobs:
           components: clippy
           targets: x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@v2
+      # Ubuntu's mirror is sometimes so slow that this download hits the time limit.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/mako/mingw-w64
+          key: mingw-w64-ubuntu-24.04-${{ hashFiles('tools/mingw-w64.sh') }}
       - run: tools/mingw-w64.sh >> "$GITHUB_PATH"
         timeout-minutes: 8
       - run: cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu

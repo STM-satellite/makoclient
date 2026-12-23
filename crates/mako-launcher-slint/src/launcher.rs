@@ -203,21 +203,14 @@ impl Launcher {
         self.log_path.clone()
     }
 
-    /// Counts a finished session and goes into safe mode after two crashes in a row (`Preferences::record_session`).
+    /// Counts a finished session and reacts to crashes in a row (`Preferences::record_session`).
     fn track_crashes(&mut self) -> Result<()> {
         let Some(ended) = self.process.take_ended()? else {
             return Ok(());
         };
         let before = self.preferences.clone();
         let recovery = self.preferences.record_exit(ended.failed, ended.exit_code);
-        if recovery.safe_mode {
-            let mut warning = String::from(
-                "The game crashed twice in a row, so Mako is in safe mode. All mods are off and graphics are on default settings. Nothing was deleted.",
-            );
-            if recovery.api_dropped {
-                warning.push_str(" The graphics API is back on automatic.");
-            }
-            warning.push_str(" Press Turn them back on when you are ready.");
+        if let Some(warning) = recovery.warning() {
             self.warning = Some(warning);
         }
         if self.preferences != before

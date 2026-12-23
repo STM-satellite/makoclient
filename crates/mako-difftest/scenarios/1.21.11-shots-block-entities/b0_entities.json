@@ -1,0 +1,392 @@
+{
+ "name": "b0_entities",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 22.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -11,
+    3,
+    -9
+   ],
+   "to": [
+    11,
+    3,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    3
+   ],
+   "to": [
+    -2,
+    4,
+    3
+   ],
+   "state": "minecraft:decorated_pot"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:decorated_pot"
+  },
+  {
+   "from": [
+    2,
+    4,
+    3
+   ],
+   "to": [
+    2,
+    4,
+    3
+   ],
+   "state": "minecraft:decorated_pot[facing=east]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    0
+   ],
+   "to": [
+    -3,
+    4,
+    0
+   ],
+   "state": "minecraft:bell[attachment=floor,facing=east]"
+  },
+  {
+   "from": [
+    -3,
+    6,
+    2
+   ],
+   "to": [
+    -3,
+    6,
+    2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    2
+   ],
+   "to": [
+    -3,
+    5,
+    2
+   ],
+   "state": "minecraft:bell[attachment=ceiling,facing=east]"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    -3
+   ],
+   "to": [
+    -3,
+    5,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    -2
+   ],
+   "to": [
+    -3,
+    5,
+    -2
+   ],
+   "state": "minecraft:bell[attachment=single_wall,facing=north]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -2
+   ],
+   "to": [
+    0,
+    4,
+    -2
+   ],
+   "state": "minecraft:enchanting_table"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -4
+   ],
+   "to": [
+    -2,
+    4,
+    -4
+   ],
+   "state": "minecraft:enchanting_table"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -2
+   ],
+   "to": [
+    2,
+    4,
+    -2
+   ],
+   "state": "minecraft:lectern[facing=south,has_book=true]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -4
+   ],
+   "to": [
+    2,
+    4,
+    -4
+   ],
+   "state": "minecraft:lectern[facing=west,has_book=true]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    1
+   ],
+   "to": [
+    3,
+    4,
+    1
+   ],
+   "state": "minecraft:conduit"
+  },
+  {
+   "from": [
+    3,
+    3,
+    -1
+   ],
+   "to": [
+    4,
+    3,
+    -1
+   ],
+   "state": "minecraft:end_portal"
+  },
+  {
+   "from": [
+    5,
+    5,
+    -2
+   ],
+   "to": [
+    5,
+    5,
+    -2
+   ],
+   "state": "minecraft:end_gateway"
+  },
+  {
+   "from": [
+    5,
+    3,
+    1
+   ],
+   "to": [
+    7,
+    3,
+    3
+   ],
+   "state": "minecraft:iron_block"
+  },
+  {
+   "from": [
+    6,
+    4,
+    2
+   ],
+   "to": [
+    6,
+    4,
+    2
+   ],
+   "state": "minecraft:beacon"
+  },
+  {
+   "from": [
+    6,
+    6,
+    2
+   ],
+   "to": [
+    6,
+    6,
+    2
+   ],
+   "state": "minecraft:red_stained_glass"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "gamemode": "survival"
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "setblock 0 4 3 minecraft:decorated_pot{sherds:[\"minecraft:angler_pottery_sherd\",\"minecraft:archer_pottery_sherd\",\"minecraft:arms_up_pottery_sherd\",\"minecraft:skull_pottery_sherd\"]}",
+    "setblock 2 4 3 minecraft:decorated_pot[facing=east]{sherds:[\"minecraft:angler_pottery_sherd\",\"minecraft:archer_pottery_sherd\",\"minecraft:arms_up_pottery_sherd\",\"minecraft:skull_pottery_sherd\"]}",
+    "setblock 5 5 -2 minecraft:end_gateway{Age:1000L}"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "setblock -3 4 -1 minecraft:redstone_block"
+   ],
+   "server_block_event": {
+    "pos": [
+     -3,
+     4,
+     0
+    ],
+    "block": "minecraft:bell",
+    "type": 1,
+    "param": 4
+   }
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @p",
+  "fill -11 4 -9 11 14 15 minecraft:air",
+  "fill -11 3 -9 11 3 15 minecraft:air",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 22,
+   "screenshot": "pots"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 180,
+   "pitch": 22,
+   "screenshot": "table"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": -90,
+   "pitch": 18,
+   "screenshot": "east"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": -90,
+   "pitch": -20,
+   "screenshot": "beam"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 90,
+   "pitch": 8,
+   "screenshot": "bells"
+  },
+  {
+   "ticks": 63,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 90,
+   "pitch": 8,
+   "screenshot": "ring02"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90,
+   "pitch": 8,
+   "screenshot": "ring06"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 90,
+   "pitch": 8,
+   "screenshot": "ring12"
+  },
+  {
+   "ticks": 13,
+   "keys": "",
+   "yaw": 90,
+   "pitch": 8,
+   "screenshot": "ring25"
+  },
+  {
+   "ticks": 35,
+   "keys": "",
+   "yaw": 90,
+   "pitch": 8,
+   "screenshot": "ring60"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "yaw": 180,
+   "pitch": 22,
+   "screenshot": "table2"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 45,
+   "screenshot": "pots2"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": -90,
+   "pitch": 35,
+   "screenshot": "east2"
+  }
+ ]
+}

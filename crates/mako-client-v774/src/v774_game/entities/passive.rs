@@ -33,6 +33,11 @@ pub fn region_start() -> u16 {
     (banner_start() + BANNER_SLOTS as u16).div_ceil(COLUMNS) * COLUMNS
 }
 
+/// The first cell after the region.
+pub fn region_end() -> u16 {
+    region_start() + REGION_SLOTS
+}
+
 /// Whether the region fits in the sheet (it is switched off when other cells grew into it).
 pub fn region_fits() -> bool {
     usize::from(region_start() + REGION_SLOTS) <= usize::from(SHEET_SLOTS)
@@ -708,6 +713,11 @@ impl EntitiesV774Client {
         match &vehicle {
             Some(vehicle) => mako_render::v774::pose_vehicle(model, vehicle, mats),
             None => model.pose_parts(&pose, &look, mats),
+        }
+        if vehicle.is_some()
+            && let Some(opening) = mako_render::v774::hull_opening(model, mats)
+        {
+            mesh.push_water_mask(opening);
         }
         let layers = model.layers_of(&look);
         for layer in layers.as_slice() {

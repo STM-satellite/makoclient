@@ -90,8 +90,15 @@ const SPAWN_MAX_DISTANCE: f64 = 56.0;
 const DESPAWN_FAR: f64 = 128.0;
 const DESPAWN_NEAR: f64 = 32.0;
 const DESPAWN_CHANCE: f64 = 1.0 / 800.0;
+const BABY_ZOMBIE_EXPERIENCE: i32 = 12;
+const NIGHT_DARKENING: i32 = 11;
+const ANIMAL_LIGHT: i32 = 9;
 const HOSTILE_CAP: usize = 70;
 const PASSIVE_CAP: usize = 10;
+const IDLE_BEFORE_DESPAWN: u32 = 600;
+/// A kill counts as the player's this long after their last hit.
+const PLAYER_KILL_TICKS: u32 = 100;
+const RARE_DROP_CHANCE: f64 = 0.025;
 const SPAWN_EVERY: u64 = 20;
 const PACK_ATTEMPTS: usize = 4;
 const CHUNK_POPULATE_CHANCE: f64 = 0.1;
@@ -838,6 +845,10 @@ pub struct Mob {
     /// Ticks of invulnerability left after a hit.
     pub hurt_time: u32,
     last_damage: f32,
+    /// The age at which a player last hit it.
+    player_hit: Option<u32>,
+    /// Ticks a monster has had nothing to do with anyone near, for despawning.
+    idle: u32,
     /// Zero while alive; counts up to `DEATH_TICKS` once dead.
     pub death_time: u32,
     pub burning: u32,
@@ -943,6 +954,8 @@ impl Mob {
             target: None,
             provoked: false,
             persistent: false,
+            idle: 0,
+            player_hit: None,
             fall_distance: 0.0,
             sent_position: position,
             sent_velocity: [0.0; 3],
@@ -994,7 +1007,8 @@ impl Mob {
         let pitch = if event == SoundEvent::Step {
             1.0
         } else {
-            1.0 + (self.rng.unit() - self.rng.unit()) as f32 * 0.2
+            let base = if self.farm.is_baby() { 1.5 } else { 1.0 };
+            base + (self.rng.unit() - self.rng.unit()) as f32 * 0.2
         };
         let seed = (self.rng.unit() * 9.0e15) as i64;
         out.broadcast
@@ -1704,7 +1718,10 @@ impl Mobs {
                 Mob::new(0, MobKind::Pig, [0.0; 3], 0.0, 1),
             );
             let near = Self::nearest_player(players, mob.position);
-            let far = near.is_none_or(|(_, distance)| distance > DESPAWN_FAR);
+            // Animals never leave by distance; their chunks are not populated a second time.
+            let far = mob.kind.hostile()
+                && !mob.persistent
+                && near.is_none_or(|(_, distance)| distance > DESPAWN_FAR);
             let near_distance = near.map_or(f64::MAX, |(_, d)| d);
             let mut remove = false;
             if (far || (peaceful && mob.kind.hostile())) && !mob.is_dead() {
@@ -1712,14 +1729,19 @@ impl Mobs {
             } else if near_distance <= reach || mob.is_dead() {
                 remove = self.step_mob(&mut mob, ctx, players, sunny, out);
             }
-            if !remove
-                && mob.kind.hostile()
-                && !mob.persistent
-                && near_distance > DESPAWN_NEAR
-                && mob.age > 600
-                && self.rng().unit() < DESPAWN_CHANCE
-            {
-                remove = true;
+            if !remove && mob.kind.hostile() && !mob.persistent {
+                if near_distance <= DESPAWN_NEAR {
+                    mob.idle = 0;
+                } else {
+                    mob.idle = mob.idle.saturating_add(1);
+                    // In bright light the counter runs three times as fast, checked once a second.
+                    if (self.ticks + mob.id as u64).is_multiple_of(SPAWN_EVERY)
+                        && Self::brightly_lit(ctx, mob.position, sunny)
+                    {
+                        mob.idle = mob.idle.saturating_add(2 * SPAWN_EVERY as u32);
+                    }
+                    remove = mob.idle > IDLE_BEFORE_DESPAWN && self.rng().unit() < DESPAWN_CHANCE;
+                }
             }
             if remove {
                 dead_ids.push(mob.id);
@@ -1991,7 +2013,7 @@ impl Mobs {
                 // input is cut by 0.98: an acceleration of 0.98 * speed^2 on plain ground
                 // (the 0.216 / slip^3 factor is 1 there), which makes a zombie walk about 2.3
                 // blocks a second and a cow 1.7.
-                let input = mob.kind.speed() * fraction * 0.98;
+                let input = mob.speed() * fraction * 0.98;
                 let accel = if in_water || !mob.on_ground {
                     0.02 * input
                 } else {
@@ -2004,7 +2026,7 @@ impl Mobs {
         } else if let Some([forward, left]) = intent.strafe
             && !dead
         {
-            let speed = mob.kind.speed() * STRAFE_SPEED * 0.98;
+            let speed = mob.speed() * STRAFE_SPEED * 0.98;
             let accel = if in_water || !mob.on_ground {
                 0.02 * 0.98
             } else {
@@ -2106,7 +2128,7 @@ impl Mobs {
         if let Some(target) = intent.look_at {
             let eye = [
                 mob.position[0],
-                mob.position[1] + mob.kind.eye_height(),
+                mob.position[1] + mob.eye_height(),
                 mob.position[2],
             ];
             let dx = target[0] - eye[0];
@@ -2297,7 +2319,7 @@ impl Mobs {
             mob.look_ticks = 20 + (mob.rng.unit() * 20.0) as u32;
             mob.look_target = Some([
                 mob.position[0] + angle.cos() * 5.0,
-                mob.position[1] + mob.kind.eye_height(),
+                mob.position[1] + mob.eye_height(),
                 mob.position[2] + angle.sin() * 5.0,
             ]);
         }
@@ -2362,7 +2384,7 @@ impl Mobs {
     fn sees(mob: &Mob, ctx: &mut World, player: [f64; 3]) -> bool {
         let from = [
             mob.position[0],
-            mob.position[1] + mob.kind.eye_height(),
+            mob.position[1] + mob.eye_height(),
             mob.position[2],
         ];
         let to = [player[0], player[1] + PLAYER_EYE, player[2]];
@@ -2470,7 +2492,7 @@ impl Mobs {
         }
         let from = [
             mob.position[0],
-            mob.position[1] + mob.kind.eye_height() - 0.1,
+            mob.position[1] + mob.eye_height() - 0.1,
             mob.position[2],
         ];
         let mut direction = [aim[0] - from[0], aim[1] - from[1], aim[2] - from[2]];
@@ -2882,7 +2904,7 @@ impl Mobs {
                 speed: PANIC_SPEED,
             };
         }
-        mob.persistent = true;
+        mob.idle = 0;
         mob.farm.end_love();
         let died = mob.health <= 0.0;
         out.broadcast.extend(
@@ -2934,14 +2956,43 @@ impl Mobs {
     }
 
     fn drop_loot(&mut self, mob: &Mob, out: &mut MobOutput) {
-        if mob.farm.is_baby() {
+        if mob.farm.is_baby() && !mob.kind.hostile() {
             return;
         }
         let mut rng = Rng::new(mob.id as u64 ^ self.ticks.rotate_left(17));
+        let by_player = mob
+            .player_hit
+            .is_some_and(|hit| mob.age.saturating_sub(hit) <= PLAYER_KILL_TICKS);
+        let at = [mob.position[0], mob.position[1] + 0.3, mob.position[2]];
+        let rare = match mob.kind {
+            MobKind::Zombie if by_player && rng.unit() < RARE_DROP_CHANCE => {
+                let pick = ((rng.unit() * 3.0) as usize).min(2);
+                Some(
+                    [
+                        "minecraft:iron_ingot",
+                        "minecraft:carrot",
+                        "minecraft:potato",
+                    ][pick],
+                )
+            }
+            MobKind::Spider if by_player && rng.unit() < 1.0 / 3.0 => Some("minecraft:spider_eye"),
+            _ => None,
+        };
+        if let Some(name) = rare {
+            self.pending_loot.push(PendingLoot {
+                name: name.to_string(),
+                count: 1,
+                position: at,
+            });
+        }
         for (name, low, high) in mob.kind.loot() {
             let name = match *name {
                 "minecraft:white_wool" if mob.farm.sheared => continue,
                 "minecraft:white_wool" => mob.farm.wool(),
+                "minecraft:porkchop" if mob.burning > 0 => "minecraft:cooked_porkchop",
+                "minecraft:beef" if mob.burning > 0 => "minecraft:cooked_beef",
+                "minecraft:mutton" if mob.burning > 0 => "minecraft:cooked_mutton",
+                "minecraft:chicken" if mob.burning > 0 => "minecraft:cooked_chicken",
                 other => other,
             };
             let count = low + (rng.unit() * f64::from(high - low + 1)) as i32;
@@ -2952,10 +3003,17 @@ impl Mobs {
             self.pending_loot.push(PendingLoot {
                 name: name.to_string(),
                 count,
-                position: [mob.position[0], mob.position[1] + 0.3, mob.position[2]],
+                position: at,
             });
         }
-        let value = mob.kind.experience(&mut rng);
+        if !by_player {
+            return;
+        }
+        let value = if mob.kind.hostile() && mob.farm.is_baby() {
+            BABY_ZOMBIE_EXPERIENCE
+        } else {
+            mob.kind.experience(&mut rng)
+        };
         let orb = Orb {
             id: self.allocate(),
             position: [mob.position[0], mob.position[1] + 0.25, mob.position[2]],
@@ -3132,6 +3190,7 @@ impl Mobs {
             attacker.falling,
             attacker.sprinting,
         );
+        mob.player_hit = Some(mob.age);
         let (applied, _) = self.damage_mob(
             &mut mob,
             damage,
@@ -3298,18 +3357,14 @@ impl Mobs {
 
     /// Light from blocks near a cell, as far as torches and the like reach (level 14 or 15 light
     /// is over 7 within 7 or 8 blocks).
-    fn block_lit(ctx: &mut World, x: i32, y: i32, z: i32) -> bool {
-        Self::lit(ctx, x, y, z, 8)
-    }
-
     fn lit(ctx: &mut World, x: i32, y: i32, z: i32, least: i32) -> bool {
-        for dx in -7..=7_i32 {
-            for dy in -7..=7_i32 {
-                for dz in -7..=7_i32 {
+        let reach = (15 - least).max(0);
+        for dx in -reach..=reach {
+            let across = reach - dx.abs();
+            for dy in -across..=across {
+                let along = across - dy.abs();
+                for dz in -along..=along {
                     let distance = dx.abs() + dy.abs() + dz.abs();
-                    if distance > 7 {
-                        continue;
-                    }
                     let Some(state) = ctx.world.block(x + dx, y + dy, z + dz) else {
                         continue;
                     };
@@ -3341,6 +3396,20 @@ impl Mobs {
         false
     }
 
+    /// Sky light in a cell, 0 to 15. Open sky needs no light run.
+    fn sky_light(ctx: &mut World, x: i32, y: i32, z: i32) -> i32 {
+        if Self::sky_exposed(ctx, x, y - 1, z) {
+            return 15;
+        }
+        i32::from(ctx.world.sky_light(x, y, z))
+    }
+
+    /// Light above 12 where a monster stands: open sky by day, or a strong lamp.
+    fn brightly_lit(ctx: &mut World, position: [f64; 3], sunny: bool) -> bool {
+        let [x, y, z] = position.map(|v| v.floor() as i32);
+        sunny && Self::sky_exposed(ctx, x, y - 1, z) || Self::lit(ctx, x, y, z, 13)
+    }
+
     /// Whether `kind` may spawn at the feet position `at`.
     fn can_spawn(
         &mut self,
@@ -3370,22 +3439,25 @@ impl Mobs {
         {
             return false;
         }
-        let exposed = Self::sky_exposed(ctx, x, y + 1, z);
         if kind.hostile() {
-            if is_water(ctx.blocks, below) {
-                return false;
-            }
             let Some(time) = time_of_day else {
                 return false;
             };
-            if exposed && !is_night(time) {
+            if is_water(ctx.blocks, below) {
                 return false;
             }
-            !Self::block_lit(ctx, x, y, z)
+            // Two random thresholds (behaviour notes): the raw sky light, then the sky light
+            // as the hour dims it. Any block light at all forbids a monster.
+            let sky = Self::sky_light(ctx, x, y, z);
+            if sky > (self.rng().unit() * 32.0) as i32 || Self::lit(ctx, x, y, z, 1) {
+                return false;
+            }
+            let dimmed = sky - if is_night(time) { NIGHT_DARKENING } else { 0 };
+            dimmed <= (self.rng().unit() * 8.0) as i32
         } else {
             ctx.blocks.short_name(below) == Some("grass_block")
-                && exposed
-                && time_of_day.is_none_or(|time| !is_night(time))
+                && (Self::sky_light(ctx, x, y, z) >= ANIMAL_LIGHT
+                    || Self::lit(ctx, x, y, z, ANIMAL_LIGHT))
         }
     }
 
@@ -3407,7 +3479,13 @@ impl Mobs {
         let want = want.min(high);
         let mut spawned = 0;
         for attempt in 0..want * 3 {
-            if spawned >= want || self.list.len() >= MAX_MOBS {
+            // Animals are kept for good, so they leave room for monsters.
+            let room = if kind.hostile() {
+                MAX_MOBS
+            } else {
+                MAX_MOBS - HOSTILE_CAP
+            };
+            if spawned >= want || self.list.len() >= room {
                 break;
             }
             let spread = if attempt == 0 { 0.0 } else { 5.0 };
@@ -3434,7 +3512,10 @@ impl Mobs {
             } else {
                 0
             };
-            let baby = !kind.hostile() && spawned > 0 && Husbandry::wild_baby(self.rng().unit());
+            let baby = match kind {
+                MobKind::Zombie => Husbandry::wild_baby(self.rng().unit()),
+                _ => !kind.hostile() && spawned > 0 && Husbandry::wild_baby(self.rng().unit()),
+            };
             let farm = Husbandry::wild(colour, baby);
             out.broadcast
                 .extend(self.spawn_with(kind, at, yaw, farm, false));
@@ -3864,6 +3945,29 @@ mod tests {
     }
 
     #[test]
+    fn a_baby_zombie_is_small_fast_stays_small_and_gives_twelve_experience() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Zombie, [0.5, ground, 0.5], 0.0);
+        mobs.list[0].farm = Husbandry::wild(0, true);
+        let baby = &mobs.list[0];
+        assert_eq!(baby.size(), (0.3, 0.975));
+        assert_eq!(baby.eye_height(), 0.93);
+        assert!((baby.speed() - 0.345).abs() < 1e-9);
+        let grown = baby.farm.growth;
+        let players = [player([0.5, ground, 30.0])];
+        let mut out = MobOutput::default();
+        fx.tick(&mut mobs, &players, 18000, &mut out);
+        assert_eq!(mobs.list[0].farm.growth, grown, "never grows up");
+        let mut swing = attacker(100);
+        swing.position[1] = ground;
+        let (applied, _) = mobs.player_attack(id, swing, 30.0, 1.6, &fx.items);
+        assert!(applied);
+        assert_eq!(mobs.orbs[0].value, 12);
+    }
+
+    #[test]
     fn a_kill_follows_the_real_servers_packet_order_and_drops_loot_and_experience() {
         let mut fx = Fixture::new();
         let ground = fx.surface();
@@ -3930,6 +4034,22 @@ mod tests {
         }
         let pork = i32::from(fx.items.index("minecraft:porkchop").unwrap());
         assert_eq!(got.keys().copied().collect::<Vec<_>>(), vec![pork]);
+    }
+
+    #[test]
+    fn experience_needs_a_players_hit_and_burning_cooks_the_meat() {
+        let fx = Fixture::new();
+        let mut mobs = quiet();
+        mobs.spawn(MobKind::Pig, [0.5, 70.0, 0.5], 0.0);
+        mobs.spawn(MobKind::Cow, [3.5, 70.0, 0.5], 0.0);
+        let mut pig = mobs.list[0].clone();
+        pig.burning = 20;
+        mobs.drop_loot(&pig, &mut MobOutput::default());
+        assert_eq!(mobs.orb_count(), 0, "no player touched it");
+        assert_eq!(mobs.pending_loot[0].name, "minecraft:cooked_porkchop");
+        let id = mobs.list[1].id;
+        mobs.player_attack(id, attacker(100), 30.0, 1.6, &fx.items);
+        assert_eq!(mobs.orb_count(), 1);
     }
 
     #[test]
@@ -4088,6 +4208,37 @@ mod tests {
                 assert!((dx * dx + dz * dz).sqrt() >= SPAWN_MIN_DISTANCE - 1.0e-9);
             }
         }
+    }
+
+    #[test]
+    fn a_small_roof_in_daylight_is_too_bright_for_monsters_and_a_closed_room_is_dark() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface() as i32;
+        let mut mobs = quiet();
+        let mut ctx = World {
+            world: &mut fx.world,
+            blocks: &fx.blocks,
+            items: &fx.items,
+            physics: &fx.physics,
+        };
+        ctx.world.set_block(8, ground + 3, 8, 1);
+        assert!(Mobs::sky_light(&mut ctx, 8, ground, 8) >= 13);
+        let at = [8.5, f64::from(ground), 8.5];
+        for _ in 0..200 {
+            assert!(!mobs.can_spawn(&mut ctx, MobKind::Zombie, at, Some(6000)));
+        }
+        for dx in -2..=2 {
+            for dz in -2..=2 {
+                for dy in 0..=3 {
+                    let wall = dx == -2 || dx == 2 || dz == -2 || dz == 2 || dy == 3;
+                    if wall {
+                        ctx.world.set_block(8 + dx, ground + dy, 8 + dz, 1);
+                    }
+                }
+            }
+        }
+        assert_eq!(Mobs::sky_light(&mut ctx, 8, ground, 8), 0);
+        assert!(mobs.can_spawn(&mut ctx, MobKind::Zombie, at, Some(6000)));
     }
 
     #[test]
@@ -4837,6 +4988,26 @@ mod tests {
         fx.tick(&mut mobs, &players, 6000, &mut out);
         assert!(mobs.get(a).is_none());
         assert!(ids(&out.broadcast).contains(&RemoveEntities::ID));
+    }
+
+    #[test]
+    fn far_animals_stay_and_an_idle_monster_leaves_in_time() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (pig, _) = mobs.spawn(MobKind::Pig, [200.5, ground, 0.5], 0.0);
+        let (zombie, _) = mobs.spawn(MobKind::Zombie, [60.5, ground, 0.5], 0.0);
+        let players = [player([0.5, ground, 0.5])];
+        let mut out = MobOutput::default();
+        for _ in 0..500 {
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+        }
+        assert!(mobs.get(zombie).is_some(), "not idle long enough");
+        for _ in 0..8000 {
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+        }
+        assert!(mobs.get(zombie).is_none());
+        assert!(mobs.get(pig).is_some());
     }
 
     #[test]

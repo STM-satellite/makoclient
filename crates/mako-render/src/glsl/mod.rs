@@ -1144,16 +1144,6 @@ impl GlslPipeline {
             shape.blend = blend;
             shape
         };
-        let sky_basic = sky_basic
-            .map(|program| {
-                let shapes = [
-                    sky(Adapter::SkyPlane, None),
-                    sky(Adapter::SkyGlow, blend),
-                    sky(Adapter::SkyStar, blend),
-                ];
-                builder.gbuffers(program, Stage::Early, &[Source::White], &shapes)
-            })
-            .transpose()?;
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::SrcAlpha,
@@ -1162,6 +1152,16 @@ impl GlslPipeline {
             },
             alpha: wgpu::BlendComponent::OVER,
         };
+        let sky_basic = sky_basic
+            .map(|program| {
+                let shapes = [
+                    sky(Adapter::SkyPlane, None),
+                    sky(Adapter::SkyGlow, blend),
+                    sky(Adapter::SkyStar, Some(additive)),
+                ];
+                builder.gbuffers(program, Stage::Early, &[Source::White], &shapes)
+            })
+            .transpose()?;
         let sky_textured = sky_textured
             .map(|program| {
                 let shapes = [sky(Adapter::SkyBody, Some(additive))];

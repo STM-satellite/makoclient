@@ -1,0 +1,321 @@
+{
+ "name": "s10_creative_search",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 30.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 46,
+   "keys": "",
+   "screenshot": "q1"
+  },
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "q2"
+  },
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "q3"
+  },
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "q4"
+  },
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "q5"
+  },
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "q6"
+  },
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "q7"
+  },
+  {
+   "ticks": 18,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "mouse": "press",
+    "x": 182,
+    "y": -14
+   }
+  },
+  {
+   "tick": 22,
+   "ui": {
+    "mouse": "release",
+    "x": 182,
+    "y": -14
+   }
+  },
+  {
+   "tick": 28,
+   "ui": {
+    "text": "chirp"
+   }
+  },
+  {
+   "tick": 36,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 48,
+   "ui": {
+    "press": [
+     259,
+     259,
+     259,
+     259,
+     259
+    ],
+    "lift": [
+     259
+    ]
+   }
+  },
+  {
+   "tick": 54,
+   "ui": {
+    "text": "c418 - ch"
+   }
+  },
+  {
+   "tick": 62,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 74,
+   "ui": {
+    "press": [
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259
+    ],
+    "lift": [
+     259
+    ]
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "text": "when on head"
+   }
+  },
+  {
+   "tick": 88,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "press": [
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259
+    ],
+    "lift": [
+     259
+    ]
+   }
+  },
+  {
+   "tick": 106,
+   "ui": {
+    "text": "combat"
+   }
+  },
+  {
+   "tick": 114,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 126,
+   "ui": {
+    "press": [
+     259,
+     259,
+     259,
+     259,
+     259,
+     259
+    ],
+    "lift": [
+     259
+    ]
+   }
+  },
+  {
+   "tick": 132,
+   "ui": {
+    "text": "main hand"
+   }
+  },
+  {
+   "tick": 140,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 152,
+   "ui": {
+    "press": [
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259
+    ],
+    "lift": [
+     259
+    ]
+   }
+  },
+  {
+   "tick": 158,
+   "ui": {
+    "text": "lena raine"
+   }
+  },
+  {
+   "tick": 166,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 178,
+   "ui": {
+    "press": [
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259
+    ],
+    "lift": [
+     259
+    ]
+   }
+  },
+  {
+   "tick": 184,
+   "ui": {
+    "text": "no effects"
+   }
+  },
+  {
+   "tick": 192,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 204,
+   "ui": {
+    "press": [
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259
+    ],
+    "lift": [
+     259
+    ]
+   }
+  }
+ ],
+ "tooltips": false,
+ "creative": true
+}

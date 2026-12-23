@@ -1,0 +1,144 @@
+{
+ "scenario": "own_animate",
+ "version": "1.21.11",
+ "traffic": [
+  {
+   "dir": "clientbound",
+   "name": "minecraft:animate",
+   "tick": 5,
+   "wire": "0100"
+  },
+  {
+   "dir": "serverbound",
+   "name": "minecraft:swing",
+   "tick": 5,
+   "wire": "00"
+  },
+  {
+   "dir": "clientbound",
+   "name": "minecraft:animate",
+   "tick": 12,
+   "wire": "0103"
+  },
+  {
+   "dir": "serverbound",
+   "name": "minecraft:swing",
+   "tick": 12,
+   "wire": "01"
+  },
+  {
+   "dir": "clientbound",
+   "name": "minecraft:animate",
+   "tick": 20,
+   "wire": "0100"
+  },
+  {
+   "dir": "serverbound",
+   "name": "minecraft:swing",
+   "tick": 20,
+   "wire": "00"
+  },
+  {
+   "dir": "clientbound",
+   "name": "minecraft:animate",
+   "tick": 21,
+   "wire": "0100"
+  },
+  {
+   "dir": "serverbound",
+   "name": "minecraft:swing",
+   "tick": 21,
+   "wire": "00"
+  },
+  {
+   "dir": "serverbound",
+   "name": "minecraft:swing",
+   "tick": 30,
+   "wire": "00"
+  },
+  {
+   "dir": "clientbound",
+   "name": "minecraft:animate",
+   "tick": 45,
+   "wire": "0100"
+  },
+  {
+   "dir": "serverbound",
+   "name": "minecraft:swing",
+   "tick": 45,
+   "wire": "00"
+  },
+  {
+   "dir": "clientbound",
+   "name": "minecraft:animate",
+   "tick": 60,
+   "wire": "0100"
+  },
+  {
+   "dir": "serverbound",
+   "name": "minecraft:swing",
+   "tick": 60,
+   "wire": "00"
+  },
+  {
+   "dir": "clientbound",
+   "name": "minecraft:animate",
+   "tick": 61,
+   "wire": "0100"
+  },
+  {
+   "dir": "serverbound",
+   "name": "minecraft:swing",
+   "tick": 61,
+   "wire": "00"
+  },
+  {
+   "dir": "clientbound",
+   "name": "minecraft:animate",
+   "tick": 62,
+   "wire": "0100"
+  },
+  {
+   "dir": "serverbound",
+   "name": "minecraft:swing",
+   "tick": 62,
+   "wire": "00"
+  },
+  {
+   "dir": "clientbound",
+   "name": "minecraft:animate",
+   "tick": 63,
+   "wire": "0103"
+  },
+  {
+   "dir": "serverbound",
+   "name": "minecraft:swing",
+   "tick": 63,
+   "wire": "01"
+  },
+  {
+   "dir": "clientbound",
+   "name": "minecraft:animate",
+   "tick": 80,
+   "wire": "0100"
+  },
+  {
+   "dir": "serverbound",
+   "name": "minecraft:swing",
+   "tick": 80,
+   "wire": "00"
+  },
+  {
+   "dir": "clientbound",
+   "name": "minecraft:animate",
+   "tick": 81,
+   "wire": "0103"
+  },
+  {
+   "dir": "serverbound",
+   "name": "minecraft:swing",
+   "tick": 81,
+   "wire": "01"
+  }
+ ]
+}

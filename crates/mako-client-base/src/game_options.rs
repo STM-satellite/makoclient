@@ -409,6 +409,9 @@ pub struct GameOptions {
     pub gui_scale: u8,
     pub fullscreen: bool,
     pub fullscreen_mode: FullscreenMode,
+    /// 1.21.11 "Fullscreen Resolution": a video mode as `WxH@Hz:bits`, `None` for
+    /// "Current".
+    pub fullscreen_resolution: Option<String>,
     pub gamma: f32,
     pub sensitivity: f32,
     pub invert_mouse: bool,
@@ -428,6 +431,7 @@ pub struct GameOptions {
     pub force_unicode_font: bool,
     pub record_packets: bool,
     pub own_name_tag: bool,
+    pub hat_replaces_helmet: bool,
     pub chat_visibility: ChatVisibility,
     pub chat_colors: bool,
     pub chat_links: bool,
@@ -439,11 +443,15 @@ pub struct GameOptions {
     pub chat_height_unfocused: f32,
     pub reduced_debug_info: bool,
     pub advanced_item_tooltips: bool,
+    /// F3+P: the game pauses when its window loses focus.
+    pub pause_on_lost_focus: bool,
     pub skin_parts: u8,
     pub keys: KeyBinds,
     pub last_server: String,
     /// Options only the 1.21.11 client has, under their vanilla keys.
     pub modern: crate::v774_settings::ModernOptions,
+    /// The 1.21.11 client's `soundDevice`, empty for the system's default.
+    pub sound_device: String,
     extra: Vec<(String, String)>,
 }
 
@@ -465,6 +473,7 @@ impl Default for GameOptions {
             gui_scale: 0,
             fullscreen: false,
             fullscreen_mode: FullscreenMode::Borderless,
+            fullscreen_resolution: None,
             gamma: 0.0,
             sensitivity: 0.5,
             invert_mouse: false,
@@ -484,6 +493,7 @@ impl Default for GameOptions {
             force_unicode_font: false,
             record_packets: false,
             own_name_tag: true,
+            hat_replaces_helmet: true,
             chat_visibility: ChatVisibility::Shown,
             chat_colors: true,
             chat_links: true,
@@ -495,10 +505,12 @@ impl Default for GameOptions {
             chat_height_unfocused: 0.44366196,
             reduced_debug_info: false,
             advanced_item_tooltips: false,
+            pause_on_lost_focus: true,
             skin_parts: 0x7f,
             keys: KeyBinds::default(),
             last_server: String::new(),
             modern: crate::v774_settings::ModernOptions::default(),
+            sound_device: String::new(),
             extra: Vec::new(),
         }
     }
@@ -603,6 +615,7 @@ impl GameOptions {
         self.inactivity_fps = defaults.inactivity_fps;
         self.fullscreen = defaults.fullscreen;
         self.fullscreen_mode = defaults.fullscreen_mode;
+        self.fullscreen_resolution = defaults.fullscreen_resolution.clone();
         self.fancy_graphics = defaults.fancy_graphics;
         self.smooth_lighting = defaults.smooth_lighting;
         self.clouds = defaults.clouds;
@@ -1087,6 +1100,8 @@ impl GameOptions {
                     self.sensitivity = v;
                 }
             }
+            // Written with quotes (`1.21.11-audio-device`).
+            "soundDevice" => self.sound_device = value.trim().trim_matches('"').to_string(),
             "guiScale" => {
                 if let Some(v) = value.trim().parse::<u8>().ok().filter(|v| *v < GUI_SCALES) {
                     self.gui_scale = v;
@@ -1116,6 +1131,10 @@ impl GameOptions {
                 if let Some(v) = parse_bool(value) {
                     self.fullscreen = v;
                 }
+            }
+            "fullscreenResolution" => {
+                let value = value.trim();
+                self.fullscreen_resolution = (!value.is_empty()).then(|| value.to_string());
             }
             "resourcePacks" => {
                 if let Ok(names) = serde_json::from_str::<Vec<String>>(value) {
@@ -1219,6 +1238,11 @@ impl GameOptions {
                     self.own_name_tag = v;
                 }
             }
+            "makoHatOverHelmet" => {
+                if let Some(v) = parse_bool(value) {
+                    self.hat_replaces_helmet = v;
+                }
+            }
             "chatVisibility" => {
                 if let Some(v) = value
                     .trim()
@@ -1272,6 +1296,11 @@ impl GameOptions {
             "reducedDebugInfo" => {
                 if let Some(v) = parse_bool(value) {
                     self.reduced_debug_info = v;
+                }
+            }
+            "pauseOnLostFocus" => {
+                if let Some(v) = parse_bool(value) {
+                    self.pause_on_lost_focus = v;
                 }
             }
             "advancedItemTooltips" => {
@@ -1331,8 +1360,14 @@ impl GameOptions {
             self.inactivity_fps.as_str().to_string(),
         );
         line("guiScale", self.gui_scale.to_string());
+        if !self.sound_device.is_empty() {
+            line("soundDevice", format!("\"{}\"", self.sound_device));
+        }
         line("fullscreen", self.fullscreen.to_string());
         line("fullscreenMode", self.fullscreen_mode.as_str().to_string());
+        if let Some(mode) = &self.fullscreen_resolution {
+            line("fullscreenResolution", mode.clone());
+        }
         line("gamma", format!("{}", self.gamma));
         line("mouseSensitivity", format!("{}", self.sensitivity));
         line("invertYMouse", self.invert_mouse.to_string());
@@ -1355,6 +1390,7 @@ impl GameOptions {
         line("forceUnicodeFont", self.force_unicode_font.to_string());
         line("makoRecordPackets", self.record_packets.to_string());
         line("makoOwnNameTag", self.own_name_tag.to_string());
+        line("makoHatOverHelmet", self.hat_replaces_helmet.to_string());
         line("chatVisibility", (self.chat_visibility as u8).to_string());
         line("chatColors", self.chat_colors.to_string());
         line("chatLinks", self.chat_links.to_string());
@@ -1368,6 +1404,7 @@ impl GameOptions {
             format!("{}", self.chat_height_unfocused),
         );
         line("reducedDebugInfo", self.reduced_debug_info.to_string());
+        line("pauseOnLostFocus", self.pause_on_lost_focus.to_string());
         line(
             "advancedItemTooltips",
             self.advanced_item_tooltips.to_string(),
@@ -1442,6 +1479,18 @@ mod tests {
     use winit::keyboard::KeyCode;
 
     use super::*;
+
+    /// The lines the real client writes (`1.21.11-audio-device`): the name in quotes.
+    #[test]
+    fn the_sound_device_is_read_and_written_like_the_real_client() {
+        let mut options = GameOptions::default();
+        assert!(!options.to_text().contains("soundDevice"));
+        options.apply_lines("soundDevice:\"No Output\"");
+        assert_eq!(options.sound_device, "No Output");
+        assert!(options.to_text().contains("soundDevice:\"No Output\"\n"));
+        options.apply_lines("soundDevice:\"\"");
+        assert_eq!(options.sound_device, "");
+    }
     use crate::keybinds::Bind;
 
     #[test]
@@ -1492,6 +1541,7 @@ mod tests {
             inactivity_fps: InactivityFps::Minimized,
             gui_scale: 2,
             fullscreen: true,
+            fullscreen_resolution: Some("1920x1080@60:24".to_string()),
             fancy_graphics: false,
             clouds: Clouds::Off,
             gamma: 0.25,
@@ -1812,6 +1862,14 @@ mod tests {
     }
 
     #[test]
+    fn hats_replace_helmets_unless_an_old_file_or_the_player_says_otherwise() {
+        assert!(GameOptions::default().hat_replaces_helmet);
+        assert!(GameOptions::parse("fov:70\nmakoOwnNameTag:false\n").hat_replaces_helmet);
+        assert!(!GameOptions::parse("makoHatOverHelmet:false\n").hat_replaces_helmet);
+        assert!(GameOptions::parse("makoHatOverHelmet:maybe\n").hat_replaces_helmet);
+    }
+
+    #[test]
     fn new_keys_round_trip_with_vanilla_formats() {
         let options = GameOptions {
             fancy_graphics: false,
@@ -1826,6 +1884,7 @@ mod tests {
             force_unicode_font: true,
             record_packets: true,
             own_name_tag: false,
+            hat_replaces_helmet: false,
             chat_visibility: ChatVisibility::CommandsOnly,
             chat_colors: false,
             chat_links: false,
@@ -1851,6 +1910,7 @@ mod tests {
         assert!(text.contains("lang:cs_CZ\n"));
         assert!(text.contains("forceUnicodeFont:true\n"));
         assert!(text.contains("makoOwnNameTag:false\n"));
+        assert!(text.contains("makoHatOverHelmet:false\n"));
         assert!(text.contains("makoRecordPackets:true\n"));
         assert!(text.contains("chatVisibility:1\n"));
         assert!(text.contains("chatColors:false\n"));

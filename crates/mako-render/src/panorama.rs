@@ -2,7 +2,9 @@ use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
 use mako_assets::Image;
 
-use crate::blur::BackgroundBlur;
+use crate::blur::{BackgroundBlur, BlurLook, BlurPipelines};
+use crate::deferred::Deferred;
+use crate::queue_gate::GatedQueue;
 
 const FACE_COUNT: usize = 6;
 const VERTICES_PER_FACE: u32 = 6;
@@ -12,6 +14,10 @@ const FAR: f32 = 10.0;
 const YAW_DEGREES_PER_SECOND: f64 = 2.0;
 const PITCH_PERIOD_SECONDS: f64 = 60.0;
 const PITCH_MAX_DEGREES: f64 = 40.0;
+// The 1.21.11 look: a level turn at the same speed, fitted to real frames (run 50950958163,
+// within 1 of 255 on average with the menu blur and darkening on top).
+const PLAIN_FOV_Y_DEGREES: f32 = 85.0;
+const PLAIN_PITCH_DEGREES: f32 = 10.0;
 
 pub fn yaw_degrees(seconds: f64) -> f32 {
     -((seconds * YAW_DEGREES_PER_SECOND) % 360.0) as f32
@@ -23,10 +29,19 @@ pub fn pitch_degrees(seconds: f64) -> f32 {
 }
 
 pub fn view_proj(seconds: f64, aspect: f32) -> Mat4 {
+    looking(seconds, pitch_degrees(seconds), FOV_Y_DEGREES, aspect)
+}
+
+/// The view of the 1.21.11 panorama behind the loading screen.
+pub fn plain_view_proj(seconds: f64, aspect: f32) -> Mat4 {
+    looking(seconds, PLAIN_PITCH_DEGREES, PLAIN_FOV_Y_DEGREES, aspect)
+}
+
+fn looking(seconds: f64, pitch_down: f32, fov_y: f32, aspect: f32) -> Mat4 {
     let yaw = yaw_degrees(seconds).to_radians();
-    let pitch = -pitch_degrees(seconds).to_radians();
+    let pitch = -pitch_down.to_radians();
     let view = Mat4::from_rotation_x(-pitch) * Mat4::from_rotation_y(-yaw);
-    Mat4::perspective_rh(FOV_Y_DEGREES.to_radians(), aspect.max(0.01), NEAR, FAR) * view
+    Mat4::perspective_rh(fov_y.to_radians(), aspect.max(0.01), NEAR, FAR) * view
 }
 
 #[repr(C)]
@@ -142,6 +157,11 @@ fn face_texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image) -> wg
     texture.create_view(&Default::default())
 }
 
+struct Pipelines {
+    cube: wgpu::RenderPipeline,
+    overlay: wgpu::RenderPipeline,
+}
+
 pub struct PanoramaRenderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -151,8 +171,8 @@ pub struct PanoramaRenderer {
     uniform: wgpu::Buffer,
     vertices: wgpu::Buffer,
     groups: Option<[wgpu::BindGroup; FACE_COUNT]>,
-    cube: wgpu::RenderPipeline,
-    overlay: wgpu::RenderPipeline,
+    pipelines: Deferred<Pipelines>,
+    blur_pipelines: Deferred<BlurPipelines>,
     blur: Option<BackgroundBlur>,
 }
 
@@ -214,71 +234,78 @@ impl PanoramaRenderer {
                 },
             ],
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("panorama.wgsl"));
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("panorama"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let cube = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("panorama cube"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: VERTEX_SIZE,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
-                })],
-            },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: color_format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let overlay_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("panorama overlay"),
-            bind_group_layouts: &[],
-            immediate_size: 0,
-        });
-        let overlay = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("panorama overlay"),
-            layout: Some(&overlay_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("overlay_vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("overlay_fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: color_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipelines = {
+            let device = device.clone();
+            Deferred::now(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("panorama.wgsl"));
+                let cube = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("panorama cube"),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(wgpu::VertexBufferLayout {
+                            array_stride: VERTEX_SIZE,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
+                        })],
+                    },
+                    primitive: Default::default(),
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: color_format,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                });
+                let overlay_layout =
+                    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some("panorama overlay"),
+                        bind_group_layouts: &[],
+                        immediate_size: 0,
+                    });
+                let overlay = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("panorama overlay"),
+                    layout: Some(&overlay_layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("overlay_vs"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    primitive: Default::default(),
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some("overlay_fs"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: color_format,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                });
+                Pipelines { cube, overlay }
+            })
+        };
         Self {
             device: device.clone(),
             queue: queue.clone(),
@@ -288,8 +315,11 @@ impl PanoramaRenderer {
             uniform,
             vertices,
             groups: None,
-            cube,
-            overlay,
+            pipelines,
+            blur_pipelines: {
+                let device = device.clone();
+                Deferred::now(move || BlurPipelines::new(&device, color_format, true))
+            },
             blur: None,
         }
     }
@@ -331,12 +361,29 @@ impl PanoramaRenderer {
         output: &wgpu::TextureView,
         size: (u32, u32),
         view_proj: &Mat4,
+        plain: bool,
+        queue: &GatedQueue,
     ) {
         if self.groups.is_none() {
             return;
         }
         if self.blur.as_ref().is_none_or(|blur| blur.size() != size) {
-            self.blur = Some(BackgroundBlur::new(&self.device, self.format, size, true));
+            self.blur = Some(BackgroundBlur::new(
+                &self.device,
+                self.format,
+                size,
+                self.blur_pipelines.clone(),
+            ));
+        }
+        if let Some(blur) = self.blur.as_mut() {
+            blur.set_look(
+                queue,
+                if plain {
+                    BlurLook::MENU
+                } else {
+                    BlurLook::default()
+                },
+            );
         }
         let Some(blur) = self.blur.as_ref() else {
             return;
@@ -363,7 +410,7 @@ impl PanoramaRenderer {
                 })],
                 ..Default::default()
             });
-            pass.set_pipeline(&self.cube);
+            pass.set_pipeline(&self.pipelines.cube);
             pass.set_vertex_buffer(0, self.vertices.slice(..));
             for (face, group) in groups.iter().enumerate() {
                 let start = face as u32 * VERTICES_PER_FACE;
@@ -372,6 +419,10 @@ impl PanoramaRenderer {
             }
         }
         blur.draw(encoder, output, true, false);
+        // The 1.21.11 screen darkens the panorama itself, with its menu background texture.
+        if plain {
+            return;
+        }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("panorama overlay"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -385,7 +436,7 @@ impl PanoramaRenderer {
             })],
             ..Default::default()
         });
-        pass.set_pipeline(&self.overlay);
+        pass.set_pipeline(&self.pipelines.overlay);
         pass.draw(0..3, 0..1);
     }
 }
@@ -495,9 +546,24 @@ mod tests {
             view_formats: &[],
         });
         let view = target.create_view(&Default::default());
+        let gated = GatedQueue::new(queue.clone(), Default::default());
         let mut encoder = device.create_command_encoder(&Default::default());
-        panorama.draw(&mut encoder, &view, (64, 48), &view_proj(7.0, 64.0 / 48.0));
-        panorama.draw(&mut encoder, &view, (64, 48), &view_proj(8.0, 64.0 / 48.0));
+        panorama.draw(
+            &mut encoder,
+            &view,
+            (64, 48),
+            &view_proj(7.0, 64.0 / 48.0),
+            false,
+            &gated,
+        );
+        panorama.draw(
+            &mut encoder,
+            &view,
+            (64, 48),
+            &plain_view_proj(8.0, 64.0 / 48.0),
+            true,
+            &gated,
+        );
         queue.submit(Some(encoder.finish()));
     }
 }

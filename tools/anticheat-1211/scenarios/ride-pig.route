@@ -1,0 +1,28 @@
+# Ride a saddled pig steered with a carrot on a stick: walk, turn and back up.
+# expect-log: steering mount on
+# The mount stands still until the rider sits: docs/anticheat-testing.md, "Mounting a moving mount".
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /kill @e[type=minecraft:pig]
+3
+chat /give Bot minecraft:carrot_on_a_stick 1
+3
+chat /tp Bot 200.5 67 -140.5 -90 0
+30
+chat /summon minecraft:pig 200.5 67 -140.5 {attributes:[{id:"minecraft:movement_speed",base:0.0d}],equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+10
+chat /ride Bot mount @e[type=minecraft:pig,limit=1,sort=nearest]
+5
+chat /attribute @e[type=minecraft:pig,limit=1,sort=nearest] minecraft:movement_speed base set 0.25
+25
+20
+100 forward
+20
+30 forward left
+30 forward right
+20 back
+40
+chat /kill @e[type=minecraft:pig]
+20

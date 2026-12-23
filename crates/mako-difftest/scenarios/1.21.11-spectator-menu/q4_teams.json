@@ -1,0 +1,572 @@
+{
+ "name": "q4_teams",
+ "spectator": true,
+ "spectator_state": true,
+ "all_packets": true,
+ "wire": true,
+ "tab_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 8.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    80,
+    3,
+    90
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "team add red",
+    "team add blue",
+    "team add empty",
+    "team add plain",
+    "team add zeta",
+    "team add Alpha",
+    "team add m1",
+    "team add specs",
+    "team add green",
+    "team add k",
+    "team modify red color red",
+    "team modify blue color aqua",
+    "team modify zeta color yellow",
+    "team modify Alpha color black",
+    "team modify m1 color white",
+    "team modify green color dark_green",
+    "team modify specs color gold"
+   ]
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Bob",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "carol",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "alice",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Dave",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "mallory",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Zed",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "anna",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "AAron",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "_under",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "9nine",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "bob2",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Z_z",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "eve",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Frank",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "yuri",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Xavier",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "oscar",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Peggy",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "trent",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Victor",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Bob 10 4 20",
+    "tp carol 12 4 22",
+    "tp alice 14 4 24",
+    "tp Dave 16 4 26",
+    "tp mallory 18 4 28",
+    "tp Zed 20 4 30",
+    "tp anna 22 4 32",
+    "tp AAron 24 4 34",
+    "tp _under 26 4 36",
+    "tp 9nine 28 4 38",
+    "tp bob2 30 4 40",
+    "tp Z_z 32 4 42",
+    "tp eve 34 4 44",
+    "tp Frank 36 4 46",
+    "tp yuri 38 4 48",
+    "tp Xavier 40 4 50",
+    "tp oscar 42 4 52",
+    "tp Peggy 44 4 54",
+    "tp trent 46 4 56",
+    "tp Victor 48 4 58"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "gamemode spectator alice",
+    "gamemode spectator eve",
+    "team join red Bob",
+    "team join red carol",
+    "team join red anna",
+    "team join red AAron",
+    "team join blue Dave",
+    "team join blue alice",
+    "team join plain mallory",
+    "team join zeta Zed",
+    "team join Alpha _under",
+    "team join m1 9nine",
+    "team join specs eve",
+    "team join green bob2",
+    "team join k Z_z",
+    "team join k Frank"
+   ]
+  },
+  {
+   "tick": 30,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 36,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 42,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 50,
+   "ui": {
+    "press": [
+     56
+    ],
+    "lift": [
+     56
+    ]
+   }
+  },
+  {
+   "tick": 56,
+   "ui": {
+    "press": [
+     56
+    ],
+    "lift": [
+     56
+    ]
+   }
+  },
+  {
+   "tick": 64,
+   "ui": {
+    "press": [
+     57
+    ],
+    "lift": [
+     57
+    ]
+   }
+  },
+  {
+   "tick": 70,
+   "ui": {
+    "press": [
+     57
+    ],
+    "lift": [
+     57
+    ]
+   }
+  },
+  {
+   "tick": 76,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 82,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 88,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 96,
+   "ui": {
+    "press": [
+     57
+    ],
+    "lift": [
+     57
+    ]
+   }
+  },
+  {
+   "tick": 102,
+   "ui": {
+    "press": [
+     57
+    ],
+    "lift": [
+     57
+    ]
+   }
+  },
+  {
+   "tick": 108,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 114,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 120,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 128,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 136,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 144,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 152,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "teams"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "teams2"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "teams_again"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "teams_third"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "team_sel"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "members"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "member_sel"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "member_tp"
+  }
+ ],
+ "cleanup": [
+  "team remove red",
+  "team remove blue",
+  "team remove empty",
+  "team remove plain",
+  "team remove zeta",
+  "team remove Alpha",
+  "team remove m1",
+  "team remove specs",
+  "team remove green",
+  "team remove k",
+  "gamemode spectator @p"
+ ]
+}

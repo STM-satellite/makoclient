@@ -97,6 +97,11 @@ Same skeleton as oracle-189, with modern block states:
   `server_mount` (same fields as `mount`: the server spawns the vehicle and
   seats the player, so Set Passengers and the teleport come from the server),
   `server_dismount` (`true`: the server takes the player off).
+  `server_vehicle` (same fields as `mount`: the server spawns a vehicle and seats
+  nobody; each tick the client's copy is recorded as `client_vehicle` with its
+  fall distance and status), `server_ride` (`true`: the server seats the player on
+  the vehicle from `server_vehicle`, so a ride starts after the vehicle has stood
+  on the client for a while).
 - `entities[]`: `type` `player` | `mob` | `object`, `name` (entity type id
   for mob/object), `x`, `y`, `z`. Spawned client-side so attack/use packets
   have a real target. `baby` and `scale` set the target's age and scale

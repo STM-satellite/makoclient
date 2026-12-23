@@ -1,0 +1,57 @@
+{
+ "name": "e00_item_right_edge",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "inventory": [
+  {
+   "slot": 8,
+   "item": "minecraft:diamond_sword",
+   "count": 1,
+   "custom_name": "A very long name that does not fit right"
+  }
+ ],
+ "events": [
+  {
+   "tick": 202,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 210,
+   "ui": {
+    "mouse": "move",
+    "x": 160,
+    "y": 92
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 236,
+   "keys": "",
+   "screenshot": "e00_item_right_edge"
+  }
+ ]
+}

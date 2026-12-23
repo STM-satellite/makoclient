@@ -1,0 +1,71 @@
+{
+ "name": "own_stand",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "entity_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    10
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "item replace entity @p armor.head with minecraft:iron_helmet",
+    "item replace entity @p armor.chest with minecraft:elytra",
+    "item replace entity @p armor.legs with minecraft:iron_leggings",
+    "item replace entity @p armor.feet with minecraft:iron_boots",
+    "item replace entity @p hotbar.0 with minecraft:diamond_sword",
+    "item replace entity @p weapon.offhand with minecraft:shield",
+    "summon minecraft:cow -2.0 4 3.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f]}",
+    "summon minecraft:pig 0.5 4 3.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f]}",
+    "summon minecraft:chicken 3.0 4 3.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "back"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "front"
+  },
+  {
+   "ticks": 20,
+   "keys": "N",
+   "screenshot": "sneak_front"
+  },
+  {
+   "ticks": 20,
+   "keys": "N",
+   "f5": 2,
+   "screenshot": "sneak_back"
+  }
+ ],
+ "record_model": true
+}

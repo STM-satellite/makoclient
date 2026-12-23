@@ -1,0 +1,63 @@
+{
+ "name": "own_glide_down",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "entity_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 300.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    100,
+    -10
+   ],
+   "to": [
+    10,
+    100,
+    200
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "item replace entity @p armor.chest with minecraft:elytra"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 45,
+   "keys": "",
+   "f5": 1
+  },
+  {
+   "ticks": 1,
+   "keys": "J"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "first",
+   "pitch": 45.0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "settled"
+  }
+ ],
+ "elytra": true,
+ "flight": true,
+ "fall": true,
+ "settle": 2,
+ "record_model": true
+}

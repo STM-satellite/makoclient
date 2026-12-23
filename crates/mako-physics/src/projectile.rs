@@ -143,6 +143,7 @@ pub struct Projectile {
     glide: Option<Glide>,
     impact: Option<Point>,
     owner: Option<i32>,
+    struck: Option<i32>,
     ticks_in_air: u32,
     in_ground: bool,
     client_motion: Point,
@@ -246,6 +247,7 @@ impl Projectile {
             glide: None,
             impact: None,
             owner: None,
+            struck: None,
             ticks_in_air: 0,
             in_ground: false,
             client_motion: [0.0; 3],
@@ -313,6 +315,10 @@ impl Projectile {
 
     pub fn is_removed(&self) -> bool {
         self.removed
+    }
+
+    pub fn struck(&self) -> Option<i32> {
+        self.struck
     }
 
     pub fn set_owner(&mut self, owner: Option<i32>) {
@@ -477,7 +483,7 @@ impl Projectile {
         self.ticks_in_air = 0;
     }
 
-    fn entity_hit(&self, entities: &[HitBox], from: Point, to: Point) -> Option<EntityHit> {
+    fn entity_hit(&self, entities: &[HitBox], from: Point, to: Point) -> Option<(i32, EntityHit)> {
         let [mx, my, mz] = self.motion;
         let region = self
             .bounds
@@ -499,7 +505,7 @@ impl Projectile {
             let d = [0, 1, 2].map(|i| at[i] - from[i]);
             let distance = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
             if distance < nearest || nearest == 0.0 {
-                best = Some(entity.hit);
+                best = Some((entity.id, entity.hit));
                 nearest = distance;
             }
         }
@@ -528,18 +534,19 @@ impl Projectile {
             end = point;
         }
         match self.entity_hit(entities, self.pos, end) {
-            Some(EntityHit::Remove) => {
+            Some((id, EntityHit::Remove)) => {
                 self.removed = true;
+                self.struck = Some(id);
                 return;
             }
-            Some(EntityHit::Bounce) => {
+            Some((_, EntityHit::Bounce)) => {
                 self.motion = self.motion.map(|m| m * f64::from(ARROW_BOUNCE));
                 self.yaw += 180.0;
                 self.prev_yaw += 180.0;
                 self.ticks_in_air = 0;
                 self.advance();
             }
-            Some(EntityHit::Pass) => self.advance(),
+            Some((_, EntityHit::Pass)) => self.advance(),
             None => match block {
                 Some((point, block)) => self.stick(world, point, block),
                 None => self.advance(),

@@ -1,0 +1,137 @@
+{
+ "name": "ev_20_sounds_data",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 141,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "level_event": {
+    "type": 1009,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 1
+   }
+  },
+  {
+   "tick": 17,
+   "level_event": {
+    "type": 1500,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 1
+   }
+  },
+  {
+   "tick": 29,
+   "level_event": {
+    "type": 3006,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 321
+   }
+  },
+  {
+   "tick": 41,
+   "level_event": {
+    "type": 3008,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 1
+   }
+  },
+  {
+   "tick": 53,
+   "level_event": {
+    "type": 3012,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 1
+   }
+  },
+  {
+   "tick": 65,
+   "level_event": {
+    "type": 3020,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 1
+   }
+  },
+  {
+   "tick": 77,
+   "level_event": {
+    "type": 2006,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 1
+   }
+  },
+  {
+   "tick": 89,
+   "level_event": {
+    "type": 2007,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 255
+   }
+  }
+ ],
+ "cleanup": [
+  "fill -24 4 -10 24 12 40 minecraft:air",
+  "kill @e[type=!player]"
+ ]
+}

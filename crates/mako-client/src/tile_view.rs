@@ -2,7 +2,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use glam::{IVec3, Vec3};
-use mako_assets::{BlockAtlas, MinecraftDir, UnicodeFont, banner_slot_origin, tile_banner_rect};
+use mako_assets::{
+    BlockAtlas, MinecraftDir, TileSheet, UnicodeFont, banner_slot_origin, tile_banner_rect,
+};
 use mako_render::tile_mesh::spawner_transform;
 use mako_render::{
     EntityMesh, Lamp, MobInstance, MobLook, Renderer, StaticMesh, TileBuilder, TileVertex, mob_kind,
@@ -10,7 +12,8 @@ use mako_render::{
 use mako_world::{SkullOwner, TileData, World};
 
 use crate::banner_tex::{BannerSlots, BannerSpec, WorldBanners};
-use crate::table_books::{READ_RANGE, TableBooks};
+use mako_client_survival::table_books::TableBooks;
+pub use mako_client_survival::table_books::nearest_reader;
 
 const REBUILD_INTERVAL: Duration = Duration::from_millis(250);
 const MOVE_REBUILD: f32 = 32.0;
@@ -64,21 +67,6 @@ fn needs_rebuild(
     changed || dx * dx + dz * dz >= MOVE_REBUILD * MOVE_REBUILD
 }
 
-pub fn nearest_reader(
-    centre: [f32; 3],
-    readers: impl IntoIterator<Item = [f32; 3]>,
-) -> Option<[f32; 3]> {
-    readers
-        .into_iter()
-        .map(|at| {
-            let d = [at[0] - centre[0], at[1] - centre[1], at[2] - centre[2]];
-            (d[0] * d[0] + d[1] * d[1] + d[2] * d[2], at)
-        })
-        .filter(|(distance, _)| *distance <= READ_RANGE * READ_RANGE)
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, at)| at)
-}
-
 fn near(at: [i32; 3], eye: [f32; 3]) -> bool {
     let dx = at[0] as f32 + 0.5 - eye[0];
     let dy = at[1] as f32 + 0.5 - eye[1];
@@ -86,28 +74,36 @@ fn near(at: [i32; 3], eye: [f32; 3]) -> bool {
     dx * dx + dy * dy + dz * dz <= MODEL_RANGE * MODEL_RANGE
 }
 
+/// The tile entity textures of the plain 1.8.9 jar, without resource packs.
+pub fn load_sheet(atlas: &BlockAtlas) -> Option<TileSheet> {
+    let load = || -> anyhow::Result<_> {
+        Ok(MinecraftDir::locate()?
+            .version("1.8.9")?
+            .tile_sheet(Some(atlas))?)
+    };
+    load()
+        .map_err(|error| {
+            log::warn!("cannot load tile entity textures, they are not drawn: {error}");
+        })
+        .ok()
+}
+
 impl TileView {
     pub fn load(atlas: &BlockAtlas, renderer: &Renderer) -> Self {
-        let load = || -> anyhow::Result<_> {
-            Ok(MinecraftDir::locate()?
-                .version("1.8.9")?
-                .tile_sheet(Some(atlas))?)
+        Self::new(load_sheet(atlas), renderer)
+    }
+
+    pub fn new(sheet: Option<TileSheet>, renderer: &Renderer) -> Self {
+        let Some(sheet) = sheet else {
+            return Self::default();
         };
-        match load() {
-            Ok(sheet) => {
-                if !renderer.set_tile_sheet(&sheet.image) {
-                    log::warn!("cannot upload the tile entity textures");
-                    return Self::default();
-                }
-                Self {
-                    builder: Some(TileBuilder::new(sheet)),
-                    ..Self::default()
-                }
-            }
-            Err(error) => {
-                log::warn!("cannot load tile entity textures, they are not drawn: {error}");
-                Self::default()
-            }
+        if !renderer.set_tile_sheet(&sheet.image) {
+            log::warn!("cannot upload the tile entity textures");
+            return Self::default();
+        }
+        Self {
+            builder: Some(TileBuilder::new(sheet)),
+            ..Self::default()
         }
     }
 

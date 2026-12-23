@@ -635,6 +635,64 @@ mod tests {
     }
 
     #[test]
+    fn a_skeleton_arrow_is_drawn_where_it_flies() {
+        use crate::mobs::{Mobs, Species};
+        use crate::survival::{Mode, Rng, Survival};
+
+        let mut world = World::default();
+        world.insert_column(
+            mako_world::ColumnPos { x: 0, z: 0 },
+            mako_world::Column::empty(),
+        );
+        for x in 0..16 {
+            for z in 0..16 {
+                world.set_block(x, 63, z, mako_world::BlockState::new(1, 0));
+            }
+        }
+        let mut player = mako_physics::Player::new(8.5, 64.0, 8.5, 0.0, 0.0);
+        let mut survival = Survival::new(Mode::Survival, [8.5, 64.0, 8.5], Some(18_000));
+        let mut mobs = Mobs::seeded(Rng::new(42));
+        mobs.set_spawning(false);
+        mobs.add(Species::Skeleton, [1.5, 64.0, 8.5]);
+        let mut projectiles = Projectiles::default();
+        let mut changed = Vec::new();
+        let mut followed = None;
+        let mut flown = 0;
+        let mut closest = f64::MAX;
+        for _ in 0..100 {
+            let own = own_hit_box(None, [player.x, player.y, player.z], false);
+            projectiles.advance(TICK_SECONDS as f32, &world, None, Some(own));
+            mobs.tick(&mut world, &mut player, &mut survival, &mut changed);
+            projectiles.sync(&world.entities);
+            followed = followed.or_else(|| {
+                world
+                    .entities
+                    .iter()
+                    .find(|(_, entity)| simulated_kind(entity) == Some(OBJECT_ARROW))
+                    .map(|(id, _)| *id)
+            });
+            let Some(id) = followed else {
+                continue;
+            };
+            let Some(flying) = mobs.arrow_at(id) else {
+                break;
+            };
+            let drawn = projectiles.position(id).unwrap();
+            for axis in 0..3 {
+                assert!(
+                    (drawn[axis] - flying[axis]).abs() < 1e-9,
+                    "tick {flown}: drawn {drawn:?}, flying {flying:?}"
+                );
+            }
+            closest = closest.min((drawn[0] - 8.5).hypot(drawn[2] - 8.5));
+            flown += 1;
+        }
+        assert!(flown >= 3, "{flown}");
+        assert!(closest < 2.5, "{closest}");
+        assert!(survival.vitals().health() < 20.0);
+    }
+
+    #[test]
     fn a_shaking_arrow_wobbles_its_pitch() {
         let sample = |shake| ProjectileSample {
             position: [0.0; 3],

@@ -404,6 +404,17 @@ public final class Capture {
 		return out;
 	}
 
+	/** Every entity type's eye height and height, as the running client reports them. */
+	public static Map<String, Object> eyeHeights() {
+		Map<String, Object> out = new LinkedHashMap<>();
+		for (net.minecraft.world.entity.EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
+			var size = type.getDimensions();
+			out.put(String.valueOf(BuiltInRegistries.ENTITY_TYPE.getKey(type)),
+					List.of(size.eyeHeight(), size.height()));
+		}
+		return out;
+	}
+
 	/** The particle type registry: name to network id. */
 	public static Map<String, Object> particleTypes() {
 		Map<String, Object> out = new LinkedHashMap<>();

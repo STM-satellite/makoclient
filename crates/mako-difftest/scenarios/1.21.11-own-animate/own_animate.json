@@ -1,0 +1,168 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "name": "own_animate",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "server_swing": {
+    "self": true,
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 12,
+   "server_swing": {
+    "self": true,
+    "hand": "off"
+   }
+  },
+  {
+   "tick": 20,
+   "server_swing": {
+    "self": true,
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 21,
+   "server_swing": {
+    "self": true,
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 22,
+   "server_swing": {
+    "self": true,
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 32,
+   "server_swing": {
+    "self": true,
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 45,
+   "server_swing": {
+    "self": true,
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 46,
+   "server_swing": {
+    "self": true,
+    "hand": "off"
+   }
+  },
+  {
+   "tick": 60,
+   "server_swing": {
+    "self": true,
+    "raw": true,
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 61,
+   "server_swing": {
+    "self": true,
+    "raw": true,
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 62,
+   "server_swing": {
+    "self": true,
+    "raw": true,
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 63,
+   "server_swing": {
+    "self": true,
+    "raw": true,
+    "hand": "off"
+   }
+  },
+  {
+   "tick": 70,
+   "effect": {
+    "effect": "minecraft:instant_damage",
+    "amplifier": 6,
+    "duration": 1
+   }
+  },
+  {
+   "tick": 80,
+   "server_swing": {
+    "self": true,
+    "raw": true,
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 81,
+   "server_swing": {
+    "self": true,
+    "raw": true,
+    "hand": "off"
+   }
+  },
+  {
+   "tick": 86,
+   "respawn": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "L"
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 48,
+   "keys": ""
+  }
+ ]
+}

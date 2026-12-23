@@ -173,7 +173,12 @@ impl PackedVertex {
     pub fn local_position(self) -> [f32; 3] {
         let f = self.unpack();
         let s = POS_SCALE as f32;
-        [f.x as f32 / s, f.y as f32 / s, f.z as f32 / s]
+        let bias = if f.face == FACE_CROSS { s } else { 0.0 };
+        [
+            (f.x as f32 - bias) / s,
+            f.y as f32 / s,
+            (f.z as f32 - bias) / s,
+        ]
     }
 }
 
@@ -402,6 +407,7 @@ mod tests {
             "(w0 >> 18u) & 0x1FFu",
             "(w0 >> 27u) & 3u",
             "(w0 >> 29u) & 7u",
+            "vec3<f32>(16.0, 0.0, 16.0), face == 6u",
             "w1 & 0xFFFu",
             "(w1 >> 12u) & 0xFFFu",
             "(w1 >> 24u) & 0xFu",

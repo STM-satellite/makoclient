@@ -1,0 +1,20 @@
+{
+ "name": "key_slot",
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 80.0},
+ "blocks": [{"from": [-4, 3, -4], "to": [4, 3, 4], "state": "minecraft:stone"}],
+ "all_packets": true,
+ "hotbar": [
+  {"slot": 1, "item": "minecraft:dirt", "count": 16},
+  {"slot": 2, "item": "minecraft:snowball", "count": 16},
+  {"slot": 5, "item": "minecraft:iron_sword"}
+ ],
+ "steps": [
+  {"ticks": 20, "keys": ""},
+  {"ticks": 10, "keys": "", "hotbar_keys": [4]},
+  {"ticks": 10, "keys": "", "hotbar_keys": [5, 7]},
+  {"ticks": 10, "keys": "", "hotbar_keys": [1, 7]},
+  {"ticks": 10, "keys": "V", "hotbar_keys": [3]},
+  {"ticks": 10, "keys": "C", "hotbar_keys": [6]},
+  {"ticks": 10, "keys": "", "hotbar_keys": [9]}
+ ]
+}

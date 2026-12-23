@@ -1,0 +1,28 @@
+# Ride a minecart on a straight rail, pushed once by the server, then get off. Own rail at x 200 to 225, z -150.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /kill @e[type=minecraft:minecart]
+3
+chat /fill 200 67 -150 225 67 -150 minecraft:rail[shape=east_west]
+3
+chat /tp Bot 203.5 67 -149.5 -90 0
+30
+chat /summon minecraft:minecart 203.5 67.1 -149.5
+10
+chat /ride Bot mount @e[type=minecraft:minecart,limit=1,sort=nearest]
+30
+20
+chat /data merge entity @e[type=minecraft:minecart,limit=1,sort=nearest] {Motion:[0.3d,0d,0d]}
+60
+20 forward
+40
+20 sneak
+30
+chat /kill @e[type=minecraft:minecart]
+10
+chat /fill 200 67 -150 225 67 -150 minecraft:air
+10
+chat /tp Bot 200.5 67 0.5 -90 0
+10

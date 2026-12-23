@@ -1,0 +1,391 @@
+{
+ "name": "w7_tips",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "guiScale": 2
+ },
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "worlds",
+    "worlds": [
+     {
+      "folder": "mako-alpha",
+      "name": "Mako Alpha",
+      "played": 1766000000000,
+      "mode": 0,
+      "cheats": false
+     },
+     {
+      "folder": "mako-beta",
+      "name": "Mako Beta",
+      "played": 1765913600000,
+      "mode": 1,
+      "cheats": true
+     },
+     {
+      "folder": "mako-hard",
+      "name": "Mako Hard",
+      "played": 1765827200000,
+      "mode": 0,
+      "hardcore": true
+     },
+     {
+      "folder": "mako-long",
+      "name": "Mako world with a very long name that does not fit in one row",
+      "played": 1765740800000,
+      "mode": 2
+     }
+    ]
+   }
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 78,
+    "y": 198
+   }
+  },
+  {
+   "tick": 41,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 78,
+    "y": 198
+   }
+  },
+  {
+   "tick": 72,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 86
+   }
+  },
+  {
+   "tick": 92,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 86
+   }
+  },
+  {
+   "tick": 93,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 0,
+    "y": 86
+   }
+  },
+  {
+   "tick": 98,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 1,
+    "y": 86
+   }
+  },
+  {
+   "tick": 112,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 86
+   }
+  },
+  {
+   "tick": 113,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 0,
+    "y": 86
+   }
+  },
+  {
+   "tick": 118,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 86
+   }
+  },
+  {
+   "tick": 132,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 141
+   }
+  },
+  {
+   "tick": 152,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 14
+   }
+  },
+  {
+   "tick": 153,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 0,
+    "y": 14
+   }
+  },
+  {
+   "tick": 158,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 14
+   }
+  },
+  {
+   "tick": 159,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 0,
+    "y": 14
+   }
+  },
+  {
+   "tick": 164,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 200
+   }
+  },
+  {
+   "tick": 172,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -78,
+    "y": 45
+   }
+  },
+  {
+   "tick": 173,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -78,
+    "y": 45
+   }
+  },
+  {
+   "tick": 178,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 200
+   }
+  },
+  {
+   "tick": 192,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -78,
+    "y": 45
+   }
+  },
+  {
+   "tick": 193,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -78,
+    "y": 45
+   }
+  },
+  {
+   "tick": 198,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 200
+   }
+  },
+  {
+   "tick": 212,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -78,
+    "y": 45
+   }
+  },
+  {
+   "tick": 213,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -78,
+    "y": 45
+   }
+  },
+  {
+   "tick": 218,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 200
+   }
+  },
+  {
+   "tick": 232,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -78,
+    "y": 45
+   }
+  },
+  {
+   "tick": 233,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -78,
+    "y": 45
+   }
+  },
+  {
+   "tick": 238,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 200
+   }
+  },
+  {
+   "tick": 252,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -78,
+    "y": 45
+   }
+  },
+  {
+   "tick": 253,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -78,
+    "y": 45
+   }
+  },
+  {
+   "tick": 258,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 200
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 70,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "survival"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "hardcore"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "creative"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "commands"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "superflat"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "type1"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "type2"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "type3"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "type4"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "type5"
+  }
+ ]
+}

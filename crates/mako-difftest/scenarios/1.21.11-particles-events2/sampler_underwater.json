@@ -1,0 +1,105 @@
+{
+ "name": "sampler_underwater",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -2
+   ],
+   "to": [
+    2,
+    7,
+    3
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    7,
+    -3
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    4
+   ],
+   "to": [
+    3,
+    7,
+    4
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -2
+   ],
+   "to": [
+    -3,
+    7,
+    3
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    3,
+    4,
+    -2
+   ],
+   "to": [
+    3,
+    7,
+    3
+   ],
+   "state": "minecraft:glass"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 160,
+   "keys": ""
+  }
+ ],
+ "events": [],
+ "cleanup": [
+  "fill -24 4 -10 24 12 40 minecraft:air",
+  "kill @e[type=!player]"
+ ]
+}

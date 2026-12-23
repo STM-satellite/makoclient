@@ -3,6 +3,7 @@ use glam::{Mat4, Vec3};
 use mako_assets::Image;
 
 use crate::daylight::WeatherView;
+use crate::deferred::Deferred;
 use crate::queue_gate::GatedQueue;
 use crate::sky::{body_texture, valid_image};
 
@@ -296,6 +297,11 @@ struct WeatherUniform {
     origin: [f32; 4],
 }
 
+struct Pipelines {
+    streaks: wgpu::RenderPipeline,
+    bolts: wgpu::RenderPipeline,
+}
+
 pub struct WeatherRenderer {
     device: wgpu::Device,
     queue: GatedQueue,
@@ -307,8 +313,7 @@ pub struct WeatherRenderer {
     group: Option<wgpu::BindGroup>,
     /// Rain and snow.
     views: Option<[wgpu::TextureView; 2]>,
-    streaks: wgpu::RenderPipeline,
-    bolts: wgpu::RenderPipeline,
+    pipelines: Deferred<Pipelines>,
     scratch: Vec<StreakInstance>,
     bolt_scratch: Vec<BoltVertex>,
     column_count: u32,
@@ -391,66 +396,72 @@ impl WeatherRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("weather.wgsl"));
-        let make = |label, vertex, fragment, buffer, blend| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some(vertex),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(buffer)],
-                },
-                primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("weather.wgsl"));
+                let make = |label, vertex, fragment, buffer, blend| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some(vertex),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(buffer)],
+                        },
+                        primitive: Default::default(),
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: depth_format,
+                            depth_write_enabled: Some(false),
+                            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                            stencil: Default::default(),
+                            bias: Default::default(),
+                        }),
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some(fragment),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: color_format,
+                                blend: Some(blend),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                let additive = wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::SrcAlpha,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent::OVER,
+                };
+                let streaks = make(
+                    "rain streaks",
+                    "vs_streak",
+                    "fs_streak",
+                    STREAK_INSTANCES,
+                    wgpu::BlendState::ALPHA_BLENDING,
+                );
+                let bolts = make(
+                    "lightning",
+                    "vs_bolt",
+                    "fs_bolt",
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<BoltVertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &BOLT_ATTRIBUTES,
+                    },
+                    additive,
+                );
+                Pipelines { streaks, bolts }
             })
         };
-        let additive = wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::SrcAlpha,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent::OVER,
-        };
-        let streaks = make(
-            "rain streaks",
-            "vs_streak",
-            "fs_streak",
-            STREAK_INSTANCES,
-            wgpu::BlendState::ALPHA_BLENDING,
-        );
-        let bolts = make(
-            "lightning",
-            "vs_bolt",
-            "fs_bolt",
-            wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<BoltVertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &BOLT_ATTRIBUTES,
-            },
-            additive,
-        );
         Self {
             device: device.clone(),
             queue: queue.clone(),
@@ -461,8 +472,7 @@ impl WeatherRenderer {
             bolt_buffer,
             group: None,
             views: None,
-            streaks,
-            bolts,
+            pipelines,
             scratch: Vec::with_capacity(MAX_COLUMNS),
             bolt_scratch: Vec::with_capacity(BOLT_VERTICES),
             column_count: 0,
@@ -591,7 +601,7 @@ impl WeatherRenderer {
             return;
         };
         if self.draw_rain {
-            pass.set_pipeline(&self.streaks);
+            pass.set_pipeline(&self.pipelines.streaks);
             pass.set_bind_group(0, group, &[]);
             pass.set_vertex_buffer(0, self.instances.slice(..));
             pass.draw(0..6, 0..self.column_count);
@@ -623,7 +633,7 @@ impl WeatherRenderer {
             return;
         };
         if self.draw_bolts {
-            pass.set_pipeline(&self.bolts);
+            pass.set_pipeline(&self.pipelines.bolts);
             pass.set_bind_group(0, group, &[]);
             pass.set_vertex_buffer(0, self.bolt_buffer.slice(..));
             pass.draw(0..self.bolt_count, 0..1);

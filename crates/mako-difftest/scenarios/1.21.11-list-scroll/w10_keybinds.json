@@ -1,0 +1,84 @@
+{
+ "name": "w10_keybinds",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "keybinds"
+   }
+  },
+  {
+   "tick": 42,
+   "ui": {
+    "scroll": -1
+   }
+  },
+  {
+   "tick": 52,
+   "ui": {
+    "scroll": -1
+   }
+  },
+  {
+   "tick": 62,
+   "ui": {
+    "scroll": -3
+   }
+  },
+  {
+   "tick": 72,
+   "ui": {
+    "scroll": -40
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "s0"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s1"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s2"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s3"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s4"
+  }
+ ]
+}

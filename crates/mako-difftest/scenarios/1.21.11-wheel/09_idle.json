@@ -1,0 +1,64 @@
+{
+ "name": "idle",
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 80.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "mouseWheelSensitivity": 1.0,
+  "discreteMouseScroll": 0
+ },
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "scroll": [
+    -0.6
+   ]
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "scroll": [
+    -0.6
+   ]
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "scroll": [
+    -0.6
+   ]
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "scroll": [
+    -0.6
+   ]
+  }
+ ]
+}

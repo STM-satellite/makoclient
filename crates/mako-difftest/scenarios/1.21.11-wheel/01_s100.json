@@ -1,0 +1,170 @@
+{
+ "name": "s100",
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 80.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "mouseWheelSensitivity": 1.0,
+  "discreteMouseScroll": 0
+ },
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    -1
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    1
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    -1,
+    -1
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    -0.5
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    -0.5
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    -0.5
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    -0.25
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    -0.25
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    -0.25
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    -0.25
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    -2
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    3
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    0.7
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    0.7
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    -0.7
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    -5
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    -10
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    -0.1
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "scroll": [
+    -1.5
+   ]
+  }
+ ]
+}

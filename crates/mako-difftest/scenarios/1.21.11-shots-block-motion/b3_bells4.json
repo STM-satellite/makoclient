@@ -1,0 +1,195 @@
+{
+ "name": "b3_bells4",
+ "start": {
+  "x": -0.5,
+  "y": 7.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -11,
+    3,
+    -9
+   ],
+   "to": [
+    11,
+    3,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    6,
+    0
+   ],
+   "to": [
+    -1,
+    6,
+    0
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    2,
+    4,
+    0
+   ],
+   "to": [
+    2,
+    4,
+    0
+   ],
+   "state": "minecraft:bell[attachment=floor,facing=north]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    0
+   ],
+   "to": [
+    0,
+    4,
+    0
+   ],
+   "state": "minecraft:bell[attachment=floor,facing=south]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    0
+   ],
+   "to": [
+    -2,
+    4,
+    0
+   ],
+   "state": "minecraft:bell[attachment=floor,facing=west]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    0
+   ],
+   "to": [
+    -4,
+    4,
+    0
+   ],
+   "state": "minecraft:bell[attachment=floor,facing=east]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "gamemode": "spectator"
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "setblock 2 4 1 minecraft:redstone_block"
+   ],
+   "server_block_event": {
+    "pos": [
+     2,
+     4,
+     0
+    ],
+    "block": "minecraft:bell",
+    "type": 1,
+    "param": 2
+   }
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "setblock 0 4 1 minecraft:redstone_block"
+   ],
+   "server_block_event": {
+    "pos": [
+     0,
+     4,
+     0
+    ],
+    "block": "minecraft:bell",
+    "type": 1,
+    "param": 3
+   }
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "setblock -2 4 1 minecraft:redstone_block"
+   ],
+   "server_block_event": {
+    "pos": [
+     -2,
+     4,
+     0
+    ],
+    "block": "minecraft:bell",
+    "type": 1,
+    "param": 4
+   }
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "setblock -4 4 1 minecraft:redstone_block"
+   ],
+   "server_block_event": {
+    "pos": [
+     -4,
+     4,
+     0
+    ],
+    "block": "minecraft:bell",
+    "type": 1,
+    "param": 5
+   }
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @p",
+  "fill -11 4 -9 11 14 15 minecraft:air",
+  "fill -11 3 -9 11 3 15 minecraft:air",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 39,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 90.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 90,
+   "screenshot": "still"
+  },
+  {
+   "ticks": 7,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 90,
+   "screenshot": "swung"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 90,
+   "screenshot": "back"
+  }
+ ]
+}

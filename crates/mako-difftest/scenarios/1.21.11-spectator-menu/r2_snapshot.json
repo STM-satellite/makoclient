@@ -1,0 +1,334 @@
+{
+ "name": "r2_snapshot",
+ "spectator": true,
+ "spectator_state": true,
+ "all_packets": true,
+ "wire": true,
+ "tab_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 8.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    80,
+    3,
+    90
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "team add red",
+    "team modify red color red",
+    "team add blue",
+    "team modify blue color aqua",
+    "team modify blue prefix {\"text\":\"[B] \",\"color\":\"gold\"}",
+    "team add empty",
+    "team add plain"
+   ]
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Bob",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "carol",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "alice",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Dave",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "mallory",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Zed",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Bob 10 4 20 0 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp carol 13 4 23 10 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp alice 16 4 26 20 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Dave 19 4 29 30 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp mallory 22 4 32 40 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Zed 25 4 35 50 0"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "gamemode spectator alice",
+    "team join red Bob",
+    "team join red carol",
+    "team join blue Dave",
+    "team join blue alice",
+    "team join plain mallory"
+   ]
+  },
+  {
+   "tick": 140,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 148,
+   "server_fake_player": {
+    "name": "Bob",
+    "remove": true
+   }
+  },
+  {
+   "tick": 148,
+   "server_fake_player": {
+    "name": "Newcomer",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 148,
+   "commands": [
+    "gamemode spectator carol",
+    "gamemode survival alice",
+    "team add late",
+    "team join late Zed"
+   ]
+  },
+  {
+   "tick": 168,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 174,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 182,
+   "ui": {
+    "press": [
+     57
+    ],
+    "lift": [
+     57
+    ]
+   }
+  },
+  {
+   "tick": 188,
+   "ui": {
+    "press": [
+     57
+    ],
+    "lift": [
+     57
+    ]
+   }
+  },
+  {
+   "tick": 194,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 200,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 206,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 214,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 220,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "open"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "players"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "teams"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "members"
+  }
+ ],
+ "cleanup": [
+  "team remove red",
+  "team remove blue",
+  "team remove empty",
+  "team remove plain",
+  "team remove late",
+  "gamemode spectator @p"
+ ]
+}

@@ -1,0 +1,220 @@
+{
+ "name": "t10_tooltip_place",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 30.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 62,
+   "keys": "",
+   "screenshot": "t_hot0"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t_hot1"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t_hot2"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t_hot3"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t_hot4"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t_hot7"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t_hot8"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t_hot1_low"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t_hot2_corner"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t_inv0"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t_inv8"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t_inv17"
+  },
+  {
+   "ticks": 12,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "commands": [
+    "item replace entity @a hotbar.0 with minecraft:stone[custom_name=\"NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN\"] 1",
+    "item replace entity @a hotbar.1 with minecraft:stone[lore=[\"line 1\",\"line 2\",\"line 3\"]] 1",
+    "item replace entity @a hotbar.2 with minecraft:stone[lore=[\"line 1\",\"line 2\",\"line 3\",\"line 4\",\"line 5\",\"line 6\",\"line 7\",\"line 8\"]] 1",
+    "item replace entity @a hotbar.3 with minecraft:stone[lore=[\"line 1\",\"line 2\",\"line 3\",\"line 4\",\"line 5\",\"line 6\",\"line 7\",\"line 8\",\"line 9\",\"line 10\",\"line 11\",\"line 12\",\"line 13\",\"line 14\",\"line 15\",\"line 16\",\"line 17\",\"line 18\",\"line 19\",\"line 20\",\"line 21\",\"line 22\",\"line 23\",\"line 24\",\"line 25\",\"line 26\",\"line 27\",\"line 28\",\"line 29\",\"line 30\"]] 1",
+    "item replace entity @a hotbar.4 with minecraft:stone[custom_name=\"NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN\"] 1",
+    "item replace entity @a hotbar.7 with minecraft:stone[custom_name=\"NNNNNNNNNNNNNN\"] 1",
+    "item replace entity @a hotbar.8 with minecraft:stone[custom_name=\"NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN\"] 1",
+    "item replace entity @a inventory.0 with minecraft:stone[custom_name=\"NNNNNNNNNNNNNNNNNNNNNNNN\"] 1",
+    "item replace entity @a inventory.8 with minecraft:stone[custom_name=\"NNNNNNNNNNNNNNNNNNNNNNNN\"] 1",
+    "item replace entity @a inventory.17 with minecraft:stone[lore=[\"line 1\",\"line 2\",\"line 3\",\"line 4\",\"line 5\",\"line 6\",\"line 7\",\"line 8\",\"line 9\",\"line 10\",\"line 11\",\"line 12\",\"line 13\",\"line 14\",\"line 15\",\"line 16\",\"line 17\",\"line 18\",\"line 19\",\"line 20\",\"line 21\",\"line 22\",\"line 23\",\"line 24\",\"line 25\",\"line 26\",\"line 27\",\"line 28\",\"line 29\",\"line 30\"]] 1"
+   ]
+  },
+  {
+   "tick": 32,
+   "ui": {
+    "window": [
+     640,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 44,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 52,
+   "ui": {
+    "mouse": "move",
+    "x": 16,
+    "y": 150
+   }
+  },
+  {
+   "tick": 64,
+   "ui": {
+    "mouse": "move",
+    "x": 34,
+    "y": 150
+   }
+  },
+  {
+   "tick": 76,
+   "ui": {
+    "mouse": "move",
+    "x": 52,
+    "y": 150
+   }
+  },
+  {
+   "tick": 88,
+   "ui": {
+    "mouse": "move",
+    "x": 70,
+    "y": 150
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "mouse": "move",
+    "x": 88,
+    "y": 150
+   }
+  },
+  {
+   "tick": 112,
+   "ui": {
+    "mouse": "move",
+    "x": 142,
+    "y": 150
+   }
+  },
+  {
+   "tick": 124,
+   "ui": {
+    "mouse": "move",
+    "x": 160,
+    "y": 150
+   }
+  },
+  {
+   "tick": 136,
+   "ui": {
+    "mouse": "move",
+    "x": 34,
+    "y": 156
+   }
+  },
+  {
+   "tick": 148,
+   "ui": {
+    "mouse": "move",
+    "x": 45,
+    "y": 143
+   }
+  },
+  {
+   "tick": 160,
+   "ui": {
+    "mouse": "move",
+    "x": 16,
+    "y": 92
+   }
+  },
+  {
+   "tick": 172,
+   "ui": {
+    "mouse": "move",
+    "x": 160,
+    "y": 92
+   }
+  },
+  {
+   "tick": 184,
+   "ui": {
+    "mouse": "move",
+    "x": 160,
+    "y": 110
+   }
+  }
+ ],
+ "tooltips": false
+}

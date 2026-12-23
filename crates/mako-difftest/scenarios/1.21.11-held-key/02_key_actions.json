@@ -1,0 +1,24 @@
+{
+ "name": "key_actions",
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 20.0},
+ "blocks": [{"from": [-4, 3, -4], "to": [4, 3, 4], "state": "minecraft:stone"}],
+ "all_packets": true,
+ "hotbar": [
+  {"slot": 1, "item": "minecraft:dirt", "count": 16},
+  {"slot": 3, "item": "minecraft:dirt", "count": 16},
+  {"slot": 5, "item": "minecraft:iron_sword"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:armor_stand 0.5 4 2.5"]}
+ ],
+ "cleanup": ["kill @e[type=minecraft:armor_stand]"],
+ "steps": [
+  {"ticks": 30, "keys": ""},
+  {"ticks": 10, "keys": "", "hotbar_keys": [2], "drop_key": true},
+  {"ticks": 10, "keys": "", "hotbar_keys": [4], "swap_key": true},
+  {"ticks": 1, "keys": "C", "hotbar_keys": [6]},
+  {"ticks": 9, "keys": ""},
+  {"ticks": 1, "keys": "V", "hotbar_keys": [1]},
+  {"ticks": 19, "keys": ""}
+ ]
+}

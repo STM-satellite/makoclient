@@ -44,13 +44,13 @@ pub struct ColumnNoise {
     pub temperature: f32,
 }
 
-struct JavaRandom(u64);
+pub(crate) struct JavaRandom(u64);
 
 impl JavaRandom {
     const MULTIPLIER: u64 = 0x5_DEEC_E66D;
     const MASK: u64 = (1 << 48) - 1;
 
-    fn new(seed: i64) -> Self {
+    pub(crate) fn new(seed: i64) -> Self {
         Self((seed as u64 ^ Self::MULTIPLIER) & Self::MASK)
     }
 
@@ -64,7 +64,7 @@ impl JavaRandom {
         (high + i64::from(self.next(27))) as f64 * (1.0 / (1u64 << 53) as f64)
     }
 
-    fn next_int(&mut self, bound: i32) -> i32 {
+    pub(crate) fn next_int(&mut self, bound: i32) -> i32 {
         if bound & bound.wrapping_neg() == bound {
             return ((i64::from(bound) * i64::from(self.next(31))) >> 31) as i32;
         }

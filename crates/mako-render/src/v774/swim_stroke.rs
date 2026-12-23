@@ -22,8 +22,11 @@ pub(super) struct Stroke {
     pub left_leg: f32,
 }
 
-/// The full swim pose at a walk position, all of it measured on the real client's model parts
-/// (`1.21.11-model-pose`).
+/// The full swim pose at a walk position, fitted to the real client's model parts between walk
+/// positions 8 and 108 (`1.21.11-rederive`, `swim_long`): the period by the best overlap of the
+/// periods, the part boundaries where the fitted lines of the arms' pitch cross zero, the first
+/// part's splay by least squares (a parabola; a line misses by 0.08 rad) and the legs' rate and
+/// swing by fitting a cosine. The fitted form is within the recording's rounding everywhere.
 pub(super) fn stroke(limb_swing: f32) -> Stroke {
     let right_arm = arm(limb_swing.rem_euclid(STROKE_PERIOD));
     Stroke {
@@ -63,6 +66,28 @@ pub(super) fn blend(from: Vec3, to: Vec3, amount: f32) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Walk position, right arm pitch and splay, right leg pitch, as the real client's model
+    /// had them (`1.21.11-rederive`, `swim_long`, rounded to four decimals there).
+    #[test]
+    fn the_stroke_matches_the_recorded_model_parts() {
+        let real = [
+            (9.0398, 0.0, 1.8161, -0.2975),
+            (15.3239, 0.2599, 1.5804, 0.1156),
+            (23.414, 1.0155, PI, 0.0148),
+            (27.0294, 0.0, 2.969, -0.2745),
+            (61.5609, 0.0, 1.7528, -0.0299),
+            (67.0445, 0.2051, 1.515, -0.2811),
+            (75.505, 0.9798, PI, 0.2998),
+            (99.3272, 1.4387, 2.9843, -0.0366),
+        ];
+        for (at, pitch, splay, leg) in real {
+            let ours = stroke(at);
+            assert!((ours.right_arm.x - pitch).abs() < 2e-4, "pitch at {at}");
+            assert!((ours.right_arm.z - splay).abs() < 2e-4, "splay at {at}");
+            assert!((ours.right_leg - leg).abs() < 2e-4, "leg at {at}");
+        }
+    }
 
     #[test]
     fn the_stroke_repeats_every_period() {

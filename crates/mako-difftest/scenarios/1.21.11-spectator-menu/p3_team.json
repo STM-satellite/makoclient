@@ -1,0 +1,449 @@
+{
+ "name": "p3_team",
+ "spectator": true,
+ "spectator_state": true,
+ "all_packets": true,
+ "wire": true,
+ "tab_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 8.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "team add red",
+    "team modify red color red",
+    "team add blue",
+    "team modify blue color aqua",
+    "team modify blue prefix {\"text\":\"[B] \",\"color\":\"gold\"}",
+    "team add empty",
+    "team add plain"
+   ]
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Bob",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "carol",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "alice",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Dave",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "mallory",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Zed",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "anna",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "AAron",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "_under",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "9nine",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "bob2",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Z_z",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "eve",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Frank",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "yuri",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Xavier",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "oscar",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Peggy",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "trent",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Victor",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Bob 20 10 30 0 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp carol 23 10 32 10 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp alice 26 10 34 20 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Dave 29 10 36 30 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp mallory 32 10 38 40 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Zed 35 10 40 50 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp anna 38 10 42 60 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp AAron 41 10 44 70 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp _under 44 10 46 80 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp 9nine 47 10 48 90 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp bob2 50 10 50 100 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Z_z 53 10 52 110 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp eve 56 10 54 120 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Frank 59 10 56 130 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp yuri 62 10 58 140 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Xavier 65 10 60 150 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp oscar 68 10 62 160 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Peggy 71 10 64 170 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp trent 74 10 66 180 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Victor 77 10 68 190 0"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "gamemode spectator alice",
+    "team join red Bob",
+    "team join red carol",
+    "team join blue Dave",
+    "team join blue alice",
+    "team join plain mallory"
+   ]
+  },
+  {
+   "tick": 30,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 50,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 70,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "sel_team"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "teams"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "sel_first"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "members"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "sel_member"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "teleported"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "after"
+  }
+ ],
+ "cleanup": [
+  "team remove red",
+  "team remove blue",
+  "team remove empty",
+  "team remove plain",
+  "gamemode spectator @p"
+ ]
+}

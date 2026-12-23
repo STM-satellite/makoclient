@@ -1,0 +1,51 @@
+{
+ "name": "30_glint_off",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "glintStrength": 0.0,
+  "glintSpeed": 0.0
+ },
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "item replace entity @p hotbar.0 with minecraft:diamond_sword[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.1 with minecraft:golden_apple[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.2 with minecraft:paper[enchantment_glint_override=true]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @a",
+  "time set 6000"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

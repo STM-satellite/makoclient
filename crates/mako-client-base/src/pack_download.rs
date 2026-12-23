@@ -45,6 +45,7 @@ pub fn download(
     hash: &str,
     cache: Option<&Path>,
     cancelled: &AtomicBool,
+    progress: &dyn Fn(u64, Option<u64>),
 ) -> Result<ResourcePack> {
     let url = Url::parse(address)
         .ok()
@@ -83,6 +84,8 @@ pub fn download(
             .is_none_or(|len| len <= MAX_DOWNLOAD),
         "resource pack exceeds the 250 MiB download limit"
     );
+    let length = response.content_length();
+    progress(0, length);
     let mut bytes = Vec::new();
     let mut buffer = [0; 32 * 1024];
     loop {
@@ -101,6 +104,7 @@ pub fn download(
             "resource pack exceeds the 250 MiB download limit"
         );
         bytes.extend_from_slice(&buffer[..count]);
+        progress(bytes.len() as u64, length);
     }
     ensure!(
         hash.as_ref().is_none_or(|hash| valid_hash(&bytes, hash)),
@@ -170,14 +174,23 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         let cancelled = AtomicBool::new(false);
         let wrong = "0".repeat(40);
-        assert!(download(&address, &wrong, Some(cache.path()), &cancelled).is_err());
+        assert!(download(&address, &wrong, Some(cache.path()), &cancelled, &|_, _| {}).is_err());
         assert!(!cache.path().join(&wrong).exists());
-        let pack = download(&address, &hash, Some(cache.path()), &cancelled).unwrap();
+        let pack = download(&address, &hash, Some(cache.path()), &cancelled, &|_, _| {}).unwrap();
         assert_eq!(pack.description, "Resource pack download test");
         worker.join().unwrap();
         let other_server = "http://127.0.0.1:9/other-name.zip";
-        assert!(download(other_server, &hash, Some(cache.path()), &cancelled).is_ok());
-        assert!(download(other_server, &hash, None, &cancelled).is_err());
+        assert!(
+            download(
+                other_server,
+                &hash,
+                Some(cache.path()),
+                &cancelled,
+                &|_, _| {}
+            )
+            .is_ok()
+        );
+        assert!(download(other_server, &hash, None, &cancelled, &|_, _| {}).is_err());
     }
 
     #[test]
@@ -212,7 +225,7 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         std::fs::write(cache.path().join(&hash), &bytes[..bytes.len() / 2]).unwrap();
         let cancelled = AtomicBool::new(false);
-        let pack = download(&address, &hash, Some(cache.path()), &cancelled).unwrap();
+        let pack = download(&address, &hash, Some(cache.path()), &cancelled, &|_, _| {}).unwrap();
         assert_eq!(pack.description, "Resource pack download test");
         worker.join().unwrap();
         assert_eq!(std::fs::read(cache.path().join(&hash)).unwrap(), bytes);

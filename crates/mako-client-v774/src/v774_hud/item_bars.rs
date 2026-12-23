@@ -3,7 +3,7 @@
 
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::{Ui, rgb};
-use mako_world_v774::{ItemRegistry, RegistryLookups};
+use mako_world_v774::{ItemRegistry, RegistryLookups, bundle};
 
 use super::SlotIcon;
 
@@ -14,9 +14,6 @@ const MAX_DAMAGE_ID: i32 = 2;
 const DAMAGE_ID: i32 = 3;
 const BUNDLE_PARTIAL: u32 = 0x7087ff;
 const BUNDLE_FULL: u32 = 0xff5454;
-/// A bundle's weight units: a bundle holds this many.
-const BUNDLE_UNITS: u64 = 6336;
-const MAX_NESTING: u8 = 8;
 const COOLDOWN_ALPHA: f32 = 127.0 / 255.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,11 +28,14 @@ pub fn bar(slot: &Slot, items: &ItemRegistry) -> Option<ItemBar> {
         DataComponent::BundleContents(contents) => Some(contents),
         _ => None,
     }) {
-        return bundle_bar(weight(contents, items, 0));
+        return bundle_bar(bundle::weight(items, contents));
     }
     durability_bar(slot, items)
 }
 
+/// Width: what is left of 13, to the nearest pixel. Colour: red to yellow to
+/// green with what is left. Both equal the real client on 144 damages of a
+/// netherite axe (`1.21.11-shots-bar-steps`, oracle run 51062713268).
 fn durability_bar(slot: &Slot, items: &ItemRegistry) -> Option<ItemBar> {
     if slot
         .removed
@@ -80,38 +80,16 @@ fn health_color(left: f32) -> u32 {
     (((red * 255.0) as u32) << 16) | (((green * 255.0) as u32) << 8)
 }
 
-fn weight(contents: &[Slot], items: &ItemRegistry, depth: u8) -> u64 {
-    contents
-        .iter()
-        .filter(|stack| !stack.is_empty())
-        .map(|stack| {
-            let count = u64::try_from(stack.count).unwrap_or(0);
-            let mut max = mako_world_v774::inventory::max_stack_size(items, stack.item_id);
-            let mut inner = None;
-            for component in &stack.added {
-                match component {
-                    DataComponent::MaxStackSize(value) => max = *value,
-                    DataComponent::BundleContents(held) if depth < MAX_NESTING => {
-                        inner = Some(BUNDLE_UNITS / 16 + weight(held, items, depth + 1));
-                    }
-                    DataComponent::Bees(bees) if !bees.is_empty() => inner = Some(BUNDLE_UNITS),
-                    _ => {}
-                }
-            }
-            let one = inner.unwrap_or(BUNDLE_UNITS / u64::try_from(max).unwrap_or(1).max(1));
-            one.saturating_mul(count)
-        })
-        .fold(0, u64::saturating_add)
-}
-
+/// One pixel, and one more for each whole twelfth filled, equal on all 64
+/// counts of stone (oracle run 51062713268).
 fn bundle_bar(weight: u64) -> Option<ItemBar> {
     if weight == 0 {
         return None;
     }
-    let width = 1 + weight.saturating_mul(12) / BUNDLE_UNITS;
+    let width = 1 + weight.saturating_mul(12) / bundle::UNITS;
     Some(ItemBar {
         width: width.min(WIDTH as u64) as u8,
-        color: if weight >= BUNDLE_UNITS {
+        color: if weight >= bundle::UNITS {
             BUNDLE_FULL
         } else {
             BUNDLE_PARTIAL
@@ -139,6 +117,8 @@ pub fn cooldown_group<'a>(
         })
 }
 
+/// Rows begun, at half opacity: the one rule of floor, round and ceil that fits
+/// 36 cooldown lengths in one frame (oracle run 51062713268).
 pub fn cooldown_rows(left: f32) -> u8 {
     (left.clamp(0.0, 1.0) * ICON).ceil() as u8
 }

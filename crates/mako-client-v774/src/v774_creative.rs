@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use mako_protocol::v774::slot::{
     DataComponent, EitherHolder, PotionContents, RegistryHolder, Slot, SuspiciousStewEffect,
 };
-use mako_render::{Ui, Weight, rgb, rgba};
+use mako_render::{Ui, rgb, rgba};
 use mako_world_v774::inventory::same_kind;
 use mako_world_v774::menu_click::{
     Layout, MODE_CLONE, MODE_PICKUP, MODE_PICKUP_ALL, MODE_QUICK_CRAFT, MODE_QUICK_MOVE, MODE_SWAP,
@@ -20,8 +20,10 @@ use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT};
 use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups, max_stack_size};
 use winit::keyboard::KeyCode;
 
-use crate::v774_containers::{Background, ContainerTextures, Sprite};
+use crate::v774_containers::{Background, ContainerTextures, Sprite, label};
+use crate::v774_edit::{Field, Mods};
 use crate::v774_hud::{MENU_HOTBAR_END, MENU_HOTBAR_FIRST, SlotIcon, draw_stack};
+use crate::v774_menu_keys::BoundInput;
 
 const PANEL_WIDTH: f32 = 195.0;
 const PANEL_HEIGHT: f32 = 136.0;
@@ -42,8 +44,8 @@ const SEARCH_X: f32 = 82.0;
 const SEARCH_Y: f32 = 6.0;
 const SEARCH_WIDTH: f32 = 80.0;
 const SEARCH_HEIGHT: f32 = 9.0;
-const SEARCH_MAX_CHARS: usize = 32;
-const TEXT_SIZE: f32 = 8.0;
+const SEARCH_MAX_CHARS: usize = 50;
+const SEARCH_FIELD: u32 = 0x8b8b8b;
 const BUTTON_LEFT: i8 = 0;
 const BUTTON_RIGHT: i8 = 1;
 const BUTTON_MIDDLE: i8 = 2;
@@ -70,7 +72,6 @@ pub type Writes = Vec<(i16, Slot)>;
 pub enum SlotKey {
     Hotbar(u8),
     Offhand,
-    Drop,
 }
 
 /// What a click or key lands on.
@@ -112,7 +113,23 @@ struct Entry {
     /// What the variant adds to the item (potion, stored enchantment), from [`Creative::resolve_variants`].
     components: Vec<DataComponent>,
     label: String,
+    /// The item's id without `minecraft:`, for queries with a `:`.
+    path: String,
     search: String,
+}
+
+impl Entry {
+    /// A plain query is looked for in the tooltip. In `namespace:rest` the namespace has to
+    /// match and `rest` the id or the tooltip.
+    fn matches(&self, query: &str) -> bool {
+        match query.split_once(':') {
+            Some((namespace, rest)) => {
+                "minecraft".contains(namespace)
+                    && (self.path.contains(rest) || self.search.contains(rest))
+            }
+            None => self.search.contains(query),
+        }
+    }
 }
 
 /// One of the real creative tabs: its name, icon item and the items it lists.
@@ -161,7 +178,7 @@ pub struct Creative {
     /// The selected category, or `None` on the search tab.
     tab: Option<usize>,
     shown: Vec<usize>,
-    query: String,
+    query: Field,
     typing: bool,
     scroll: usize,
     dragging: bool,
@@ -246,7 +263,8 @@ impl Creative {
                     variant: None,
                     kind: None,
                     components: Vec::new(),
-                    search: format!("{} {path}", label.to_lowercase()),
+                    search: label.to_lowercase(),
+                    path: path.to_string(),
                     label,
                 })
             })
@@ -274,6 +292,7 @@ impl Creative {
                     kind: Some(name.to_string()),
                     components: Vec::new(),
                     label: plain.label.clone(),
+                    path: plain.path.clone(),
                     search: format!("{} {words}", plain.search),
                 };
                 entries.push(entry);
@@ -332,6 +351,7 @@ impl Creative {
             kind: None,
             components: Vec::new(),
             label: String::new(),
+            path: String::new(),
             search: String::new(),
         });
         let paper_entry = entries.len();
@@ -341,6 +361,7 @@ impl Creative {
             kind: None,
             components: Vec::new(),
             label: String::new(),
+            path: String::new(),
             search: String::new(),
         });
         let search_icon = items.index(SEARCH_ICON).map_or(0, i32::from);
@@ -369,7 +390,7 @@ impl Creative {
             bookshelf_icon,
             tab,
             shown,
-            query: String::new(),
+            query: Field::new(SEARCH_MAX_CHARS),
             typing: false,
             scroll: 0,
             dragging: false,
@@ -474,10 +495,10 @@ impl Creative {
         self.shown = match self.tab {
             Some(tab) => self.tabs[tab].items.clone(),
             None => {
-                let query = self.query.trim().to_lowercase();
+                let query = self.query.text().trim().to_lowercase();
                 Self::search_all(&self.search_list, self.blank_entry)
                     .into_iter()
-                    .filter(|&index| self.entries[index].search.contains(&query))
+                    .filter(|&index| self.entries[index].matches(&query))
                     .collect()
             }
         };
@@ -572,28 +593,14 @@ impl Creative {
         ids
     }
 
-    pub fn key(&mut self, code: KeyCode, text: Option<&str>) {
-        match code {
-            KeyCode::Backspace => {
-                self.query.pop();
-            }
-            KeyCode::Enter | KeyCode::NumpadEnter => {
-                self.typing = false;
-                return;
-            }
-            _ => {
-                for ch in text
-                    .unwrap_or_default()
-                    .chars()
-                    .filter(|ch| !ch.is_control())
-                {
-                    if self.query.chars().count() < SEARCH_MAX_CHARS {
-                        self.query.push(ch);
-                    }
-                }
-            }
+    pub fn key(&mut self, code: KeyCode, text: Option<&str>, mods: Mods) {
+        if matches!(code, KeyCode::Enter | KeyCode::NumpadEnter) {
+            self.typing = false;
+            return;
         }
-        self.refilter();
+        if self.query.key(code, text, mods) {
+            self.refilter();
+        }
     }
 
     fn hit(&self, point: (f32, f32), size: (f32, f32)) -> Hit {
@@ -1016,6 +1023,7 @@ impl Creative {
         let mut view = InventoryState::default();
         view.player_slots.clone_from(&inventory.player_slots);
         view.cursor.clone_from(&inventory.cursor);
+        view.bundle_selected = inventory.bundle_selected;
         if !self.survival {
             let hidden_offhand = op.mode == MODE_PICKUP_ALL || op.mode == MODE_QUICK_MOVE;
             for (menu, slot) in view.player_slots.iter_mut().enumerate() {
@@ -1069,13 +1077,71 @@ impl Creative {
         }
     }
 
-    /// A number, offhand or drop key on the slot under the mouse. `None` when
-    /// the mouse is on no slot, so the key is free to be typed.
+    /// A mouse button past left and right going down or up.
+    #[allow(clippy::too_many_arguments)]
+    pub fn extra_button(
+        &mut self,
+        point: (f32, f32),
+        size: (f32, f32),
+        button: u8,
+        input: BoundInput,
+        pressed: bool,
+        shift: bool,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> Writes {
+        // Unless it is pick block, any of these buttons takes one off a held
+        // stack over the item grid, and beside the survival tab drops it.
+        if !input.pick && !inventory.cursor.is_empty() {
+            match self.target(&self.hit(point, size)) {
+                Some(Target::Grid(index)) => {
+                    if !pressed {
+                        self.click_grid(index, BUTTON_RIGHT, shift, inventory, items);
+                    }
+                    return Writes::new();
+                }
+                Some(Target::Outside) if self.survival => {
+                    if pressed {
+                        return Writes::new();
+                    }
+                    let mut writes =
+                        self.press(point, size, BUTTON_LEFT, shift, false, inventory, items);
+                    writes.extend(self.release(point, size, BUTTON_LEFT, shift, inventory, items));
+                    return writes;
+                }
+                _ => {}
+            }
+        }
+        // With a stack on the cursor only the middle button still drags over
+        // slots, whatever it is bound to; an empty cursor follows pick block.
+        let clicks = if inventory.cursor.is_empty() {
+            input.pick
+        } else {
+            button == 2
+        };
+        // A release belongs to the press that began it, whatever it did since.
+        if clicks || (!pressed && button == 2 && self.middle_drag.is_some()) {
+            return if pressed {
+                let double = self.double_click(point, size, 2);
+                self.press(point, size, 2, shift, double, inventory, items)
+            } else {
+                self.release(point, size, 2, shift, inventory, items)
+            };
+        }
+        if !pressed || input.swap.is_none() {
+            return Writes::new();
+        }
+        self.slot_key(point, size, input, false, inventory, items)
+            .unwrap_or_default()
+    }
+
+    /// A hotbar, off hand, pick block or drop input on the slot under the
+    /// mouse. `None` when the mouse is on no slot, so a key is free to be typed.
     pub fn slot_key(
         &mut self,
         point: (f32, f32),
         size: (f32, f32),
-        key: SlotKey,
+        input: BoundInput,
         control: bool,
         inventory: &mut InventoryState,
         items: &ItemRegistry,
@@ -1086,18 +1152,35 @@ impl Creative {
         };
         // The focused search field keeps every key but a digit over a slot with an item.
         let empty = matches!(target, Target::Menu(menu) if inventory.player_slots[menu].is_empty());
-        if self.typing && (empty || !matches!(key, SlotKey::Hotbar(_))) {
+        if self.typing && (empty || !matches!(input.swap, Some(SlotKey::Hotbar(_)))) {
             return None;
         }
+        let swap = input.swap.filter(|_| inventory.cursor.is_empty());
+        // A hotbar key does not use the key up: pick block or drop bound to it
+        // too then act on what the slot holds.
+        let mut writes = match swap {
+            Some(key) => self.swap_key(target, key, inventory, items),
+            None => Writes::new(),
+        };
+        let picked = input.pick && self.clone_key(target, inventory, items);
+        if !picked && input.drop {
+            writes.extend(self.drop_key(target, control, inventory, items));
+        }
+        Some(writes)
+    }
+
+    fn swap_key(
+        &mut self,
+        target: Target,
+        key: SlotKey,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> Writes {
         let button = match key {
             SlotKey::Hotbar(column) => column as i8,
             SlotKey::Offhand => OFFHAND_BUTTON,
-            SlotKey::Drop => return Some(self.drop_key(target, control, inventory, items)),
         };
-        if !inventory.cursor.is_empty() {
-            return Some(Vec::new());
-        }
-        Some(match target {
+        match target {
             Target::Menu(menu) => self.run_all(
                 vec![ClickOp {
                     slot: menu as i16,
@@ -1118,8 +1201,40 @@ impl Creative {
                 inventory.player_slots[to] = self.entry_slot(entry, max);
                 inventory.creative_changes()
             }
-            _ => Vec::new(),
-        })
+            _ => Writes::new(),
+        }
+    }
+
+    /// The pick block key: a full stack of what is under the mouse goes to an
+    /// empty cursor.
+    fn clone_key(
+        &self,
+        target: Target,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> bool {
+        if !inventory.cursor.is_empty() {
+            return false;
+        }
+        let stack = match target {
+            Target::Grid(index) => {
+                let entry = self.shown[index];
+                self.entry_slot(entry, max_stack_size(items, self.entries[entry].id))
+            }
+            Target::Menu(menu) => {
+                let mut stack = inventory.player_slots[menu].clone();
+                if !stack.is_empty() {
+                    stack.count = max_stack_size(items, stack.item_id);
+                }
+                stack
+            }
+            _ => return false,
+        };
+        if stack.is_empty() {
+            return false;
+        }
+        inventory.cursor = stack;
+        true
     }
 
     fn drop_key(
@@ -1192,6 +1307,14 @@ impl Creative {
             item_id: entry.id,
             added: entry.components.clone(),
             removed: Vec::new(),
+        }
+    }
+
+    /// The player menu slot of the survival tab under `point`.
+    pub fn survival_menu_at(&self, point: (f32, f32), size: (f32, f32)) -> Option<usize> {
+        match self.hit(point, size) {
+            Hit::Menu(menu) if self.survival => Some(menu),
+            _ => None,
         }
     }
 
@@ -1291,8 +1414,9 @@ impl Creative {
             if entry.id == 0 || entry.label.is_empty() {
                 continue;
             }
-            // The real search matches the whole tooltip text of a stack, so a music disc is
-            // found by its song.
+            // The real search matches the tooltip text of a stack: a song, an attribute header
+            // or a potion's "No Effects" finds it, a tab's name or an id without `:` does not (runs
+            // 51052808673 and 51059107614).
             let slot = Slot {
                 count: 1,
                 item_id: entry.id,
@@ -1300,11 +1424,7 @@ impl Creative {
                 removed: Vec::new(),
             };
             let text = text_of(&slot).to_lowercase();
-            if entry.components.is_empty() {
-                entry.search = format!("{} {text}", entry.search);
-            } else {
-                entry.search = text;
-            }
+            entry.search = text;
         }
         self.resolved = true;
     }
@@ -1627,28 +1747,13 @@ impl Creative {
             let border = if self.typing { 0xffffff } else { 0x555555 };
             ui.stroke(x, y, SEARCH_WIDTH, SEARCH_HEIGHT, rgb(border), 0.0, 1.0);
         }
-        let middle = ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
-        let top = y + SEARCH_HEIGHT / 2.0 - middle;
-        if self.query.is_empty() && !self.typing {
-            ui.text(
-                x + 3.0,
-                top,
-                "Search",
-                TEXT_SIZE,
-                Weight::Regular,
-                rgb(0x777777),
-            );
+        if self.query.text().is_empty() && !self.typing {
+            label(ui, x, y, "Search", 0x777777, false);
             return;
         }
-        let caret = if self.typing { "_" } else { "" };
-        ui.text(
-            x + 3.0,
-            top,
-            &format!("{}{caret}", self.query),
-            TEXT_SIZE,
-            Weight::Regular,
-            rgb(0xffffff),
-        );
+        // The box is nine rows tall and cuts the last row off.
+        let at = (x, y, SEARCH_WIDTH, 10.0);
+        self.query.draw(ui, at, 0xffffff, SEARCH_FIELD, self.typing);
     }
 
     fn draw_bar(&self, ui: &mut Ui, ox: f32, oy: f32, textures: &ContainerTextures) {
@@ -1877,16 +1982,16 @@ mod tests {
             &items,
         );
         assert!(creative.typing());
-        creative.key(KeyCode::Digit4, Some("4"));
-        creative.key(KeyCode::Digit2, Some("2"));
+        creative.key(KeyCode::Digit4, Some("4"), Mods::default());
+        creative.key(KeyCode::Digit2, Some("2"), Mods::default());
         assert_eq!(creative.shown, vec![41]);
-        creative.key(KeyCode::Backspace, None);
+        creative.key(KeyCode::Backspace, None, Mods::default());
         assert_eq!(
             creative.shown.len(),
             19,
             "items 040 to 049 plus 004, 014 ... match '4'"
         );
-        creative.key(KeyCode::Enter, None);
+        creative.key(KeyCode::Enter, None, Mods::default());
         assert!(!creative.typing());
         click(
             &mut creative,

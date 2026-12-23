@@ -165,28 +165,12 @@
   .lead { margin: 8px 0 0; color: var(--muted); font-size: 16px; text-shadow: 0 2px 16px rgba(2, 6, 15, 0.95); }
   .showcase-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; }
   .tabs { display: inline-flex; align-items: center; gap: 4px; padding: 4px; background: var(--glass); border: 1px solid var(--edge-hi); border-radius: 6px; }
-  .tabs button { height: 34px; padding: 0 14px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: 600 14px/1 inherit; cursor: pointer; white-space: nowrap; transition: color 140ms ease, background-color 140ms ease; }
+  .tabs button { height: 34px; padding: 0 14px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer; white-space: nowrap; transition: color 140ms ease, background-color 140ms ease; }
   .tabs button:hover { color: var(--text); }
-  .tabs button[aria-selected="true"] { background: var(--blue); color: #fff; }
+  .tabs button[aria-pressed="true"] { background: var(--blue); color: #fff; }
+  .tabs[hidden] { display: none; }
   .stage-shell { margin-top: 20px; background: rgba(4, 10, 20, 0.86); border: 1px solid var(--edge-hi); border-radius: 10px; overflow: hidden; box-shadow: 0 28px 72px rgba(0, 0, 0, 0.55); }
-  .stage-frame { position: relative; aspect-ratio: 16 / 9.06; background: #040811; overflow: hidden; }
-  .stage-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .stage-toggle { position: absolute; right: 14px; bottom: 14px; z-index: 2; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 4px; border: 1px solid rgba(238, 244, 250, 0.22); background: rgba(2, 6, 15, 0.78); color: var(--text); font: 600 13px/1 inherit; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease; }
-  .stage-toggle:hover { background: rgba(14, 24, 44, 0.95); border-color: var(--blue-light); }
-  .stage-toggle[hidden] { display: none; }
-  .stage-toggle svg { width: 13px; height: 13px; fill: currentColor; }
-  .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; padding: 10px; border-top: 1px solid var(--edge); background: rgba(4, 9, 19, 0.88); }
-  .strip[hidden] { display: none; }
-  .pick { display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 6px; border: 1px solid var(--edge); border-radius: 6px; background: rgba(11, 20, 38, 0.6); color: var(--muted); font: 600 13.5px/1.2 inherit; text-align: left; cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease; }
-  .pick:hover { border-color: var(--edge-hi); color: var(--text); background: var(--glass-hi); }
-  .pick[aria-pressed="true"] { border-color: var(--blue); color: var(--text); background: rgba(7, 114, 254, 0.2); }
-  .pick[hidden] { display: none; }
-  .pick img { width: 48px; height: 28px; flex: none; border-radius: 4px; object-fit: cover; border: 1px solid rgba(238, 244, 250, 0.1); }
-  .swatches { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 12px 16px; border-top: 1px solid var(--edge); background: rgba(4, 9, 19, 0.88); }
-  .swatches[hidden] { display: none; }
-  .swatch-row { display: flex; align-items: center; gap: 8px; }
-  .swatch { width: 18px; height: 18px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.24); }
-  .swatch-note { margin: 0; font-size: 13.5px; color: var(--muted); }
+  .stage-still { display: block; width: 100%; height: auto; }
   .points-grid { list-style: none; margin: 44px auto 0; padding: 0; max-width: 920px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 36px 64px; text-align: left; }
   .points-grid li { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 15px; align-items: start; }
   .pt-ic { width: 36px; height: 36px; margin-top: 2px; display: grid; place-items: center; color: var(--blue-light); }
@@ -219,7 +203,6 @@
   @media (max-width: 600px) {
     .tabs { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); }
     .tabs button { padding: 0 8px; font-size: 13px; }
-    .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   .speed { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 24px; align-items: start; max-width: 960px; margin: 40px auto 0; }
   .bench-wrap { padding: 10px 6px; background: rgba(4, 10, 20, 0.86); border: 1px solid var(--edge-hi); border-radius: 10px; box-shadow: 0 28px 72px rgba(0, 0, 0, 0.55); }
@@ -309,100 +292,24 @@
         <h2>Press Right Shift.</h2>
         <p class="lead">63 built-in mods, themes, and accent colors.</p>
       </div>
-      <div class="tabs" role="tablist" aria-label="In-game preview">
-        <button type="button" role="tab" aria-selected="true" data-tab="mods">Mods</button>
-        <button type="button" role="tab" aria-selected="false" tabindex="-1" data-tab="themes">Themes</button>
-        <button type="button" role="tab" aria-selected="false" tabindex="-1" data-tab="accents">Accents</button>
+      <div class="tabs" role="group" aria-label="Jump to" data-jumps hidden>
+        <button type="button" aria-pressed="true" data-jump="mods">Mods</button>
+        <button type="button" aria-pressed="false" data-jump="themes">Themes</button>
+        <button type="button" aria-pressed="false" data-jump="accents">Accents</button>
       </div>
     </div>
 
     <div class="stage-shell">
-      <div class="stage-frame">
+      <div data-menu>
         <img
-          data-stage-img
-          src="assets/menu/tour.webp"
-          alt="A tour of the in-game menu: turning mods on, the crosshair editor, the zoom key and the settings"
-          width="960"
-          height="544"
+          class="stage-still"
+          src="assets/menu/mods-still.webp"
+          alt="The in-game mod menu with Keystrokes, FPS and Coordinates on the screen behind it"
+          width="1032"
+          height="610"
+          loading="lazy"
+          decoding="async"
         >
-        <button type="button" class="stage-toggle" data-stage-toggle aria-pressed="false">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg>
-          <span data-stage-toggle-label>Pause</span>
-        </button>
-      </div>
-
-      <div class="strip" data-strip="mods" aria-label="Mods menu views">
-        <button type="button" class="pick" data-item aria-pressed="true"
-          data-anim="assets/menu/tour.gif"
-          data-still="assets/menu/tour.webp"
-          data-alt="A tour of the in-game menu">
-          <img loading="lazy" src="assets/menu/tour.webp" alt="" width="96" height="56" decoding="async">
-          <span>Tour</span>
-        </button>
-        <button type="button" class="pick" data-item aria-pressed="false"
-          data-still="assets/menu/mods-mixed.webp"
-          data-alt="The in-game mods menu with Keystrokes, FPS and Coordinates turned on">
-          <img loading="lazy" src="assets/menu/mods-mixed.webp" alt="" width="96" height="56" decoding="async">
-          <span>Mod grid</span>
-        </button>
-        <button type="button" class="pick" data-item aria-pressed="false"
-          data-still="assets/menu/crosshair-editor.webp"
-          data-alt="The custom crosshair editor with a pixel grid and preview">
-          <img loading="lazy" src="assets/menu/crosshair-editor.webp" alt="" width="96" height="56" decoding="async">
-          <span>Crosshair</span>
-        </button>
-        <button type="button" class="pick" data-item aria-pressed="false"
-          data-still="assets/menu/zoom.webp"
-          data-alt="The zoom settings while choosing a keybind">
-          <img loading="lazy" src="assets/menu/zoom.webp" alt="" width="96" height="56" decoding="async">
-          <span>Keybinds</span>
-        </button>
-        <button type="button" class="pick" data-item aria-pressed="false"
-          data-still="assets/menu/mods-server.webp"
-          data-alt="The mods menu showing server-locked mods">
-          <img loading="lazy" src="assets/menu/mods-server.webp" alt="" width="96" height="56" decoding="async">
-          <span>Server locks</span>
-        </button>
-      </div>
-
-      <div class="strip" data-strip="themes" hidden aria-label="Theme views">
-        <button type="button" class="pick" data-item aria-pressed="true"
-          data-anim="assets/menu/theme.gif"
-          data-still="assets/menu/theme.webp"
-          data-alt="Switching between Mako and Sakura themes">
-          <img loading="lazy" src="assets/menu/theme.webp" alt="" width="96" height="56" decoding="async">
-          <span>Switch</span>
-        </button>
-        <button type="button" class="pick" data-item aria-pressed="false"
-          data-still="assets/menu/title-mako.webp"
-          data-alt="The title screen in the Mako theme">
-          <img loading="lazy" src="assets/menu/title-mako.webp" alt="" width="96" height="56" decoding="async">
-          <span>Mako</span>
-        </button>
-        <button type="button" class="pick" data-item aria-pressed="false"
-          data-still="assets/menu/title-sakura.webp"
-          data-alt="The title screen in the Sakura theme">
-          <img loading="lazy" src="assets/menu/title-sakura.webp" alt="" width="96" height="56" decoding="async">
-          <span>Sakura</span>
-        </button>
-      </div>
-
-      <div class="swatches" data-strip="accents" hidden>
-        <button type="button" class="pick" data-item aria-pressed="true" hidden
-          data-anim="assets/menu/accent.gif"
-          data-still="assets/menu/accent.webp"
-          data-alt="The same menu in eight accent colors"></button>
-        <div class="swatch-row" aria-label="Preset accent colors">
-          <span class="swatch" style="background:#0772fe"></span>
-          <span class="swatch" style="background:#0ea5e9"></span>
-          <span class="swatch" style="background:#10b981"></span>
-          <span class="swatch" style="background:#8b5cf6"></span>
-          <span class="swatch" style="background:#ec4899"></span>
-          <span class="swatch" style="background:#f43f5e"></span>
-          <span class="swatch" style="background:#f59e0b"></span>
-          <span class="swatch" style="background:#e2e8f0"></span>
-        </div>
-        <p class="swatch-note">8 presets + custom picker</p>
       </div>
     </div>
   </section>
@@ -606,6 +513,7 @@
       <b class="foot-h">Trust &amp; Servers</b>
       <a href="/server-control">For servers</a>
       <a href="/privacy">Privacy</a>
+      <a href="/stats">Player stats</a>
       <a href="/download">Official downloads</a>
       <a href="#faq">FAQ</a>
     </nav>

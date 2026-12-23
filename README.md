@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="web/assets/menu/title-mako.webp" alt="Mako Client title screen" width="720">
+  <img src="docs/images/readme/title.webp" alt="Mako Client title screen" width="720">
 </p>
 
 Mako is its own engine, not a mod for the Java game. It joins 1.8.9 servers (offline mode and Microsoft accounts), has a singleplayer world built into the client, and comes with its own launcher. Game assets are read at run time from your own Minecraft install; none are in this repository.
@@ -24,13 +24,13 @@ It is a beta. Expect bugs, and please [report them](https://github.com/makoclien
 
 | Mod menu (Right Shift) | Launcher |
 | --- | --- |
-| <img src="web/assets/menu/tour.gif" alt="Scrolling through the mod menu" width="420"> | <img src="docs/images/launcher-play.png" alt="Mako Launcher Play page" width="420"> |
-| **Themes and accent colours** | **HUD editor** |
-| <img src="web/assets/menu/theme.gif" alt="Switching mod menu themes" width="420"> | <img src="docs/images/mods-hud-editor.png" alt="Placing HUD mods in the editor" width="420"> |
+| <img src="docs/images/readme/mods.webp" alt="The mod menu with its sidebar open" width="420"> | <img src="docs/images/readme/launcher.webp" alt="Mako Launcher Play page" width="420"> |
+| **Themes** | **Settings and accent colours** |
+| <img src="docs/images/readme/theme-sakura.webp" alt="The mod menu in the Sakura theme" width="420"> | <img src="docs/images/readme/settings.webp" alt="Theme, wallpaper and accent colour settings" width="420"> |
 
 - **Plays like vanilla 1.8.9.** Movement and combat are checked tick for tick against more than 1,400 scenes recorded with the real 1.8.9 client (`crates/mako-difftest`), and a Grim anticheat suite runs on every change that touches movement or combat.
 - **Fast.** No JVM: on our test laptop Mako reaches the main menu in about 1.7 seconds and uses about half the memory of a Java client. Side-by-side launch recordings are on [the website](https://makoclient.com/#speed).
-- **61 built-in mods**: keystrokes, CPS, FPS, armour and potion status, toggle sprint, freelook, zoom, a crosshair editor, themes and more. Every feature can be turned off by servers.
+- **63 built-in mods**: keystrokes, CPS, FPS, armour and potion status, toggle sprint, freelook, zoom, a crosshair editor, themes and more. Every feature can be turned off by servers.
 - **Fair.** No reach, aim assist, autoclicker, X-ray or ESP, and no ads or third-party trackers.
 - **Mods from others** through [Peakstone](https://peakstone.app): Rust mods compiled to WebAssembly that run in a sandbox with declared permissions.
 

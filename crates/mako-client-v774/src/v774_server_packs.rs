@@ -9,7 +9,7 @@
 //! "successfully loaded" answer; the game rebuilds its assets from the published stack once it
 //! starts.
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -35,10 +35,20 @@ pub fn offer(pack: &AddResourcePack) -> Offer {
 }
 
 /// Downloads a pack (blocking) with the shared size limit, hash check and cache.
-pub fn fetch(offer: &Offer, cancelled: &AtomicBool) -> Result<ResourcePack, String> {
+pub fn fetch(
+    offer: &Offer,
+    cancelled: &AtomicBool,
+    progress: &dyn Fn(u64, Option<u64>),
+) -> Result<ResourcePack, String> {
     let cache = mako_client_base::skins::cache_dir().map(|dir| pack_download::cache_folder(&dir));
-    pack_download::download(&offer.url, &offer.hash, cache.as_deref(), cancelled)
-        .map_err(|error| format!("{error:#}"))
+    pack_download::download(
+        &offer.url,
+        &offer.hash,
+        cache.as_deref(),
+        cancelled,
+        progress,
+    )
+    .map_err(|error| format!("{error:#}"))
 }
 
 /// What the game has to do after a step.
@@ -50,12 +60,109 @@ pub struct PackEffects {
     pub disconnect: Option<String>,
 }
 
+/// What the download toast says now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadNote {
+    /// No answer from a server: not yet, or none was needed (the pack was cached).
+    Title {
+        index: usize,
+        count: usize,
+    },
+    Percent {
+        index: usize,
+        count: usize,
+        percent: u64,
+    },
+    /// The server did not say how long the file is.
+    Bytes {
+        index: usize,
+        count: usize,
+        bytes: u64,
+    },
+    Failed {
+        failed: usize,
+        count: usize,
+    },
+}
+
+/// The downloads since the last time none was waiting.
+#[derive(Default)]
+struct Batch {
+    started: usize,
+    failed: usize,
+    done: Arc<AtomicU64>,
+    /// Zero while unknown.
+    total: Arc<AtomicU64>,
+    /// The server answered the latest download.
+    answered: Arc<AtomicBool>,
+    shown: Option<(DownloadNote, bool)>,
+    /// The note the batch ended with, until it is taken.
+    last: Option<DownloadNote>,
+}
+
+impl Batch {
+    fn running(&self, waiting: usize) -> Option<DownloadNote> {
+        if self.started == 0 || waiting == 0 {
+            return None;
+        }
+        let (index, count) = (self.started, self.started + waiting - 1);
+        Some(self.progress(index, count))
+    }
+
+    /// What the latest download has to say.
+    fn progress(&self, index: usize, count: usize) -> DownloadNote {
+        if !self.answered.load(Ordering::Relaxed) {
+            return DownloadNote::Title { index, count };
+        }
+        let done = self.done.load(Ordering::Relaxed);
+        match self.total.load(Ordering::Relaxed) {
+            0 => DownloadNote::Bytes {
+                index,
+                count,
+                bytes: done,
+            },
+            total => DownloadNote::Percent {
+                index,
+                count,
+                percent: (done.saturating_mul(100) / total).min(100),
+            },
+        }
+    }
+
+    fn end(&mut self) {
+        if self.started == 0 {
+            return;
+        }
+        let count = self.started;
+        self.last = Some(if self.failed > 0 {
+            DownloadNote::Failed {
+                failed: self.failed,
+                count,
+            }
+        } else {
+            self.progress(count, count)
+        });
+        self.started = 0;
+        self.failed = 0;
+    }
+
+    /// The toast's text when it changed, and whether the batch is over.
+    fn note(&mut self, waiting: usize) -> Option<(DownloadNote, bool)> {
+        let now = match self.last.take() {
+            Some(last) => (last, true),
+            None => (self.running(waiting)?, false),
+        };
+        (self.shown.replace(now) != Some(now)).then_some(now)
+    }
+}
+
 /// The packs of one play session.
 pub struct PlayPacks {
     flow: Flow,
     done: Receiver<(u128, Result<ResourcePack, String>)>,
     sender: Sender<(u128, Result<ResourcePack, String>)>,
     cancelled: Arc<AtomicBool>,
+    batch: Batch,
 }
 
 impl PlayPacks {
@@ -68,6 +175,7 @@ impl PlayPacks {
             done,
             sender,
             cancelled: Arc::new(AtomicBool::new(false)),
+            batch: Batch::default(),
         };
         packs.run(steps);
         packs
@@ -98,10 +206,21 @@ impl PlayPacks {
     pub fn poll(&mut self) -> PackEffects {
         let mut effects = PackEffects::default();
         while let Ok((uuid, result)) = self.done.try_recv() {
+            if result.is_err() && !self.flow.download_abandoned() {
+                self.batch.failed += 1;
+            }
             let steps = self.flow.downloaded(uuid, result);
             merge(&mut effects, self.run(steps));
+            if self.flow.downloading() == 0 {
+                self.batch.end();
+            }
         }
         effects
+    }
+
+    /// What the download toast should say, when that changed.
+    pub fn download_note(&mut self) -> Option<(DownloadNote, bool)> {
+        self.batch.note(self.flow.downloading())
     }
 
     /// The stack the next asset reload builds on: active packs and the ones being applied.
@@ -123,12 +242,22 @@ impl PlayPacks {
                     let sender = self.sender.clone();
                     let cancelled = Arc::new(AtomicBool::new(false));
                     self.cancelled = cancelled.clone();
+                    self.batch.started += 1;
+                    self.batch.done = Arc::new(AtomicU64::new(0));
+                    self.batch.total = Arc::new(AtomicU64::new(0));
+                    self.batch.answered = Arc::new(AtomicBool::new(false));
+                    let (done, total) = (self.batch.done.clone(), self.batch.total.clone());
+                    let answered = self.batch.answered.clone();
                     let failed = self.sender.clone();
                     let uuid = offer.uuid;
                     let spawned = std::thread::Builder::new()
                         .name("v774-resource-pack".into())
                         .spawn(move || {
-                            let result = fetch(&offer, &cancelled);
+                            let result = fetch(&offer, &cancelled, &|got, length| {
+                                done.store(got, Ordering::Relaxed);
+                                total.store(length.unwrap_or(0), Ordering::Relaxed);
+                                answered.store(true, Ordering::Relaxed);
+                            });
                             let _ = sender.send((offer.uuid, result));
                         });
                     if let Err(error) = spawned {
@@ -141,8 +270,7 @@ impl PlayPacks {
             }
         }
         if self.flow.download_abandoned() {
-            self.cancelled
-                .store(true, std::sync::atomic::Ordering::Relaxed);
+            self.cancelled.store(true, Ordering::Relaxed);
         }
         effects
     }
@@ -150,8 +278,7 @@ impl PlayPacks {
 
 impl Drop for PlayPacks {
     fn drop(&mut self) {
-        self.cancelled
-            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.cancelled.store(true, Ordering::Relaxed);
     }
 }
 
@@ -243,7 +370,7 @@ impl ConfigPacks {
                     let spawned = std::thread::Builder::new()
                         .name("v774-config-pack".into())
                         .spawn(move || {
-                            let result = fetch(&offer, &cancelled);
+                            let result = fetch(&offer, &cancelled, &|_, _| {});
                             let steps = this.with_flow(|flow| flow.downloaded(offer.uuid, result));
                             this.run(steps);
                         });
@@ -276,9 +403,7 @@ impl ConfigPacks {
         }
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if state.flow.download_abandoned() {
-            state
-                .cancelled
-                .store(true, std::sync::atomic::Ordering::Relaxed);
+            state.cancelled.store(true, Ordering::Relaxed);
         }
     }
 
@@ -333,5 +458,53 @@ impl ConfigPackHandler for ConfigPacks {
             .unwrap_or_else(PoisonError::into_inner)
             .disconnect
             .clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_download_toast_counts_the_batch_and_says_how_it_ended() {
+        let mut batch = Batch::default();
+        assert_eq!(batch.note(0), None);
+        batch.started = 1;
+        let title = |index, count| DownloadNote::Title { index, count };
+        let percent = |index, count, percent| DownloadNote::Percent {
+            index,
+            count,
+            percent,
+        };
+        assert_eq!(batch.note(2), Some((title(1, 2), false)));
+        assert_eq!(batch.note(2), None);
+        batch.answered.store(true, Ordering::Relaxed);
+        batch.total.store(200, Ordering::Relaxed);
+        batch.done.store(50, Ordering::Relaxed);
+        assert_eq!(batch.note(2), Some((percent(1, 2, 25), false)));
+        batch.started = 2;
+        batch.total.store(0, Ordering::Relaxed);
+        let bytes = DownloadNote::Bytes {
+            index: 2,
+            count: 2,
+            bytes: 50,
+        };
+        assert_eq!(batch.note(1), Some((bytes, false)));
+        // The same text once more, now final.
+        batch.end();
+        assert_eq!(batch.note(0), Some((bytes, true)));
+        // A cached pack: nothing to report from start to end.
+        batch.answered.store(false, Ordering::Relaxed);
+        batch.started = 1;
+        batch.end();
+        assert_eq!(batch.note(0), Some((title(1, 1), true)));
+        batch.started = 1;
+        batch.failed = 1;
+        batch.end();
+        let failed = DownloadNote::Failed {
+            failed: 1,
+            count: 1,
+        };
+        assert_eq!(batch.note(0), Some((failed, true)));
     }
 }

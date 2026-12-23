@@ -1,0 +1,122 @@
+{
+ "name": "e_hotbar",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 17.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stone"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:potion",
+   "potion": "minecraft:swiftness",
+   "potion_id": 13
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:splash_potion",
+   "potion": "minecraft:strong_healing",
+   "potion_id": 25
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:diamond_sword",
+   "ench": [
+    {
+     "id": "minecraft:sharpness",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:apple",
+   "count": 5
+  },
+  {
+   "slot": 5,
+   "item": "minecraft:iron_ingot",
+   "count": 64
+  }
+ ],
+ "harness_tick_clock": true,
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "full_over_mob"
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c01"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "c03"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "c06"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "c09"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "full_again"
+  }
+ ],
+ "events": [
+  {
+   "tick": 50,
+   "held_slot": 3
+  }
+ ],
+ "entities": [
+  {
+   "type": "mob",
+   "name": "minecraft:husk",
+   "x": 0.5,
+   "y": 4.0,
+   "z": 2.7
+  }
+ ],
+ "options": {
+  "attackIndicator": 2
+ }
+}

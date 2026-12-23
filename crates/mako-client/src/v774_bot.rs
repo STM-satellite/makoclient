@@ -5,7 +5,7 @@
 //! ones the real client sends. The route format is the one of the 1.8.9 bot
 //! (`bot::route`); `chat` lines starting with `/` are sent as commands.
 
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -27,6 +27,7 @@ const MOUSE_DEGREES_PER_COUNT: f32 = 0.15;
 const SENSITIVITY: f32 = 0.5;
 const ENTITY_PLAYER: &str = "minecraft:player";
 const TARGET_BODY_HEIGHT: f64 = 1.0;
+const CONNECTION_LOST: &str = "the 1.21.11 connection was lost";
 
 struct Data {
     registry: BlockRegistry,
@@ -71,6 +72,8 @@ fn counts(degrees: f32) -> f32 {
     (degrees / mouse_step()).round()
 }
 
+const RIDE_TRACE_TICKS: u32 = 12;
+
 struct Bot {
     world: World,
     local: LocalPlayer,
@@ -85,11 +88,54 @@ struct Bot {
     trace: bool,
     /// The player steers a mount of its own (logged once, so a route can expect it).
     steering: bool,
+    ride_ticks: u32,
     /// The current dimension type's `ultrawarm` flag, given to the player on join.
     ultrawarm: bool,
 }
 
 impl Bot {
+    fn new(name: String) -> Self {
+        Self {
+            world: World::new(Dimension::OVERWORLD),
+            local: LocalPlayer::new(),
+            outgoing: Vec::new(),
+            name,
+            attack_down: false,
+            use_down: false,
+            ready_ticks: 0,
+            chunks: 0,
+            terrain_wait: None,
+            trace: false,
+            steering: false,
+            ride_ticks: 0,
+            ultrawarm: false,
+        }
+    }
+
+    fn log_vehicle(&self, id: i32, what: &str) {
+        if !self.trace {
+            return;
+        }
+        let Some(entity) = self.world.entities.get(id) else {
+            return;
+        };
+        let name = self.world.registries.entity_type_name(entity.kind);
+        if name.is_some_and(|name| {
+            name.ends_with("_boat")
+                || name.ends_with("_raft")
+                || ["strider", "pig", "horse", "camel"]
+                    .iter()
+                    .any(|mount| name.ends_with(mount))
+        }) {
+            log::info!(
+                "ride trace recv {what} {id} {name:?} pos {:?} on_ground {} yaw {}",
+                entity.position,
+                entity.on_ground,
+                entity.yaw
+            );
+        }
+    }
+
     fn nearest_other_player(&self) -> Option<[f64; 3]> {
         let me = self.local.position();
         self.world
@@ -222,13 +268,16 @@ impl Bot {
             }
             PlayEvent::SpawnEntity(spawn) => self.world.entities.spawn(&spawn),
             PlayEvent::RemoveEntities(remove) => {
+                self.local.entities_removed(&remove.entity_ids);
                 self.world.entities.remove(&remove);
             }
             PlayEvent::MoveEntityPos(p) => {
                 self.world.entities.move_rel(&p);
+                self.log_vehicle(p.entity_id, "move");
             }
             PlayEvent::MoveEntityPosRot(p) => {
                 self.world.entities.move_rel_rot(&p);
+                self.log_vehicle(p.entity_id, "move");
             }
             PlayEvent::MoveEntityRot(p) => {
                 self.world.entities.rotate(&p);
@@ -238,9 +287,11 @@ impl Bot {
             }
             PlayEvent::SyncEntityPosition(p) => {
                 self.world.entities.sync_position(&p);
+                self.log_vehicle(p.entity_id, &format!("sync motion {:?}", p.motion));
             }
             PlayEvent::TeleportEntity(p) => {
                 self.world.entities.teleport(&p);
+                self.log_vehicle(p.entity_id, &format!("teleport motion {:?}", p.motion));
             }
             PlayEvent::Passengers(p) => {
                 log::info!(
@@ -253,7 +304,9 @@ impl Bot {
                         .get(p.entity_id)
                         .map(|e| (e.kind, self.world.registries.entity_type_name(e.kind)))
                 );
+                self.local.passengers_changed(p.entity_id, &p.passengers);
                 self.world.entities.set_passengers(&p);
+                self.log_vehicle(p.entity_id, "passengers");
             }
             PlayEvent::VehicleMove(p) => self.local.vehicle_moved(&p, &mut self.outgoing),
             PlayEvent::Explosion(explosion) => {
@@ -299,26 +352,41 @@ impl Bot {
     }
 }
 
+fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
+    match message {
+        NetMessage::Event(event) => bot.apply(*event),
+        NetMessage::Dimension(dimension) => bot.world.reset(dimension),
+        NetMessage::Ultrawarm(flag) => bot.ultrawarm = flag,
+        NetMessage::SkyLight(flag) => bot.world.set_has_sky_light(flag),
+        NetMessage::DimensionType(_) | NetMessage::ChatTypes(_) => {}
+        NetMessage::Registries(lookups) => {
+            bot.world.registries = *lookups;
+            // Only the local player's mount lookup gets the names: the rest of the bot keeps
+            // treating unnamed entities as before (Grim runs stay as they were).
+            bot.local
+                .set_entity_names(crate::v774_game::report_entity_types());
+        }
+        NetMessage::Closed(reason) => bail!("the 1.21.11 connection ended: {reason}"),
+    }
+    Ok(())
+}
+
 fn drain(rx: &Receiver<NetMessage>, bot: &mut Bot) -> Result<()> {
     loop {
         match rx.try_recv() {
-            Ok(NetMessage::Event(event)) => bot.apply(*event),
-            Ok(NetMessage::Dimension(dimension)) => bot.world.reset(dimension),
-            Ok(NetMessage::Ultrawarm(flag)) => bot.ultrawarm = flag,
-            Ok(NetMessage::SkyLight(flag)) => bot.world.set_has_sky_light(flag),
-            Ok(NetMessage::DimensionType(_)) => {}
-            Ok(NetMessage::Registries(lookups)) => {
-                bot.world.registries = *lookups;
-                // Only the local player's mount lookup gets the names: the rest of the bot keeps
-                // treating unnamed entities as before (Grim runs stay as they were).
-                bot.local
-                    .set_entity_names(crate::v774_game::report_entity_types());
-            }
-            Ok(NetMessage::ChatTypes(_)) => {}
-            Ok(NetMessage::Closed(reason)) => bail!("the 1.21.11 connection ended: {reason}"),
+            Ok(message) => receive(bot, message)?,
             Err(TryRecvError::Empty) => return Ok(()),
-            Err(TryRecvError::Disconnected) => bail!("the 1.21.11 connection was lost"),
+            Err(TryRecvError::Disconnected) => bail!(CONNECTION_LOST),
         }
+    }
+}
+
+/// Waits for one message and applies it, or returns once `wait` is over.
+fn receive_within(rx: &Receiver<NetMessage>, bot: &mut Bot, wait: Duration) -> Result<()> {
+    match rx.recv_timeout(wait) {
+        Ok(message) => receive(bot, message),
+        Err(RecvTimeoutError::Timeout) => Ok(()),
+        Err(RecvTimeoutError::Disconnected) => bail!(CONNECTION_LOST),
     }
 }
 
@@ -331,20 +399,7 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
     let (tx, rx) = mpsc::channel();
     spawn_network(play, options, signing, tx)?;
 
-    let mut bot = Bot {
-        world: World::new(Dimension::OVERWORLD),
-        local: LocalPlayer::new(),
-        outgoing: Vec::new(),
-        name: target.name.clone(),
-        attack_down: false,
-        use_down: false,
-        ready_ticks: 0,
-        chunks: 0,
-        terrain_wait: None,
-        trace: false,
-        steering: false,
-        ultrawarm: false,
-    };
+    let mut bot = Bot::new(target.name.clone());
     let trace = std::env::var_os("MAKO_BOT_TICKS").is_some();
     bot.trace = trace;
     let deadline = Instant::now() + Duration::from_secs(seconds);
@@ -365,7 +420,10 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
         }
         let now = Instant::now();
         if now < next_tick {
-            std::thread::sleep((next_tick - now).min(Duration::from_millis(5)));
+            if let Err(error) = receive_within(&rx, &mut bot, next_tick - now) {
+                result = Err(error);
+                break;
+            }
             continue;
         }
         next_tick += TICK;
@@ -461,7 +519,7 @@ fn run_tick(
     number: u64,
 ) -> Result<()> {
     if let Some(slot) = frame.slot {
-        bot.local.select_slot(i16::from(slot), &mut bot.outgoing);
+        bot.local.select_slot(i16::from(slot));
     }
     bot.steer(frame);
     let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
@@ -497,8 +555,20 @@ fn run_tick(
     let input = Bot::input_of(frame);
     bot.local.gather_pushers(&bot.world, &bot.name);
     let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
+    let ride_before = if trace && bot.ride_ticks < RIDE_TRACE_TICKS {
+        bot.local.ride_report()
+    } else {
+        None
+    };
     bot.local
         .advance(TICK.as_secs_f32(), input, &collider, &mut bot.outgoing);
+    if let Some(before) = ride_before {
+        log::info!(
+            "ride trace {number} before: {before} after: {}",
+            bot.local.ride_report().unwrap_or_default()
+        );
+        bot.ride_ticks += 1;
+    }
     bot.local.commit_predicted_placements(&mut bot.world);
     let steered = bot.local.controlled_vehicle();
     if let Some((id, position, yaw)) = steered {
@@ -512,6 +582,7 @@ fn run_tick(
     }
     if steered.is_some() != bot.steering {
         bot.steering = steered.is_some();
+        bot.ride_ticks = 0;
         log::info!("steering mount {}", if bot.steering { "on" } else { "off" });
     }
     for packet in bot.outgoing.drain(..) {
@@ -540,4 +611,27 @@ fn run_tick(
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waiting_ends_at_a_message_at_the_timeout_and_on_a_lost_connection() {
+        let (tx, rx) = mpsc::channel();
+        let mut bot = Bot::new("Bot".into());
+        tx.send(NetMessage::Ultrawarm(true)).unwrap();
+        let start = Instant::now();
+        receive_within(&rx, &mut bot, Duration::from_secs(30)).unwrap();
+        assert!(bot.ultrawarm);
+        assert!(start.elapsed() < Duration::from_secs(10));
+
+        let start = Instant::now();
+        receive_within(&rx, &mut bot, Duration::from_millis(20)).unwrap();
+        assert!(start.elapsed() >= Duration::from_millis(20));
+
+        drop(tx);
+        assert!(receive_within(&rx, &mut bot, Duration::from_secs(30)).is_err());
+    }
 }

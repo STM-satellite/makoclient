@@ -1,0 +1,48 @@
+{
+ "name": "biome_basalt_deltas",
+ "record_particles": true,
+ "received_wire": true,
+ "wire": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "fillbiome -16 0 -16 15 15 15 minecraft:basalt_deltas"
+   ]
+  }
+ ],
+ "cleanup": [
+  "fill -24 4 -10 24 12 40 minecraft:air",
+  "kill @e[type=!player]",
+  "fillbiome -16 0 -16 15 15 15 minecraft:plains"
+ ]
+}

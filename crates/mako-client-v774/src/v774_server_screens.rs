@@ -654,7 +654,7 @@ impl ServerScreens {
         matches!(&self.screen, Some(Screen::Dialog(_)))
     }
 
-    /// Mouse wheel over a dialog (a notch is half a row on the Server Links list).
+    /// Mouse wheel over a dialog: 10 px a notch, the Server Links list too.
     pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
         if self.prompt.is_some() || self.info.is_some() {
             return;
@@ -663,7 +663,7 @@ impl ServerScreens {
             && let Some(top) = stack.last_mut()
         {
             if matches!(top.dialog.kind, Kind::ServerLinks { .. }) {
-                top.scroll -= notches as f32 * LINKS_ROW / 2.0;
+                top.scroll -= notches as f32 * WHEEL_STEP;
                 place_links(top, size);
             } else {
                 top.scroll -= notches as f32 * WHEEL_STEP;
@@ -759,7 +759,7 @@ impl ServerScreens {
                 ClickEvent::OpenUrl(url) => {
                     self.run_action(Action::OpenUrl(url), lang, now, out, false);
                 }
-                ClickEvent::ChangePage(_) => {}
+                ClickEvent::ChangePage(_) | ClickEvent::OpenFile(_) => {}
             },
         }
     }
@@ -1287,6 +1287,11 @@ impl ServerScreens {
     }
 
     // ---- drawing ----
+
+    /// Whether a sign or a book is open: the screens here that darken the world under a window.
+    pub fn dims_world(&self) -> bool {
+        matches!(self.screen, Some(Screen::Sign(_) | Screen::Book(_)))
+    }
 
     pub fn draw(
         &mut self,

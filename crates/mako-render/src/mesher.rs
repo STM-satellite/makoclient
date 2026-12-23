@@ -164,18 +164,21 @@ struct Cells<'a> {
 }
 
 impl Cells<'_> {
+    /// A cell's light and whether it shades the corners beside it. Leaves do, Fancy or Fast
+    /// (real 1.8.9 frames with smooth lighting max, run 51073332905).
     fn cell(&self, i: usize) -> (u8, bool) {
         let flags = self.flags[usize::from(self.padded[i].0)];
         let own = self.light[i];
+        let shades = flags & (FLAG_OCCLUDES | FLAG_LEAVES) != 0;
         if flags & FLAG_NEIGHBOUR_LIGHT == 0 {
-            return (own, flags & FLAG_OCCLUDES != 0);
+            return (own, shades);
         }
         let light = FACE_OFFSETS.iter().fold(own, |best, offset| {
             self.light
                 .get(i.wrapping_add_signed(*offset))
                 .map_or(best, |l| max_light(best, *l))
         });
-        (light, flags & FLAG_OCCLUDES != 0)
+        (light, shades)
     }
 
     fn cell_light(&self, i: usize) -> u8 {
@@ -1123,7 +1126,7 @@ fn emit_face(
             y: origin[1] * FULL + c[1] * tops[c[0] as usize][c[2] as usize],
             z: (origin[2] + c[2]) * FULL,
             corner: corner as u32,
-            face: face_slot(face, tops) as u32,
+            face: face as u32,
             tile,
             overlay,
             tint,
@@ -1530,6 +1533,24 @@ mod tests {
     }
 
     #[test]
+    fn plant_bounds_follow_the_drawn_position() {
+        let mut w = world();
+        w.set_block(0, 0, 0, BlockState::new(32, 0));
+        w.set_block(15, 0, 15, BlockState::new(32, 0));
+        let m = mesh(&w, 0, 0, 0);
+        assert_eq!(m.counts, [0, 16, 0]);
+        assert_eq!(m.bounds, [[0, 0, 0], [16, 1, 16]]);
+
+        let mut w = world();
+        for x in 0..16 {
+            for z in 0..16 {
+                w.set_block(x, 0, z, POPPY);
+            }
+        }
+        assert_eq!(mesh(&w, 0, 0, 0).bounds, [[-1, 0, -1], [17, 1, 17]]);
+    }
+
+    #[test]
     fn two_solid_blocks_share_no_inner_faces() {
         let mut w = world();
         w.set_block(3, 3, 3, STONE);
@@ -1691,13 +1712,22 @@ mod tests {
         let m = mesh(&w, 0, 0, 0);
         let max_y = fields(&m).iter().map(|f| f.y).max().unwrap();
         assert_eq!(max_y, 2 * 16 + 14);
-        let flat_top: Vec<_> = fields(&m).into_iter().filter(|f| f.face == 0).collect();
-        assert_eq!(flat_top.len(), 4);
-        assert!(flat_top.iter().all(|f| f.y == 2 * 16 + 14));
+        let tops: Vec<_> = fields(&m).into_iter().filter(|f| f.face == 0).collect();
+        assert_eq!(tops.len(), 9 * 4);
+        let (flat, uneven): (Vec<_>, Vec<_>) = tops
+            .chunks(4)
+            .partition(|quad| quad.iter().all(|f| f.y == quad[0].y));
+        assert_eq!(flat.len(), 1);
+        assert!(flat[0].iter().all(|f| f.y == 2 * 16 + 14));
+        assert_eq!(uneven.len(), 8);
         assert!(
-            fields(&m)
+            uneven
                 .iter()
-                .any(|f| f.face == FACE_CROSS && f.y < 2 * 16 + 14)
+                .all(|quad| quad.iter().any(|f| f.y < 2 * 16 + 14))
+        );
+        assert_eq!(
+            m.face_counts[PASS_TRANSLUCENT][layout_position(PASS_TRANSLUCENT, FACE_CROSS as usize)],
+            8 * 4
         );
 
         let mut lone = world();
@@ -1721,6 +1751,42 @@ mod tests {
             .map(|v| v.unpack_model().y)
             .collect();
         assert!(heights.len() >= 2);
+    }
+
+    #[test]
+    fn an_uneven_still_water_top_is_drawn_in_its_own_block() {
+        let mut w = world();
+        for x in 1..=3 {
+            for z in 1..=3 {
+                w.set_block(x, 1, z, STONE);
+                w.set_block(x, 2, z, STONE);
+            }
+        }
+        w.set_block(2, 2, 2, WATER);
+        w.set_block(3, 2, 3, BlockState::AIR);
+        let m = mesh(&w, 0, 0, 0);
+        assert!(m.translucent().iter().all(|v| !v.is_model()));
+        let top: Vec<_> = m.translucent().iter().map(|v| v.unpack()).collect();
+        assert_eq!(top.len(), 4);
+        assert!(top.iter().any(|v| v.y != top[0].y));
+        assert_eq!(
+            m.face_counts[PASS_TRANSLUCENT][layout_position(PASS_TRANSLUCENT, FACE_CROSS as usize)],
+            4
+        );
+        let drawn: std::collections::BTreeSet<_> = top
+            .iter()
+            .map(|v| {
+                let bias = if v.face == FACE_CROSS { FULL } else { 0 };
+                (v.x - bias, v.z - bias)
+            })
+            .collect();
+        let cell = [2 * FULL, 3 * FULL];
+        assert_eq!(
+            drawn,
+            cell.iter()
+                .flat_map(|&x| cell.map(|z| (x, z)))
+                .collect::<std::collections::BTreeSet<_>>()
+        );
     }
 
     #[test]
@@ -2540,6 +2606,78 @@ mod tests {
         assert!(top(0).iter().all(|f| f.ao == 0));
         assert!(top(1).iter().all(|f| f.ao == 0));
         assert!(top(2).iter().any(|f| f.ao >= 1));
+    }
+
+    /// The oak wall of scenario `1.8.9-shots-leaflog/leaflog_wall_*`: logs with leaves in front
+    /// of their upper half and beside them. On the real client (run 51073332905) the lower half
+    /// is 48.1 grey with smooth lighting off and 37.3 at maximum, Fancy and Fast alike.
+    #[test]
+    fn leaves_darken_the_corners_beside_them_as_much_as_the_real_client_shows() {
+        const LOG: BlockState = BlockState::new(17, 0);
+        let mut w = world();
+        for x in -8..=8 {
+            for z in -6..=12 {
+                w.set_block(x, 3, z, STONE);
+            }
+        }
+        for y in 4..=7 {
+            for x in -4..=-1 {
+                w.set_block(x, y, 5, LOG);
+                if y >= 6 {
+                    w.set_block(x, y, 4, LEAVES);
+                }
+            }
+            w.set_block(-5, y, 4, LEAVES);
+        }
+        w.set_block(0, 4, 4, LEAVES);
+        w.set_block(0, 5, 4, LEAVES);
+        w.compute_light();
+        for (fancy, mode) in [(true, 0), (false, 0), (true, 2), (false, 2)] {
+            let settings = TerrainSettings {
+                fancy,
+                ..smooth(mode)
+            };
+            // The lower two rows of the wall, seen from -z, in sixteenths of a block.
+            let all = fields(&mesh_with(&w, -1, 0, 0, settings));
+            let quads: Vec<&[VertexFields]> = all
+                .chunks(4)
+                .filter(|q| {
+                    q.iter()
+                        .all(|f| f.z == 5 * 16 && f.x >= 12 * 16 && f.y <= 6 * 16)
+                })
+                .filter(|q| q.iter().any(|f| f.y > 4 * 16) && q.iter().any(|f| f.y < 6 * 16))
+                .filter(|q| q.iter().any(|f| f.x != q[0].x) && q.iter().any(|f| f.y != q[0].y))
+                .collect();
+            assert_eq!(quads.len(), 8, "fancy {fancy} smooth {mode}");
+            // Their brightness over the part of the frame that was measured.
+            let (mut sum, mut samples) = (0.0, 0);
+            for row in 0..40 {
+                for column in 0..80 {
+                    let x = 12.0 * 16.0 + 16.0 * (0.33 + 3.41 * (column as f32 + 0.5) / 80.0);
+                    let y = 4.0 * 16.0 + 16.0 * (0.17 + 1.71 * (row as f32 + 0.5) / 40.0);
+                    let quad = quads
+                        .iter()
+                        .find(|q| {
+                            let low = q.iter().map(|f| (f.x, f.y)).min().unwrap();
+                            let (left, bottom) = (low.0 as f32, low.1 as f32);
+                            (left..left + 16.0).contains(&x) && (bottom..bottom + 16.0).contains(&y)
+                        })
+                        .unwrap();
+                    for corner in quad.iter() {
+                        let weight = (1.0 - (corner.x as f32 - x).abs() / 16.0)
+                            * (1.0 - (corner.y as f32 - y).abs() / 16.0);
+                        sum += weight * (1.0 - 0.2 * corner.ao as f32);
+                    }
+                    samples += 1;
+                }
+            }
+            let brightness = sum / samples as f32;
+            let real = if mode == 0 { 1.0 } else { 37.3 / 48.1 };
+            assert!(
+                (brightness - real).abs() < 0.015,
+                "fancy {fancy} smooth {mode}: {brightness} against {real}"
+            );
+        }
     }
 
     #[test]

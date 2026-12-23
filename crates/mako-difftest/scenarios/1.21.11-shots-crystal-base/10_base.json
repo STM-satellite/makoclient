@@ -1,0 +1,85 @@
+{
+ "name": "10_base",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "entities": [
+  {
+   "type": "object",
+   "name": "minecraft:end_crystal",
+   "x": 0.5,
+   "y": 4.0,
+   "z": 3.5,
+   "show_bottom": true
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "t00"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t01"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t02"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t03"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t04"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t05"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t06"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t07"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "t08"
+  }
+ ]
+}

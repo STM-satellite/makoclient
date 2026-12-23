@@ -12,5 +12,8 @@ mako-protocol.workspace = true
 mako-world-v774.workspace = true
 rustc-hash.workspace = true
 
+[dev-dependencies]
+serde_json.workspace = true
+
 [lints]
 workspace = true

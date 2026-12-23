@@ -61,9 +61,15 @@ place-sneak-chest 11
 place-torch-wall 12
 powder-snow 20
 respawn-death 25
+ride-boat 20
+ride-camel 20
+ride-camel-dash 25
 ride-horse 25
 ride-horse-gallop 20
 ride-horse-jump 29
+ride-minecart 18
+ride-pig 20
+ride-strider 20
 riptide-rain 18
 riptide-water 17
 shield-block 43
@@ -80,9 +86,9 @@ sprint-air-release 29
 sprint-hit-miss 31
 sprint-jump 13
 sprint-toggle 16
+stair-sneak 23
 stairs 15
 stairs-jump 16
-stair-sneak 23
 strafe-circle 13
 strafe-diagonal 19
 strafe-hit 30

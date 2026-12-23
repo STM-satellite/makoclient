@@ -142,7 +142,7 @@ pub fn shape_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option
 }
 
 /// Quarter turns from south: south, west, north, east.
-fn turns_of(facing: &str) -> u8 {
+pub(super) fn turns_of(facing: &str) -> u8 {
     match facing {
         "west" => 1,
         "north" => 2,
@@ -168,7 +168,7 @@ fn turn_direction(direction: u8, turns: u8) -> u8 {
     }
 }
 
-fn turn(quad: ShapeQuad, turns: u8) -> ShapeQuad {
+pub(super) fn turn(quad: ShapeQuad, turns: u8) -> ShapeQuad {
     ShapeQuad {
         corners: quad.corners.map(|p| turn_point(p, turns)),
         uvs: quad.uvs,
@@ -230,7 +230,7 @@ const FACE_CORNERS: [[[f32; 3]; 4]; 6] = [
 /// How a face maps onto its texture rectangle: which block axis the texture's
 /// u and v run along and whether they run against it.
 #[derive(Debug, Clone, Copy)]
-struct Mapping {
+pub(super) struct Mapping {
     /// The rectangle `[u0, v0, u1, v1]` in texture pixels.
     rect: [f32; 4],
     u_axis: usize,
@@ -239,7 +239,7 @@ struct Mapping {
     v_reversed: bool,
 }
 
-const fn map(
+pub(super) const fn map(
     rect: [f32; 4],
     u_axis: usize,
     u_reversed: bool,
@@ -255,7 +255,7 @@ const fn map(
     }
 }
 
-fn face(min: [f32; 3], max: [f32; 3], direction: u8, mapping: Mapping) -> ShapeQuad {
+pub(super) fn face(min: [f32; 3], max: [f32; 3], direction: u8, mapping: Mapping) -> ShapeQuad {
     let unit = FACE_CORNERS[usize::from(direction)];
     let corners = unit.map(|c| {
         [
@@ -294,7 +294,7 @@ const Z: usize = 2;
 /// The six faces of a box laid out like a Minecraft model box: `u`, `v` is
 /// the texture offset and the box measures `w` (x) by `h` (y) by `d` (z).
 /// The front is the south side.
-fn model_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
+pub(super) fn model_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
     let max = [min[0] + w, min[1] + h, min[2] + d];
     vec![
         // Top: the strip's upper edge is the front.
@@ -352,7 +352,7 @@ fn model_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<Shape
 /// A model box as the game draws entity models (upside down): the strip's
 /// first square is the underside and the second the top, the reverse of
 /// [`model_box`].
-fn entity_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
+pub(super) fn entity_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
     let mut quads = model_box(min, u, v, w, h, d);
     let (top, bottom) = (quads[0].uvs, quads[1].uvs);
     quads[0].uvs = bottom;
@@ -381,6 +381,13 @@ fn chest_parts(part: ChestPart) -> (Vec<ShapeQuad>, Vec<ShapeQuad>, Vec<[[f32; 3
     };
     let mut body = entity_box([x, 0.0, 1.0], 0.0, 19.0, w, 10.0, 14.0);
     let mut lid = entity_box([x, 9.0, 1.0], 0.0, 0.0, w, 5.0, 14.0);
+    // The entity model is turned over, so the texture square with the latch's mark, the front,
+    // is the one `model_box` would put on the back.
+    for boxed in [&mut body, &mut lid] {
+        let (south, north) = (boxed[2].uvs, boxed[3].uvs);
+        boxed[2].uvs = north;
+        boxed[3].uvs = south;
+    }
     if part != ChestPart::Single {
         // Faces run up, down, south, north, west, east: swap the side squares,
         // then drop the joined side.
@@ -1465,17 +1472,18 @@ mod tests {
     #[test]
     fn the_chest_front_uses_the_front_strip_of_the_texture() {
         let shape = shape_of("chest", &props(&[("facing", "south")])).unwrap();
-        // The body's front is the 14 by 10 rectangle right of the first 14
-        // pixels, under the 14 pixel top.
+        // The body's front is the last 14 by 10 rectangle of the side row, the one with the
+        // latch's mark (the real client shows the back plain,
+        // `1.21.11-shots-displays3/block_entities`).
         let front = shape
             .quads
             .iter()
             .find(|q| q.direction == SOUTH && q.corners[0][1] == 10.0 && q.corners[0][0] == 1.0)
             .unwrap();
-        assert_eq!(front.uvs[0], [14.0, 33.0], "top-left");
-        assert_eq!(front.uvs[2], [28.0, 43.0], "bottom-right");
-        assert_eq!(front.uvs[1], [14.0, 43.0]);
-        assert_eq!(front.uvs[3], [28.0, 33.0]);
+        assert_eq!(front.uvs[0], [42.0, 33.0], "top-left");
+        assert_eq!(front.uvs[2], [56.0, 43.0], "bottom-right");
+        assert_eq!(front.uvs[1], [42.0, 43.0]);
+        assert_eq!(front.uvs[3], [56.0, 33.0]);
     }
 
     #[test]

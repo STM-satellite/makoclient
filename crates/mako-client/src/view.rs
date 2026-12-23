@@ -10,10 +10,7 @@ use crate::net::EntityEvent;
 pub const THIRD_PERSON_DISTANCE: f32 = 4.0;
 pub const FIRST_PERSON_OFFSET: f32 = 0.1;
 const CLIP_OFFSET: f32 = 0.1;
-const RAY_STEP: f32 = 0.05;
 const SELF_ID: i32 = 0;
-const BLOCK_WATER: [u16; 2] = [8, 9];
-const BLOCK_LAVA: [u16; 2] = [10, 11];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Perspective {
@@ -37,24 +34,11 @@ impl Perspective {
     }
 }
 
-pub fn blocks_camera(id: u16) -> bool {
-    id != 0 && !BLOCK_WATER.contains(&id) && !BLOCK_LAVA.contains(&id)
-}
-
-fn ray_hit(
-    start: Vec3,
+pub fn clipped_distance(
+    eye: Vec3,
     direction: Vec3,
-    max: f32,
-    solid: &impl Fn(i32, i32, i32) -> bool,
-) -> Option<f32> {
-    let steps = (max / RAY_STEP).ceil() as u32;
-    (1..=steps).map(|i| i as f32 * RAY_STEP).find(|&t| {
-        let p = start + direction * t;
-        solid(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32)
-    })
-}
-
-pub fn clipped_distance(eye: Vec3, direction: Vec3, solid: &impl Fn(i32, i32, i32) -> bool) -> f32 {
+    trace: &mut impl FnMut(Vec3, Vec3) -> Option<Vec3>,
+) -> f32 {
     let mut distance = THIRD_PERSON_DISTANCE;
     for corner in 0..8u32 {
         let offset = Vec3::new(
@@ -63,9 +47,9 @@ pub fn clipped_distance(eye: Vec3, direction: Vec3, solid: &impl Fn(i32, i32, i3
             ((corner >> 2 & 1) as f32 * 2.0 - 1.0) * CLIP_OFFSET,
         );
         let start = eye + offset;
-        if let Some(t) = ray_hit(start, direction, THIRD_PERSON_DISTANCE, solid) {
-            let hit = (start + direction * t - eye).length();
-            distance = distance.min(hit);
+        let end = start + direction * THIRD_PERSON_DISTANCE;
+        if let Some(hit) = trace(start, end) {
+            distance = distance.min((hit - eye).length());
         }
     }
     distance
@@ -74,17 +58,17 @@ pub fn clipped_distance(eye: Vec3, direction: Vec3, solid: &impl Fn(i32, i32, i3
 pub fn render_camera(
     first: &Camera,
     perspective: Perspective,
-    solid: impl Fn(i32, i32, i32) -> bool,
+    mut trace: impl FnMut(Vec3, Vec3) -> Option<Vec3>,
 ) -> Camera {
     let look = first.forward();
     match perspective {
         Perspective::First => first.shifted(-look * FIRST_PERSON_OFFSET),
         Perspective::Back => {
-            let distance = clipped_distance(first.position, -look, &solid);
+            let distance = clipped_distance(first.position, -look, &mut trace);
             first.shifted(-look * distance)
         }
         Perspective::Front => {
-            let distance = clipped_distance(first.position, look, &solid);
+            let distance = clipped_distance(first.position, look, &mut trace);
             Camera {
                 yaw: first.yaw + std::f32::consts::PI,
                 pitch: -first.pitch,
@@ -148,6 +132,50 @@ impl SelfModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mako_physics::{Aabb, trace_any_block_point};
+    use mako_world::{BlockState, Column, ColumnPos, World};
+
+    fn flat_world() -> World {
+        let mut world = World::new();
+        for x in -1..=1 {
+            for z in -1..=1 {
+                world.insert_column(ColumnPos { x, z }, Column::empty());
+            }
+        }
+        world
+    }
+
+    fn world_trace<'a>(
+        world: &'a World,
+        scratch: &'a mut Vec<Aabb>,
+    ) -> impl FnMut(Vec3, Vec3) -> Option<Vec3> + 'a {
+        move |from, to| {
+            trace_any_block_point(
+                world,
+                from.as_dvec3().to_array(),
+                to.as_dvec3().to_array(),
+                scratch,
+            )
+            .map(|hit| glam::DVec3::from_array(hit).as_vec3())
+        }
+    }
+
+    fn back_distance(world: &World, eye: Vec3, yaw: f32, pitch: f32) -> f32 {
+        let mut scratch = Vec::new();
+        let first = Camera::new(eye, yaw, pitch);
+        let view = render_camera(&first, Perspective::Back, world_trace(world, &mut scratch));
+        view.position.distance(eye)
+    }
+
+    fn fill(world: &mut World, from: [i32; 3], to: [i32; 3], id: u16, meta: u8) {
+        for x in from[0]..=to[0] {
+            for y in from[1]..=to[1] {
+                for z in from[2]..=to[2] {
+                    world.set_block(x, y, z, BlockState::new(id, meta));
+                }
+            }
+        }
+    }
 
     fn camera() -> Camera {
         Camera::new(Vec3::new(0.5, 70.0, 0.5), 0.0, 0.0)
@@ -176,7 +204,7 @@ mod tests {
     #[test]
     fn first_person_steps_back_by_the_vanilla_offset() {
         let first = camera();
-        let view = render_camera(&first, Perspective::First, |_, _, _| true);
+        let view = render_camera(&first, Perspective::First, |_, _| Some(Vec3::ZERO));
         assert!(
             ((first.eye() - view.eye()) - (first.forward() * FIRST_PERSON_OFFSET).as_dvec3())
                 .length()
@@ -191,7 +219,7 @@ mod tests {
     #[test]
     fn back_view_sits_four_blocks_behind_the_eye_in_open_air() {
         let first = camera();
-        let back = render_camera(&first, Perspective::Back, |_, _, _| false);
+        let back = render_camera(&first, Perspective::Back, |_, _| None);
         assert!((back.position.distance(first.position) - THIRD_PERSON_DISTANCE).abs() < 1e-4);
         assert!(back.forward().dot(first.forward()) > 0.999);
         assert!(back.position.z > first.position.z);
@@ -201,30 +229,127 @@ mod tests {
     fn front_view_looks_back_at_the_player() {
         let mut first = camera();
         first.pitch = 0.3;
-        let front = render_camera(&first, Perspective::Front, |_, _, _| false);
+        let front = render_camera(&first, Perspective::Front, |_, _| None);
         assert!((front.position.distance(first.position) - THIRD_PERSON_DISTANCE).abs() < 1e-4);
         let to_player = (first.position - front.position).normalize();
         assert!(front.forward().dot(to_player) > 0.999);
     }
 
     #[test]
-    fn walls_pull_the_camera_in() {
-        let first = camera();
-        let wall_at_z = |z: i32| move |_: i32, _: i32, bz: i32| bz >= z;
-        let back = render_camera(&first, Perspective::Back, wall_at_z(3));
-        let gap = back.position.distance(first.position);
+    fn solid_walls_pull_the_camera_in() {
+        let mut world = flat_world();
+        fill(&mut world, [-1, 60, 3], [1, 80, 3], 1, 0);
+        let gap = back_distance(&world, Vec3::new(0.5, 70.0, 0.5), 0.0, 0.0);
         assert!((gap - 2.5).abs() < 0.2, "{gap}");
-        let inside = render_camera(&first, Perspective::Back, |_, _, _| true);
-        assert!(inside.position.distance(first.position) <= RAY_STEP + 0.2);
     }
 
     #[test]
-    fn liquids_and_air_do_not_block_the_camera() {
-        assert!(!blocks_camera(0));
-        assert!(!blocks_camera(8) && !blocks_camera(9));
-        assert!(!blocks_camera(10) && !blocks_camera(11));
-        assert!(blocks_camera(1));
-        assert!(blocks_camera(31));
+    fn water_and_lava_do_not_block_the_camera() {
+        let mut world = flat_world();
+        for id in [8u16, 9, 10, 11] {
+            fill(&mut world, [-1, 60, 0], [1, 80, 6], id, 0);
+            let gap = back_distance(&world, Vec3::new(0.5, 70.0, 0.5), 0.0, 0.0);
+            assert!((gap - THIRD_PERSON_DISTANCE).abs() < 1e-4, "{id} {gap}");
+        }
+    }
+
+    fn gaps_all_round(world: &World, eye: Vec3) -> Vec<f32> {
+        (0..16)
+            .map(|turn| back_distance(world, eye, (turn as f32 * 22.5).to_radians(), 0.0))
+            .collect()
+    }
+
+    #[test]
+    fn plants_below_the_eye_do_not_trap_the_camera() {
+        let eye = Vec3::new(0.5, 70.95, 0.5);
+        for (id, meta) in [(31u16, 1u8), (38, 0), (37, 0), (50, 5)] {
+            let mut world = flat_world();
+            fill(&mut world, [0, 70, 0], [0, 70, 0], id, meta);
+            for gap in gaps_all_round(&world, eye) {
+                assert!(gap > 3.9, "block {id} meta {meta}: {gap}");
+            }
+        }
+    }
+
+    #[test]
+    fn flat_blocks_below_the_eye_do_not_trap_the_camera() {
+        let eye = Vec3::new(0.5, 70.75, 0.5);
+        for (id, meta) in [(78u16, 0u8), (171, 0), (44, 0), (72, 0)] {
+            let mut world = flat_world();
+            fill(&mut world, [0, 70, 0], [0, 70, 0], id, meta);
+            for gap in gaps_all_round(&world, eye) {
+                assert!(gap > 3.9, "block {id} meta {meta}: {gap}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_top_slab_above_the_eye_does_not_trap_the_camera() {
+        let mut world = flat_world();
+        fill(&mut world, [0, 70, 0], [0, 70, 0], 44, 8);
+        for gap in gaps_all_round(&world, Vec3::new(0.5, 70.25, 0.5)) {
+            assert!(gap > 3.9, "{gap}");
+        }
+    }
+
+    #[test]
+    fn plates_on_the_cell_edge_only_stop_rays_that_reach_them() {
+        let eye = Vec3::new(0.5, 70.5, 0.5);
+        for (id, metas) in [(65u16, 2u8..=5), (68, 2..=5), (64, 4..=7)] {
+            for meta in metas {
+                let mut world = flat_world();
+                fill(&mut world, [0, 70, 0], [0, 70, 0], id, meta);
+                let gaps = gaps_all_round(&world, eye);
+                assert!(
+                    gaps.iter().all(|&gap| gap > 0.3),
+                    "block {id} meta {meta}: {gaps:?}"
+                );
+                assert!(
+                    gaps.iter().filter(|&&gap| gap > 3.9).count() >= 8,
+                    "block {id} meta {meta}: {gaps:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn climbing_a_ladder_keeps_the_camera_distance_steady() {
+        let mut world = flat_world();
+        fill(&mut world, [0, 60, 0], [0, 80, 0], 65, 3);
+        fill(&mut world, [-8, 60, -1], [8, 80, -1], 1, 0);
+        for turn in 0..16 {
+            let yaw = (turn as f32 * 22.5).to_radians();
+            let mut last: Option<f32> = None;
+            for step in 0..60 {
+                let eye = Vec3::new(0.5, 62.0 + step as f32 * 0.1176, 0.5);
+                let gap = back_distance(&world, eye, yaw, 0.1);
+                assert!(gap > 0.3, "yaw {turn} step {step}: {gap}");
+                if let Some(previous) = last {
+                    assert!(
+                        (gap - previous).abs() < 0.3,
+                        "yaw {turn} step {step}: {previous} {gap}"
+                    );
+                }
+                last = Some(gap);
+            }
+        }
+    }
+
+    #[test]
+    fn turning_round_inside_a_ladder_changes_the_distance_smoothly() {
+        let mut world = flat_world();
+        fill(&mut world, [0, 70, 0], [0, 70, 0], 65, 3);
+        fill(&mut world, [-8, 60, -1], [8, 80, -1], 1, 0);
+        fill(&mut world, [-8, 60, 2], [8, 80, 2], 1, 0);
+        let eye = Vec3::new(0.5, 70.5, 0.5);
+        let mut last = back_distance(&world, eye, 0.0, 0.0);
+        for quarter in 1..=1440 {
+            let degree = quarter as f32 * 0.25;
+            let gap = back_distance(&world, eye, degree.to_radians(), 0.0);
+            assert!(gap > 0.3, "{degree}: {gap}");
+            assert!((gap - last).abs() < 0.35, "{degree}: {last} {gap}");
+            last = gap;
+        }
     }
 
     #[test]

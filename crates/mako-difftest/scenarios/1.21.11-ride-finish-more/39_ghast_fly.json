@@ -1,0 +1,86 @@
+{
+ "name": "ghast_fly",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": -90.0,
+  "pitch": 0.0
+ },
+ "all_packets": true,
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -12
+   ],
+   "to": [
+    30,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "server_vehicle": {
+    "type": "mob",
+    "name": "minecraft:happy_ghast",
+    "x": 6.5,
+    "y": 6.0,
+    "z": 0.5,
+    "yaw": -90.0,
+    "harnessed": true
+   }
+  },
+  {
+   "tick": 20,
+   "server_ride": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "J"
+  },
+  {
+   "ticks": 30,
+   "keys": "W"
+  },
+  {
+   "ticks": 20,
+   "keys": "WJ",
+   "pitch": -30.0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "S",
+   "pitch": 30.0
+  },
+  {
+   "ticks": 20,
+   "keys": "A"
+  },
+  {
+   "ticks": 20,
+   "keys": "DJ"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ]
+}

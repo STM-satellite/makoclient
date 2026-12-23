@@ -160,6 +160,10 @@ mod tests {
             metadata: Default::default(),
             equipment: Default::default(),
             teleports: 0,
+            places: 0,
+            seatings: 0,
+            moves: 0,
+            motions: 0,
         }
     }
 

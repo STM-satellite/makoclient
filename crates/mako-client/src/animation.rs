@@ -22,6 +22,7 @@ const CREEPER: u8 = 50;
 const HORSE: u8 = 100;
 const CHICKEN: u8 = 93;
 const WOLF: u8 = 95;
+const DRAGON: u8 = 63;
 const WOLF_BEGGING_INDEX: usize = 19;
 const BEG_EASE: f32 = 0.4;
 const WING_STEP: f32 = 0.3;
@@ -133,6 +134,16 @@ pub struct Motion {
 fn blocks(pos: FixedPos) -> [f64; 3] {
     let (x, y, z) = pos.to_blocks();
     [x, y, z]
+}
+
+/// A mob or player without health dies on the client even when no death event was seen, for
+/// example when it was already dead as it came into view. The dragon has its own, longer death.
+fn out_of_health(entity: &Entity) -> bool {
+    match entity.kind {
+        EntityKind::Mob { kind } if kind == DRAGON => false,
+        EntityKind::Mob { .. } | EntityKind::Player { .. } => entity.health() <= 0.0,
+        _ => false,
+    }
 }
 
 impl Motion {
@@ -274,6 +285,9 @@ impl Motion {
 
         if self.hurt_time > 0 {
             self.hurt_time -= 1;
+        }
+        if self.death_time == 0 && out_of_health(entity) {
+            self.death_time = 1;
         }
         if self.death_time > 0 {
             self.death_time = (self.death_time + 1).min(DEATH_TICKS);
@@ -618,6 +632,26 @@ mod tests {
         }
         assert!(animator.take_dead().is_empty());
         assert_eq!(animator.get(5).unwrap().sample(0.0).death, 0.0);
+    }
+
+    #[test]
+    fn a_mob_that_is_already_dead_disappears() {
+        const SHEEP: u8 = 91;
+        const HEALTH: u8 = 6;
+        let at = FixedPos { x: 0, y: 0, z: 0 };
+        let mob = |kind| Entity::new(EntityKind::Mob { kind }, at, 0, 0);
+        let mut entities = Entities::default();
+        for (id, kind) in [(5, SHEEP), (6, SHEEP), (7, DRAGON)] {
+            entities.spawn(id, mob(kind));
+        }
+        entities.apply_meta(6, HEALTH, mako_world::MetaValue::Float(0.0));
+        entities.apply_meta(7, HEALTH, mako_world::MetaValue::Float(0.0));
+        let mut animator = Animator::default();
+        animator.track(&entities);
+        for _ in 0..4 {
+            animator.advance(TICK_SECONDS as f32 * 10.0, &entities);
+        }
+        assert_eq!(animator.take_dead(), vec![6]);
     }
 
     #[test]

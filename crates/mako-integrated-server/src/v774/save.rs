@@ -873,6 +873,23 @@ impl SavesV774 {
         Err(SaveError::InvalidFolder)
     }
 
+    /// 0 peaceful to 3 hard.
+    pub fn set_difficulty(&self, folder: &str, difficulty: u8) -> Result<(), SaveError> {
+        let dir = self.dir(folder)?;
+        let mut meta = read_meta(&dir)?;
+        meta.difficulty = difficulty.min(3);
+        write_meta(&dir, &meta)
+    }
+
+    /// Changes the name the list shows; the folder keeps its own.
+    pub fn rename(&self, folder: &str, name: &str) -> Result<(), SaveError> {
+        let dir = self.dir(folder)?;
+        let _lock = SaveLock::acquire(&dir)?;
+        let mut meta = read_meta(&dir)?;
+        meta.name = clean_name(name)?;
+        write_meta(&dir, &meta)
+    }
+
     pub fn delete(&self, folder: &str) -> Result<(), SaveError> {
         let dir = self.dir(folder)?;
         fs::remove_dir_all(dir).map_err(SaveError::io("world folder"))

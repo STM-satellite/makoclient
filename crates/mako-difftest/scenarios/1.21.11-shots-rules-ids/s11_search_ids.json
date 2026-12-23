@@ -1,0 +1,210 @@
+{
+ "name": "s11_search_ids",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 30.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 46,
+   "keys": "",
+   "screenshot": "r1"
+  },
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "r2"
+  },
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "r3"
+  },
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "r4"
+  },
+  {
+   "ticks": 18,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "mouse": "press",
+    "x": 182,
+    "y": -14
+   }
+  },
+  {
+   "tick": 22,
+   "ui": {
+    "mouse": "release",
+    "x": 182,
+    "y": -14
+   }
+  },
+  {
+   "tick": 28,
+   "ui": {
+    "text": "oak_pl"
+   }
+  },
+  {
+   "tick": 36,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 48,
+   "ui": {
+    "press": [
+     259,
+     259,
+     259,
+     259,
+     259,
+     259
+    ],
+    "lift": [
+     259
+    ]
+   }
+  },
+  {
+   "tick": 54,
+   "ui": {
+    "text": "minecraft:oak_pl"
+   }
+  },
+  {
+   "tick": 62,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 74,
+   "ui": {
+    "press": [
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259
+    ],
+    "lift": [
+     259
+    ]
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "text": "spawn_egg"
+   }
+  },
+  {
+   "tick": 88,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "press": [
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259,
+     259
+    ],
+    "lift": [
+     259
+    ]
+   }
+  },
+  {
+   "tick": 106,
+   "ui": {
+    "text": "oak pl"
+   }
+  },
+  {
+   "tick": 114,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 126,
+   "ui": {
+    "press": [
+     259,
+     259,
+     259,
+     259,
+     259,
+     259
+    ],
+    "lift": [
+     259
+    ]
+   }
+  }
+ ],
+ "tooltips": false,
+ "creative": true
+}

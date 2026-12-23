@@ -203,13 +203,11 @@ fn average(src: &Image) -> Image {
 
 pub fn mip_chain(base: &Image, levels: u8) -> Vec<Image> {
     let mut chain = vec![base.clone()];
-    let mut current = base.clone();
     for _ in 0..levels {
-        if current.width <= 1 && current.height <= 1 {
-            break;
+        match chain.last() {
+            Some(last) if last.width > 1 || last.height > 1 => chain.push(downsample(last)),
+            _ => break,
         }
-        current = downsample(&current);
-        chain.push(current.clone());
     }
     chain
 }

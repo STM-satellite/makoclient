@@ -11,13 +11,12 @@ use mako_inventory::text_edit::{Clipboard, EditKey};
 use mako_inventory::{Kind, Session, TABS};
 use mako_protocol::play::ClientPacket;
 use mako_protocol::play::serverbound::EnchantItem;
-use mako_render::{BookPose, INVENTORY_MODEL_SCALE, Ui, rgb, rgba};
+use mako_render::{BookAnim, BookPose, INVENTORY_MODEL_SCALE, Ui, rgb, rgba};
 use mako_world::{Effect, Effects, Inventory, ItemStack};
 
 use crate::anvil::AnvilField;
 use crate::beacon_ui::{self, Action, Button};
 use crate::chat::{self, Translations};
-use crate::enchant_book::BookAnim;
 use crate::enchant_ui::{self, Hint, NameParts};
 use crate::font::BitmapFont;
 use crate::items::ItemIcons;
@@ -85,7 +84,7 @@ pub struct ContainerUi {
     shift: bool,
     ctrl: bool,
     started: Instant,
-    book: BookAnim,
+    book: BookAnim<(u16, i16)>,
     book_anchor: Option<(f32, f32)>,
     dragging: bool,
     anvil: AnvilField,

@@ -40,12 +40,53 @@ impl GraphicsApi {
             Self::Gl => "gl",
         }
     }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Dx12 => "DirectX 12",
+            Self::Vulkan => "Vulkan",
+            Self::Gl => "OpenGL",
+        }
+    }
+
+    /// The API to try after this one keeps crashing; the first offered one is what automatic starts with.
+    fn after(self) -> Self {
+        let offered = Self::offered();
+        let at = offered.iter().position(|&api| api == self);
+        offered[at.map_or(0, |at| (at + 1) % offered.len())]
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Recovery {
     pub safe_mode: bool,
     pub api_dropped: bool,
+    /// Safe mode crashed too: the next start uses this graphics API.
+    pub next_api: Option<GraphicsApi>,
+}
+
+impl Recovery {
+    /// What the launcher tells the player.
+    pub fn warning(self) -> Option<String> {
+        if let Some(api) = self.next_api {
+            return Some(format!(
+                "The game crashed in safe mode too, so the next start uses {}. If it works, press Turn them back on: Mako keeps {} for you. Updating your graphics driver may help as well.",
+                api.label(),
+                api.label()
+            ));
+        }
+        if !self.safe_mode {
+            return None;
+        }
+        let mut warning = String::from(
+            "The game crashed twice in a row, so Mako is in safe mode. All mods are off and graphics are on default settings. Nothing was deleted.",
+        );
+        if self.api_dropped {
+            warning.push_str(" The graphics API is back on automatic.");
+        }
+        warning.push_str(" Press Turn them back on when you are ready.");
+        Some(warning)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -182,8 +223,17 @@ impl Preferences {
             self.failed_sessions = 0;
             return Recovery::default();
         }
+        if self.safe_mode {
+            // Mods and settings are ruled out, so what is left is the graphics API and its driver.
+            let api = self.graphics_api.unwrap_or(GraphicsApi::offered()[0]);
+            self.graphics_api = Some(api.after());
+            return Recovery {
+                next_api: self.graphics_api,
+                ..Recovery::default()
+            };
+        }
         self.failed_sessions = self.failed_sessions.saturating_add(1);
-        if self.failed_sessions < CRASH_LIMIT || self.safe_mode {
+        if self.failed_sessions < CRASH_LIMIT {
             return Recovery::default();
         }
         self.failed_sessions = 0;
@@ -191,6 +241,7 @@ impl Preferences {
         Recovery {
             safe_mode: true,
             api_dropped: self.graphics_api.take().is_some(),
+            next_api: None,
         }
     }
 
@@ -439,7 +490,8 @@ mod tests {
             preferences.record_session(true),
             Recovery {
                 safe_mode: true,
-                api_dropped: true
+                api_dropped: true,
+                next_api: None
             }
         );
         assert!(preferences.safe_mode);
@@ -462,10 +514,32 @@ mod tests {
             preferences.record_session(true),
             Recovery {
                 safe_mode: true,
-                api_dropped: false
+                api_dropped: false,
+                next_api: None
             }
         );
         assert_eq!(preferences.enabled_mods, mods);
+    }
+
+    #[test]
+    fn a_crash_in_safe_mode_moves_to_the_other_graphics_api_which_stays() {
+        let [first, second] = GraphicsApi::offered() else {
+            panic!("two graphics APIs are offered");
+        };
+        let mut preferences = Preferences::default();
+        preferences.record_session(true);
+        preferences.record_session(true);
+        assert!(preferences.safe_mode);
+        assert_eq!(preferences.graphics_api, None);
+        let recovery = preferences.record_session(true);
+        assert_eq!(recovery.next_api, Some(*second));
+        assert!(recovery.warning().unwrap().contains(second.label()));
+        assert_eq!(preferences.graphics_api, Some(*second));
+        assert_eq!(preferences.record_session(false), Recovery::default());
+        preferences.leave_safe_mode();
+        assert_eq!(preferences.graphics_api, Some(*second));
+        preferences.safe_mode = true;
+        assert_eq!(preferences.record_session(true).next_api, Some(*first));
     }
 
     #[test]
@@ -489,7 +563,8 @@ mod tests {
         preferences.record_session(true);
         preferences.record_session(true);
         assert!(preferences.safe_mode);
-        assert_eq!(preferences.record_session(true), Recovery::default());
+        // Another crash does not enter safe mode again.
+        assert!(!preferences.record_session(true).safe_mode);
         assert_eq!(preferences.record_session(false), Recovery::default());
         assert!(preferences.safe_mode);
         preferences.leave_safe_mode();

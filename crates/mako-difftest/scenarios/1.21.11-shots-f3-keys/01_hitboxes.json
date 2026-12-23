@@ -1,0 +1,48 @@
+{
+ "name": "01_hitboxes",
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -24
+   ],
+   "to": [
+    24,
+    3,
+    32
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:pig 1.5 4 4.5 {NoAI:1b}",
+    "summon minecraft:zombie -1.5 4 5.5 {NoAI:1b}"
+   ]
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "open": "f3_hitboxes"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "on"
+  }
+ ]
+}

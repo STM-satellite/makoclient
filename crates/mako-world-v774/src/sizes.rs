@@ -300,9 +300,130 @@ pub fn is_living(name: &str) -> bool {
             && !short.ends_with("minecart"))
 }
 
+/// Eye heights of the entity types whose eyes are not at 0.85 of their height, as the running
+/// 1.21.11 client reports them (the oracle's `dump_eyes`). Sorted by name for a binary search.
+const EYES: &[(&str, f32)] = &[
+    ("acacia_boat", 0.5625),
+    ("acacia_chest_boat", 0.5625),
+    ("allay", 0.36),
+    ("armadillo", 0.26),
+    ("armor_stand", 1.7775),
+    ("arrow", 0.13),
+    ("axolotl", 0.2751),
+    ("bamboo_chest_raft", 0.5625),
+    ("bamboo_raft", 0.5625),
+    ("bat", 0.45),
+    ("bee", 0.3),
+    ("birch_boat", 0.5625),
+    ("birch_chest_boat", 0.5625),
+    ("bogged", 1.74),
+    ("breeze", 1.3452),
+    ("breeze_wind_charge", 0.0),
+    ("camel", 2.275),
+    ("camel_husk", 2.275),
+    ("cat", 0.35),
+    ("cave_spider", 0.45),
+    ("cherry_boat", 0.5625),
+    ("cherry_chest_boat", 0.5625),
+    ("chicken", 0.644),
+    ("cod", 0.195),
+    ("copper_golem", 0.8125),
+    ("cow", 1.3),
+    ("dark_oak_boat", 0.5625),
+    ("dark_oak_chest_boat", 0.5625),
+    ("dolphin", 0.3),
+    ("donkey", 1.425),
+    ("drowned", 1.74),
+    ("elder_guardian", 0.99875),
+    ("enderman", 2.55),
+    ("endermite", 0.13),
+    ("fox", 0.4),
+    ("ghast", 2.6),
+    ("giant", 10.44),
+    ("glow_item_frame", 0.0),
+    ("glow_squid", 0.4),
+    ("guardian", 0.425),
+    ("happy_ghast", 2.6),
+    ("horse", 1.52),
+    ("husk", 1.74),
+    ("item_frame", 0.0),
+    ("jungle_boat", 0.5625),
+    ("jungle_chest_boat", 0.5625),
+    ("leash_knot", 0.0625),
+    ("llama", 1.7765),
+    ("magma_cube", 0.325),
+    ("mangrove_boat", 0.5625),
+    ("mangrove_chest_boat", 0.5625),
+    ("mannequin", 1.62),
+    ("mooshroom", 1.3),
+    ("mule", 1.52),
+    ("nautilus", 0.2751),
+    ("oak_boat", 0.5625),
+    ("oak_chest_boat", 0.5625),
+    ("pale_oak_boat", 0.5625),
+    ("pale_oak_chest_boat", 0.5625),
+    ("parched", 1.74),
+    ("parrot", 0.54),
+    ("phantom", 0.175),
+    ("piglin", 1.79),
+    ("piglin_brute", 1.79),
+    ("player", 1.62),
+    ("pufferfish", 0.455),
+    ("salmon", 0.26),
+    ("sheep", 1.235),
+    ("shulker", 0.5),
+    ("silverfish", 0.13),
+    ("skeleton", 1.74),
+    ("skeleton_horse", 1.52),
+    ("slime", 0.325),
+    ("sniffer", 1.05),
+    ("snow_golem", 1.7),
+    ("spectral_arrow", 0.13),
+    ("spider", 0.65),
+    ("spruce_boat", 0.5625),
+    ("spruce_chest_boat", 0.5625),
+    ("squid", 0.4),
+    ("stray", 1.74),
+    ("tadpole", 0.195),
+    ("tnt", 0.15),
+    ("trader_llama", 1.7765),
+    ("trident", 0.13),
+    ("tropical_fish", 0.26),
+    ("vex", 0.51875),
+    ("villager", 1.62),
+    ("wandering_trader", 1.62),
+    ("wind_charge", 0.0),
+    ("witch", 1.62),
+    ("wither_skeleton", 2.1),
+    ("wolf", 0.68),
+    ("zombie", 1.74),
+    ("zombie_horse", 1.52),
+    ("zombie_nautilus", 0.2751),
+    ("zombie_villager", 1.74),
+    ("zombified_piglin", 1.79),
+];
+
+/// How far up its hitbox an entity type's eyes are, as a part of its height.
+pub fn eye_fraction(name: &str) -> f32 {
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    let eye = EYES.binary_search_by(|(key, _)| (*key).cmp(name)).ok();
+    match (eye, entity_size(name)) {
+        (Some(index), Some(size)) if size.height > 0.0 => EYES[index].1 / size.height,
+        _ => 0.85,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eyes_follow_the_recorded_types() {
+        assert!(EYES.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        assert_eq!(eye_fraction("minecraft:pig"), 0.85);
+        assert!((eye_fraction("armor_stand") - 0.9).abs() < 1e-6);
+        assert!((eye_fraction("oak_boat") - 1.0).abs() < 1e-6);
+    }
 
     #[test]
     fn only_players_mobs_and_stands_are_living() {

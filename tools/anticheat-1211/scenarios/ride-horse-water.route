@@ -1,5 +1,6 @@
 # Ride a saddled tame horse into a deep pool, across it, out again and jump in the water. Own walled arena at x 396 to 434, z 420 to 444.
 # expect-log: steering mount on
+# The mount stands still until the rider sits: docs/anticheat-testing.md, "Mounting a moving mount".
 chat /effect clear Bot
 3
 chat /clear Bot
@@ -28,10 +29,12 @@ chat /fill 409 64 427 423 66 437 water
 3
 chat /tp Bot 402.5 67 432.5 -90 0
 30
-chat /summon minecraft:horse 402.5 67 432.5 {Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+chat /summon minecraft:horse 402.5 67 432.5 {attributes:[{id:"minecraft:movement_speed",base:0.0d}],Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
 10
 chat /ride Bot mount @e[type=minecraft:horse,limit=1,sort=nearest]
-30
+5
+chat /attribute @e[type=minecraft:horse,limit=1,sort=nearest] minecraft:movement_speed base set 0.225
+25
 20
 100 forward
 30

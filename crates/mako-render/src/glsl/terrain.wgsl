@@ -128,7 +128,12 @@ fn mako_adapter_terrain(in: MakoAdapterInput, second: bool) -> MakoAdapterVertex
     v.mid_tex_coord = vec4<f32>((rect.xy + rect.zw) * 0.5, 0.0, 1.0);
     v.light_coord = vec4<f32>(f32((w2 >> 8u) & 0xFFu), f32(w2 & 0xFFu), 0.0, 1.0);
 
-    let occlusion = 1.0 - select(0.2, 0.1, face == 7u) * f32((w2 >> 16u) & 7u);
+    var steps = (w2 >> 16u) & 7u;
+    // In 1.21.11 model vertices 7 stands for 0.8.
+    if face == 7u && steps == 7u && mako_adapter_frame.extra.w > 0.0 {
+        steps = 8u;
+    }
+    let occlusion = 1.0 - select(0.2, 0.1, face == 7u) * f32(steps);
     let packed = mako_adapter_palettes[bitcast<u32>(section.w) + tint_index];
     let tint = vec3<f32>(
         f32((packed >> 16u) & 0xFFu),
@@ -136,7 +141,9 @@ fn mako_adapter_terrain(in: MakoAdapterInput, second: bool) -> MakoAdapterVertex
         f32(packed & 0xFFu),
     ) * (1.0 / 255.0);
     let boss = bitcast<f32>(mako_adapter_frame.origin.w);
-    let shade = select(1.0, look.w, MAKO_ADAPTER_OLD_LIGHTING);
+    // The 1.21.11 Nether lights the top and the bottom of blocks alike.
+    let nether = mako_adapter_frame.extra.x < -0.5 && (shade_face < 2u || shade_face > 5u);
+    let shade = select(1.0, select(look.w, 0.9, nether), MAKO_ADAPTER_OLD_LIGHTING);
     // Where a face has two layers, only the second one has the tint.
     v.color = vec4<f32>(
         select(vec3<f32>(1.0), tint, second || overlay == 0u)

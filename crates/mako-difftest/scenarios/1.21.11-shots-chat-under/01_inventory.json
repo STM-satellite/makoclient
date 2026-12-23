@@ -1,0 +1,48 @@
+{
+ "name": "01_inventory",
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 20,
+   "commands": [
+    "tellraw @p \"Under the inventory this line is dimmed, and this end shows beside it\"",
+    "title @p title \"Title\""
+   ]
+  },
+  {
+   "tick": 30,
+   "ui": {
+    "open": "inventory"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "open"
+  }
+ ]
+}

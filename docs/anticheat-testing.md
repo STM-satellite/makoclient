@@ -10,11 +10,19 @@ The setup already exists. Full description: `docs/04-compatibility-and-performan
 - `tools/anticheat-test.ps1` / `.sh`: runs every `--bot` scenario and prints a table.
 - `tools/grim-report.ps1` / `.sh`: counts flags per check in a log range.
 
-Automated runs: the `Anticheat` workflow (`.github/workflows/anticheat.yml`) runs every scenario plus 10 extra `hit-stand` runs on the self-hosted runner `mako-runner` (LXC 110 on the Proxmox host, labels `mako` and `grim`). It runs on pull requests that touch the client, protocol, physics, world or inventory crates, nightly at 02:30 UTC, and by hand (Actions > Anticheat > Run workflow, with scenarios and the number of extra `hit-stand` runs). The result table goes to the job summary and as a comment on the PR; any flag fails the job. The runner has `MAKO_ACCEPT_EULA=1` in `/home/runner/actions-runner/.env`: the founder accepted the Minecraft EULA for this runner on 2026-11-18. The runner reads `.env` only when its service starts.
+Automated runs: the `Anticheat` workflow (`.github/workflows/anticheat.yml`) runs every scenario plus 10 extra `hit-stand` runs on the self-hosted runner `mako-runner` (LXC 110 on the Proxmox host, labels `mako` and `grim`). It runs nightly at 02:30 UTC (both versions, everything), by hand (Actions > Anticheat > Run workflow: `versions` = both, 1.8.9 or 1.21.11, plus scenarios and the number of extra `hit-stand` runs), and on pull requests only by label (see "When it runs"). The result table goes to the job summary and as a comment on the PR; any flag fails the job. The runner has `MAKO_ACCEPT_EULA=1` in `/home/runner/actions-runner/.env`: the founder accepted the Minecraft EULA for this runner on 2026-11-18. The runner reads `.env` only when its service starts.
 
 Why Paper 1.8.8: most big 1.8 PvP networks run a 1.8.8 server fork, and the 1.8.9 client joins it natively, with no ViaVersion between. A newer Paper with ViaVersion changes the packets the server sees. Use `-McVersion latest` for that second setup.
 
 Java: Paper 1.8.8 runs on Java 25 (installed here) with `java.nio` and `java.lang` opened. No Java 8 needed.
+
+### When it runs
+
+- 1.8.9 (live, real players): once before merge and every night. On a pull request, add the label `anticheat`. A push while the label is present runs it again. Adding any other label starts nothing and cancels nothing.
+- 1.21.11 (not released to everyone yet): every night and before a release. On a pull request only with the label `anticheat-1211`. When 1.21.11 is released to everyone, it gets the 1.8.9 rule.
+- Code shared by both versions counts as 1.8.9. Only `crates/mako-client-v774/src`, `crates/mako-physics-v774`, `crates/mako-world-v774` and `tools/anticheat-1211` count as 1.21.11 only. The list is in `tools/anticheat-guard.sh` and must match the `paths` of the workflow.
+- The job `grim-189-before-merge` (a few seconds, no build) fails when a pull request changes a 1.8.9 or shared path and has no passing 1.8.9 Grim run for its latest commit. It turns green by itself after the labelled run passes. Docs-only and 1.21.11-only pull requests do not get this failure. It is not a required check: merge only when it is green.
+- The quick CI (`ci.yml`) is unchanged and runs on every pull request. Pull requests from forks use only the `pull_request` event: no secrets, no PR comment, read-only token.
 
 EULA: the founder accepts the Minecraft EULA by running `grim-server` with `-AcceptEula` (or `MAKO_ACCEPT_EULA=1`). Agents must not accept it for the founder.
 
@@ -248,3 +256,14 @@ From 2026-11-25 `fight-stairs` flagged now and then: 3 of about 22 full runs (ru
 `lava-bucket` flagged RotationPlace 1 or Simulation (offsets 0.001 to 0.008) in about one of four full runs, `water-bucket-mlg` Simulation now and then. The traced runs 47854481620 (both scenarios x10) and 47855336667 (full suite) flagged RotationPlace at the same tick with the same positions. After the water pickup the bot stood in draining water, which pushed it from z -90.977152 to -91.003188 in route tick 177. That is under the 0.03 threshold, so the tick sent only a ground packet, as vanilla does. The click in the next tick aimed from z -91.003 at block (209, 130, -92). RotationPlace rays from the last sent position (z -90.977) and widens only its "eye inside the block" test by 0.03, so its ray stayed in row -91 and missed. A vanilla client sends the same packets here, so this is Grim, not Mako. Every Simulation flag of both scenarios also came while the bot stood in draining water.
 
 The routes now pick the water up 3 ticks after placing it, before it flows (5 ticks), so no draining water is left. `water-bucket-mlg` also clicked 6 blocks above the ground, out of reach, so the water was placed only after landing and drained around the bot (and the fall killed it now and then). It now clicks with the eye 2.9 or 4.3 blocks above the ground (the teleport comes 1 or 2 ticks after the chat line) and has Resistance V.
+
+### Mounting a moving mount (1.21.11, 2026-12-22)
+
+GrimAC 2.3.74 flags `Simulation` for a few ticks when a player mounts something that is still moving. The real 1.21.11 client moves the same way as Mako there, so the `ride-*` routes let the mount come to rest first and the mount itself is proven by recordings of the real client instead.
+
+| Case | What Grim expects | What the real client does (recording `1.21.11-ride-grim`) |
+| --- | --- | --- |
+| Boat still bobbing on the water (`ride-boat`, flagged in all 6 GitHub runs, in four of them starting with 0.010925, 0.066284) | a different height, up to 0.066 off | the rider's height in `boat_drop_8`, `_10` and `_12` replays exactly in `riding_client_1211`; the rider in flagged run 51047891094 is within 0.00033 of it |
+| Camel walking off (`ride-camel`, run 51047891094, flagged once in 7 runs) | the mount slides on, about 0.54 of the speed left each tick (0.204671, 0.110340, 0.058835) | in `camel_pushed` the client receives a motion of 0.4 one tick before the ride, has no sideways motion on the first ridden tick, finishes the interpolation it had started and stands still |
+
+So `ride-boat` waits 80 ticks before the mount, and the animals are summoned with a movement speed of 0 that is set to the normal value (from the recordings) five ticks after the mount. A flag on these routes after that is a real finding.

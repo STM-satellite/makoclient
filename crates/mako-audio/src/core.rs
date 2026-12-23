@@ -148,6 +148,11 @@ pub struct Core<F: SoundFiles> {
 }
 
 impl<F: SoundFiles> Core<F> {
+    /// The new output's sample rate, after a change of device.
+    pub fn set_output_rate(&mut self, rate: u32) {
+        self.out_rate = rate;
+    }
+
     pub fn new(
         files: F,
         catalog: Catalog,

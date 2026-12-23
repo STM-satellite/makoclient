@@ -30,7 +30,7 @@
   .picks { display: grid; gap: 10px; }
   .picks.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .picks.distros { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
-  .pick { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 12px; border-radius: 8px; border: 1px solid var(--edge); background: var(--glass); color: var(--text); font: 600 15px/1.2 inherit; cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease; }
+  .pick { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 12px; border-radius: 8px; border: 1px solid var(--edge); background: var(--glass); color: var(--text); font-family: inherit; font-size: 15px; font-weight: 600; line-height: 1.2; cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease; }
   .pick svg { width: 40px; height: 40px; }
   .pick.distro { padding: 14px 10px; font-size: 14px; }
   .pick.distro svg { width: 32px; height: 32px; }
@@ -38,7 +38,7 @@
   .pick:hover { border-color: rgba(238, 244, 250, 0.25); }
   .pick[aria-pressed="true"] { border-color: var(--blue); background: rgba(7, 114, 254, 0.16); }
   .seg { display: inline-flex; padding: 4px; gap: 4px; border-radius: 8px; border: 1px solid var(--edge); background: var(--glass); }
-  .seg button { padding: 9px 16px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: 600 14px/1 inherit; cursor: pointer; }
+  .seg button { padding: 9px 16px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer; }
   .seg button small { font-weight: 400; opacity: 0.8; margin-left: 4px; }
   .seg button[aria-pressed="true"] { background: var(--blue); color: #fff; }
   .out { margin-top: 22px; padding: 22px 24px; border-radius: 8px; }
@@ -48,7 +48,7 @@
   .btn.big { height: 52px; padding: 0 26px; font-size: 16px; }
   .code { display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 16px; border-radius: 6px; background: rgba(2, 6, 15, 0.75); border: 1px solid var(--edge); }
   .code code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); }
-  .copy { flex: none; height: 32px; padding: 0 12px; border-radius: 4px; border: 1px solid var(--edge); background: rgba(238, 244, 250, 0.08); color: var(--text); font: 600 13px/1 inherit; cursor: pointer; }
+  .copy { flex: none; height: 32px; padding: 0 12px; border-radius: 4px; border: 1px solid var(--edge); background: rgba(238, 244, 250, 0.08); color: var(--text); font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; }
   #lin .btn.ghost { margin-top: 16px; }
   .dl .beta-note { margin-top: 28px; }
   @media (max-width: 560px) { .picks.two { grid-template-columns: 1fr 1fr; } .seg small { display: none; } }
@@ -165,6 +165,7 @@
       <b class="foot-h">Trust &amp; Servers</b>
       <a href="/server-control">For servers</a>
       <a href="/privacy">Privacy</a>
+      <a href="/stats">Player stats</a>
       <a href="/download">Official downloads</a>
       <a href="/#faq">FAQ</a>
     </nav>

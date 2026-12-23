@@ -1986,7 +1986,7 @@ pub(crate) fn trace_any_block_hit(
     trace_any_block_point(world, from, to, scratch).is_some()
 }
 
-pub(crate) fn trace_any_block_point(
+pub fn trace_any_block_point(
     world: &World,
     from: Point,
     to: Point,

@@ -14,10 +14,14 @@ on:
         description: Scenario names without .json, separated by spaces
         required: true
       state_run:
-        description: Oracle run id whose screenshots hold a state.json (gives the player name)
+        description: Oracle run ids, separated by spaces, whose screenshots hold the state.json files (they give the player name too)
         required: true
       env:
         description: Optional MAKO_* variables for the client, for example "MAKO_BOW_POSE=0,0,0,0,0,0", separated by spaces
+        required: false
+        default: ''
+      packs:
+        description: Optional zip under crates/mako-difftest/fixtures, enabled as a resource pack for the whole run
         required: false
         default: ''
 
@@ -43,23 +47,27 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p mako-client --features mako-client/dev
       - name: Minecraft 1.21.11 files from Mojang (read at runtime; never committed)
+        if: ${{ !startsWith(inputs.scenario_dir, '1.8.9') }}
         run: MAKO_GAME_VERSION=1.21.11 bash tools/fetch-minecraft-files.sh "$HOME/.minecraft"
-      - name: The built-in resource packs from Mojang's asset index
+      - name: The built-in resource packs and the title panorama from Mojang's asset index
+        if: ${{ !startsWith(inputs.scenario_dir, '1.8.9') }}
         run: |
           set -euo pipefail
           assets="$HOME/.minecraft/assets"
           id="$(jq -r .assetIndex.id "$HOME/.minecraft/versions/1.21.11/1.21.11.json")"
-          for name in high_contrast programmer_art; do
-            hash="$(jq -r --arg n "minecraft/resourcepacks/$name.zip" '.objects[$n].hash' "$assets/indexes/$id.json")"
+          for name in sounds.json resourcepacks/high_contrast.zip resourcepacks/programmer_art.zip textures/gui/title/background/panorama_{0..5}.png; do
+            hash="$(jq -r --arg n "minecraft/$name" '.objects[$n].hash' "$assets/indexes/$id.json")"
             mkdir -p "$assets/objects/${hash:0:2}"
             curl -fsSL "https://resources.download.minecraft.net/${hash:0:2}/$hash" -o "$assets/objects/${hash:0:2}/$hash"
             echo "$hash  $assets/objects/${hash:0:2}/$hash" | sha1sum -c -
           done
       - uses: actions/setup-java@v5
+        if: ${{ !startsWith(inputs.scenario_dir, '1.8.9') }}
         with:
           distribution: temurin
           java-version: '21'
       - name: Block and item reports from Mojang's data generator (the client reads block states from them)
+        if: ${{ !startsWith(inputs.scenario_dir, '1.8.9') }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/report-work"; reports="$HOME/.minecraft/versions/1.21.11/reports"
@@ -77,19 +85,31 @@ jobs:
           STATE_RUN: ${{ inputs.state_run }}
         run: |
           set -euo pipefail
-          case "$STATE_RUN" in ''|*[!0-9]*) echo "state_run must be a number"; exit 1 ;; esac
-          mkdir -p real
-          gh run download "$STATE_RUN" -D real --repo "$GITHUB_REPOSITORY"
-          state="$(find real -name '*.state.json' -print -quit)"
-          [ -n "$state" ] || { echo "no state.json in run $STATE_RUN"; exit 1; }
-          echo "STATE_DIR=$(dirname "$state")" >> "$GITHUB_ENV"
+          case "$STATE_RUN" in ''|*[!0-9\ ]*) echo "state_run must be run ids"; exit 1 ;; esac
+          mkdir -p real/state
+          # A rerun keeps the failed attempt's artifact under the same name: take the newest of each.
+          for run in $STATE_RUN; do
+            ids="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" \
+              --jq '[.artifacts[] | select(.expired | not)] | group_by(.name) | map(max_by(.created_at).id) | .[]')"
+            for id in $ids; do
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "real/$id.zip"
+              unzip -q "real/$id.zip" -d "real/$id"
+            done
+          done
+          find real -mindepth 2 -name '*.state.json' -exec cp {} real/state/ \;
+          # The 1.8.9 recorder names its state files <scenario>-<step>.json.
+          find real -mindepth 2 -name '*-view.json' -exec cp {} real/state/ \;
+          [ -n "$(find real/state -name '*.json' -print -quit)" ] || { echo "no state file in run $STATE_RUN"; exit 1; }
+          echo "STATE_DIR=real/state" >> "$GITHUB_ENV"
       - name: Render
+        if: ${{ !startsWith(inputs.scenario_dir, '1.8.9') }}
         shell: bash
         env:
           WGPU_BACKEND: vulkan
           DIR: ${{ inputs.scenario_dir }}
           NAMES: ${{ inputs.scenarios }}
           EXTRA: ${{ inputs.env }}
+          PACKS: ${{ inputs.packs }}
         run: |
           set -u
           icd="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)"
@@ -99,6 +119,13 @@ jobs:
             case "$pair" in MAKO_[A-Z0-9_]*=[A-Za-z0-9.,:_+-]*) export "$pair" ;; *) echo "bad env $pair"; exit 1 ;; esac
           done
           name="$(python3 -c "import json,glob,sys;print(json.load(open(glob.glob(sys.argv[1]+'/*.state.json')[0]))['name'])" "$STATE_DIR")"
+          if [ -n "$PACKS" ]; then
+            case "$PACKS" in *..*) echo "no .. in the path"; exit 1 ;; crates/mako-difftest/fixtures/*.zip) ;; *) echo "packs must be a zip under crates/mako-difftest/fixtures"; exit 1 ;; esac
+            export MAKO_CONFIG_DIR="$RUNNER_TEMP/config"
+            mkdir -p "$MAKO_CONFIG_DIR" "$HOME/.minecraft/resourcepacks"
+            cp "$PACKS" "$HOME/.minecraft/resourcepacks/"
+            printf 'resourcePacks:["vanilla","file/%s"]\n' "$(basename "$PACKS")" > "$MAKO_CONFIG_DIR/options.txt"
+          fi
           mkdir -p out
           port=26000
           failed=0
@@ -107,13 +134,34 @@ jobs:
             port=$((port+1))
             echo "== $sc"
             MAKO_SHOT_SCENARIO="$PWD/crates/mako-difftest/scenarios/$DIR/$sc.json" MAKO_SHOT_DIR="$PWD/out/$sc" MAKO_SHOT_STATE="$STATE_DIR" \
-              timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" target/release/mako-client --game-version 1.21.11 --host --host-port "$port" --name "$name" > "out/$sc.log" 2>&1 || { echo "exit $?"; failed=1; }
+              timeout 400 xvfb-run -a -s "-screen 0 1280x1024x24" target/release/mako-client --game-version 1.21.11 --host --host-port "$port" --name "$name" > "out/$sc.log" 2>&1 || { echo "exit $?"; failed=1; }
             if [ -z "$(find "out/$sc" -name '*.png' -print -quit 2>/dev/null)" ]; then
               echo "::error::$sc gave no frame"; tail -n 5 "out/$sc.log"; failed=1
             fi
           done
           find out -maxdepth 2 | sort | sed -n 1,50p
           exit "$failed"
+      # 1.8.9 scenarios are shown to the client by a fixture server; the whole folder is rendered.
+      - name: Render 1.8.9
+        if: ${{ startsWith(inputs.scenario_dir, '1.8.9') }}
+        shell: bash
+        env:
+          WGPU_BACKEND: vulkan
+          DIR: ${{ inputs.scenario_dir }}
+        run: |
+          set -euo pipefail
+          case "$DIR" in *[!A-Za-z0-9._-]*|*..*) echo "bad scenario_dir"; exit 1 ;; esac
+          bash tools/fetch-minecraft-files.sh "$HOME/.minecraft"
+          mkdir -p real/traces
+          for sc in "crates/mako-difftest/scenarios/$DIR"/*.json; do
+            find real -mindepth 2 -name "$(basename "$sc")" -exec cp {} real/traces/ \;
+          done
+          export SCENE_STATE_DIR="$PWD/real/traces"
+          VK_DRIVER_FILES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)"
+          export VK_DRIVER_FILES
+          bash tools/scene-shots-189.sh "crates/mako-difftest/scenarios/$DIR" "$PWD/out" "$PWD/target/release/mako-client"
+          [ -z "$(grep -l FAILED out/*.log || true)" ]
+          ls out/*.png >/dev/null
       - uses: actions/upload-artifact@v7
         if: always()
         with:

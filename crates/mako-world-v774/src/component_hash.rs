@@ -143,6 +143,27 @@ fn enchantments(entries: &[(i32, i32)], lookups: &RegistryLookups) -> Option<u32
     Some(map(hashed))
 }
 
+/// The names of the components [`component_hash`] encodes.
+fn component_name(component: &DataComponent) -> Option<&'static str> {
+    Some(match component {
+        DataComponent::Damage(_) => "minecraft:damage",
+        DataComponent::MaxDamage(_) => "minecraft:max_damage",
+        DataComponent::MaxStackSize(_) => "minecraft:max_stack_size",
+        DataComponent::RepairCost(_) => "minecraft:repair_cost",
+        DataComponent::Unbreakable => "minecraft:unbreakable",
+        DataComponent::CustomName(_) => "minecraft:custom_name",
+        DataComponent::ItemName(_) => "minecraft:item_name",
+        DataComponent::CustomData(_) => "minecraft:custom_data",
+        DataComponent::Lore(_) => "minecraft:lore",
+        DataComponent::ItemModel(_) => "minecraft:item_model",
+        DataComponent::EnchantmentGlintOverride(_) => "minecraft:enchantment_glint_override",
+        DataComponent::Enchantments(_) => "minecraft:enchantments",
+        DataComponent::StoredEnchantments(_) => "minecraft:stored_enchantments",
+        DataComponent::BundleContents(_) => "minecraft:bundle_contents",
+        _ => return None,
+    })
+}
+
 /// The hash of one component's value, `None` for components not encoded here.
 pub fn component_hash(component: &DataComponent, lookups: &RegistryLookups) -> Option<i32> {
     let hash = match component {
@@ -160,6 +181,25 @@ pub fn component_hash(component: &DataComponent, lookups: &RegistryLookups) -> O
         DataComponent::EnchantmentGlintOverride(v) => boolean(*v),
         DataComponent::Enchantments(entries) | DataComponent::StoredEnchantments(entries) => {
             enchantments(entries, lookups)?
+        }
+        DataComponent::BundleContents(stacks) => {
+            let mut hashed = Vec::with_capacity(stacks.len());
+            for stack in stacks {
+                let mut entries = vec![
+                    (string("id"), string(lookups.item_name(stack.item_id)?)),
+                    (string("count"), int(stack.count)),
+                ];
+                if !stack.added.is_empty() {
+                    let mut components = Vec::with_capacity(stack.added.len());
+                    for component in &stack.added {
+                        let name = component_name(component)?;
+                        components.push((string(name), component_hash(component, lookups)? as u32));
+                    }
+                    entries.push((string("components"), map(components)));
+                }
+                hashed.push(map(entries));
+            }
+            list(&hashed)
         }
         _ => return None,
     };

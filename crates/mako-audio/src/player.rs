@@ -32,6 +32,7 @@ impl Player {
                     commands.clone(),
                     thread_volumes,
                     Arc::new(SharedListener::default()),
+                    None,
                 ) {
                     Ok(output) => output,
                     Err(error) => {

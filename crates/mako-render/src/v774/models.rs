@@ -54,6 +54,8 @@ pub struct V774Model {
     /// Every face of the model is hidden when all six neighbours occlude.
     pub enclosed: bool,
     pub is_leaves: bool,
+    /// Whether a cell of this block darkens the corners next to it.
+    pub shades: bool,
     pub is_liquid: bool,
     pub is_translucent: bool,
     pub tint_kind: TintKind,
@@ -135,6 +137,8 @@ pub struct ModelSetV774 {
     textures: Vec<String>,
     /// Per state: 0 for no fluid, else 1 + the fluid's level property, plus 32 for lava.
     fluids: Vec<u8>,
+    /// Per state: `EMITS` and `EMISSIVE`.
+    lights: Vec<u8>,
     /// Still and flowing tiles of water and lava.
     fluid_tiles: [[u16; 2]; 2],
 }
@@ -159,6 +163,7 @@ impl ModelSetV774 {
             lidless: Default::default(),
             textures: vec!["stone".to_string()],
             fluids: Vec::new(),
+            lights: Vec::new(),
             fluid_tiles: [[0; 2]; 2],
         }
     }
@@ -176,6 +181,7 @@ impl ModelSetV774 {
             lidless: Default::default(),
             textures: vec!["stone".to_string()],
             fluids: vec![0; registry.state_count()],
+            lights: vec![0; registry.state_count()],
             fluid_tiles: [[0; 2]; 2],
         };
         let mut builder = Builder {
@@ -196,6 +202,7 @@ impl ModelSetV774 {
             let Some(entry) = registry.block(state_id) else {
                 continue;
             };
+            set.lights[state_id as usize] = light_flags(&entry.short_name, &info.properties);
             let model_idx = if entry.render_class == BlockRenderClass::Liquid {
                 let level = info
                     .properties
@@ -293,6 +300,20 @@ impl ModelSetV774 {
             || self
                 .model(state)
                 .is_some_and(|m| m.is_liquid && m.is_translucent)
+    }
+
+    /// Whether the block gives off light: such blocks are lit flat, without corner shading.
+    pub fn emits(&self, state: BlockState) -> bool {
+        self.light_flags(state) & EMITS != 0
+    }
+
+    /// Whether the block is drawn at full brightness whatever the light around it.
+    pub fn emissive(&self, state: BlockState) -> bool {
+        self.light_flags(state) & EMISSIVE != 0
+    }
+
+    fn light_flags(&self, state: BlockState) -> u8 {
+        self.lights.get(state as usize).copied().unwrap_or(0)
     }
 
     pub fn model(&self, state: BlockState) -> Option<&V774Model> {
@@ -395,6 +416,87 @@ impl ModelSetV774 {
     }
 }
 
+const EMITS: u8 = 1;
+const EMISSIVE: u8 = 2;
+
+/// Which blocks give off light (the Minecraft Wiki's light table) and which render emissive.
+fn light_flags(name: &str, properties: &[(Box<str>, Box<str>)]) -> u8 {
+    let property = |key: &str| {
+        properties
+            .iter()
+            .find(|(k, _)| k.as_ref() == key)
+            .map(|(_, v)| v.as_ref())
+    };
+    if name == "magma_block" {
+        return EMITS | EMISSIVE;
+    }
+    if name.ends_with("sculk_sensor") {
+        let active = property("sculk_sensor_phase") == Some("active");
+        return EMITS | if active { EMISSIVE } else { 0 };
+    }
+    let lit = property("lit");
+    let emits = match name {
+        "redstone_torch" | "redstone_wall_torch" => lit != Some("false"),
+        "cave_vines" | "cave_vines_plant" => property("berries") == Some("true"),
+        "respawn_anchor" => property("charges") != Some("0"),
+        "sea_pickle" => property("waterlogged") == Some("true"),
+        "light" => property("level") != Some("0"),
+        "trial_spawner" => property("trial_spawner_state") != Some("inactive"),
+        "furnace"
+        | "blast_furnace"
+        | "smoker"
+        | "redstone_lamp"
+        | "campfire"
+        | "soul_campfire"
+        | "redstone_ore"
+        | "deepslate_redstone_ore" => lit == Some("true"),
+        "torch"
+        | "wall_torch"
+        | "soul_torch"
+        | "soul_wall_torch"
+        | "copper_torch"
+        | "copper_wall_torch"
+        | "fire"
+        | "soul_fire"
+        | "lava"
+        | "glowstone"
+        | "shroomlight"
+        | "end_rod"
+        | "beacon"
+        | "conduit"
+        | "end_gateway"
+        | "end_portal"
+        | "nether_portal"
+        | "crying_obsidian"
+        | "glow_lichen"
+        | "brewing_stand"
+        | "brown_mushroom"
+        | "dragon_egg"
+        | "end_portal_frame"
+        | "ender_chest"
+        | "enchanting_table"
+        | "amethyst_cluster"
+        | "large_amethyst_bud"
+        | "medium_amethyst_bud"
+        | "small_amethyst_bud"
+        | "sculk_catalyst"
+        | "vault"
+        | "firefly_bush" => true,
+        _ if name.ends_with("candle") || name.ends_with("candle_cake") => lit == Some("true"),
+        _ if name.ends_with("copper_bulb") => lit == Some("true"),
+        _ => name.ends_with("lantern") || name.ends_with("froglight"),
+    };
+    if emits { EMITS } else { 0 }
+}
+
+/// Full collision cubes that are not opaque but still darken corners, glass excepted.
+fn shades_though_clear(name: &str) -> bool {
+    matches!(
+        name,
+        "ice" | "frosted_ice" | "slime_block" | "beacon" | "spawner" | "trial_spawner" | "vault"
+    )
+}
+
 #[derive(Hash, PartialEq, Eq)]
 struct BakeKey {
     short_name: String,
@@ -480,6 +582,7 @@ impl Builder {
             occludes: false,
             enclosed: false,
             is_leaves: false,
+            shades: false,
             is_liquid: false,
             is_translucent: false,
             tint_kind: TintKind::None,
@@ -609,6 +712,7 @@ impl Builder {
             occludes: false,
             enclosed: false,
             is_leaves: false,
+            shades: false,
             is_liquid: true,
             is_translucent: is_water,
             tint_kind: if is_water {
@@ -790,6 +894,9 @@ impl Builder {
                 pass,
                 occludes,
                 is_leaves: short_name.ends_with("_leaves"),
+                shades: occludes
+                    || short_name.ends_with("_leaves")
+                    || shades_though_clear(short_name),
                 is_liquid: false,
                 is_translucent: render_class == BlockRenderClass::Translucent,
                 tint_kind: classify_tint(short_name),

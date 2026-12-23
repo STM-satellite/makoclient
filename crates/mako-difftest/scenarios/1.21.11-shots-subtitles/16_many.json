@@ -1,0 +1,115 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "showSubtitles": 1.0
+ },
+ "master_volume": 1.0,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "stopsound @a"
+ ],
+ "name": "16_many",
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "playsound minecraft:block.note_block.harp block @p 0.5 5 6 1 1"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "playsound minecraft:block.anvil.land block @p 0.5 5 6 1 1"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "playsound minecraft:block.chest.open block @p 0.5 5 6 1 1"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "playsound minecraft:entity.zombie.ambient block @p 0.5 5 6 1 1"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "playsound minecraft:entity.player.levelup block @p 0.5 5 6 1 1"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "playsound minecraft:block.beacon.activate block @p 0.5 5 6 1 1"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "playsound minecraft:entity.wither.spawn block @p 0.5 5 6 1 1"
+   ]
+  },
+  {
+   "tick": 7,
+   "commands": [
+    "playsound minecraft:block.portal.ambient block @p 0.5 5 6 1 1"
+   ]
+  },
+  {
+   "tick": 8,
+   "commands": [
+    "playsound minecraft:entity.generic.explode block @p 0.5 5 6 1 1"
+   ]
+  },
+  {
+   "tick": 9,
+   "commands": [
+    "playsound minecraft:block.bell.use block @p 0.5 5 6 1 1"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "playsound minecraft:entity.ender_dragon.growl block @p 0.5 5 6 1 1"
+   ]
+  },
+  {
+   "tick": 11,
+   "commands": [
+    "playsound minecraft:entity.lightning_bolt.thunder block @p 0.5 5 6 1 1"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "harness_tick_clock": true
+}

@@ -1,0 +1,138 @@
+{
+ "name": "uoff",
+ "shot_after_frame": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    -5
+   ],
+   "to": [
+    -7,
+    7,
+    13
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    7,
+    4,
+    -5
+   ],
+   "to": [
+    7,
+    7,
+    13
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    -5
+   ],
+   "to": [
+    7,
+    7,
+    -5
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    13
+   ],
+   "to": [
+    7,
+    7,
+    13
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -4
+   ],
+   "to": [
+    6,
+    7,
+    12
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    -4,
+    5,
+    10
+   ],
+   "to": [
+    -4,
+    5,
+    10
+   ],
+   "state": "minecraft:sea_lantern"
+  },
+  {
+   "from": [
+    0,
+    5,
+    10
+   ],
+   "to": [
+    0,
+    5,
+    10
+   ],
+   "state": "minecraft:sea_lantern"
+  },
+  {
+   "from": [
+    4,
+    5,
+    10
+   ],
+   "to": [
+    4,
+    5,
+    10
+   ],
+   "state": "minecraft:sea_lantern"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "w20"
+  }
+ ],
+ "fov_effects": 0.0
+}

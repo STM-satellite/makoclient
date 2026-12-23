@@ -153,7 +153,14 @@ struct Playing {
     always: bool,
 }
 
-const ALWAYS_ANIMATED: [&str; 2] = ["fire_layer_0", "fire_layer_1"];
+const ALWAYS_ANIMATED: [&str; 6] = [
+    "fire_layer_0",
+    "fire_layer_1",
+    "water_still",
+    "water_flow",
+    "lava_still",
+    "lava_flow",
+];
 
 const TICKS_PER_SECOND: f64 = 20.0;
 const MAX_BACKLOG_TICKS: f64 = 4.0;
@@ -405,17 +412,29 @@ mod tests {
     }
 
     #[test]
-    fn only_fire_moves_when_the_rest_is_switched_off() {
+    fn only_fire_water_and_lava_move_when_the_rest_is_switched_off() {
         let json = br#"{"animation":{}}"#;
-        let mut fire = build(&atlas(), "t", &strip(3), json).unwrap();
-        fire.name = "fire_layer_0".to_owned();
-        let water = build(&atlas(), "t", &strip(3), json).unwrap();
-        let mut animator = Animator::new(vec![fire, water]);
-        let mut names = Vec::new();
-        animator.advance(0.05, false, |u| names.push((u.x, u.y)));
-        assert_eq!(names.len(), 1);
-        let mut all = 0;
-        animator.advance(0.05, true, |_| all += 1);
-        assert_eq!(all, 2);
+        let animation = build(&atlas(), "t", &strip(3), json).unwrap();
+        let updates = |name: &str, all: bool| {
+            let mut named = animation.clone();
+            named.name = name.to_owned();
+            let mut n = 0;
+            Animator::new(vec![named]).advance(0.05, all, |_| n += 1);
+            n
+        };
+        for name in [
+            "fire_layer_0",
+            "fire_layer_1",
+            "water_still",
+            "water_flow",
+            "lava_still",
+            "lava_flow",
+        ] {
+            assert_eq!(updates(name, false), 1, "{name}");
+        }
+        for name in ["portal", "sea_lantern", "prismarine_rough"] {
+            assert_eq!(updates(name, false), 0, "{name}");
+            assert_eq!(updates(name, true), 1, "{name}");
+        }
     }
 }

@@ -2,7 +2,7 @@
 """Offline 1.8.9 server that builds a screenshot scenario's world, for our side of the comparison.
 
 It reads a scenario from `crates/mako-difftest/scenarios/1.8.9-shots` (blocks, start pose, time,
-weather), sends the chunks (sky light 15 everywhere, block light 0), the time of day, the weather
+weather), sends the chunks (sky light 15 and block light 0, except the cells of "light_probe"), the time of day, the weather
 and the start position, and then only keeps the connection open.
 
     python3 tools/scene-fixture-server.py PORT scenario.json
@@ -46,6 +46,29 @@ def world_blocks():
 BIOME = int(os.environ.get("SCENE_BIOME", "1"))
 
 
+def probed_light():
+    """Sky and block light the real client held in the scenario's "light_probe" cells."""
+    path = os.environ.get("SCENE_STATE", "")
+    if not path or "light_probe" not in scenario:
+        return {}
+    with open(path) as trace:
+        light = [tick["light"] for tick in json.load(trace)["ticks"] if "light" in tick][-1]
+    return {tuple(at): pair for at, pair in zip(scenario["light_probe"], light)}
+
+
+LIGHT = probed_light()
+
+
+def light_nibbles(cx, sy, cz, kind, default):
+    out = bytearray([default * 0x11]) * 2048
+    for (x, y, z), pair in LIGHT.items():
+        if (x >> 4, y >> 4, z >> 4) == (cx, sy, cz):
+            index = ((y & 15) * 16 + (z & 15)) * 16 + (x & 15)
+            shift = (index & 1) * 4
+            out[index >> 1] = (out[index >> 1] & ~(15 << shift) & 255) | (pair[kind] << shift)
+    return bytes(out)
+
+
 def chunk(cx, cz, blocks):
     sections = {}
     for (x, y, z), state in blocks.items():
@@ -58,7 +81,9 @@ def chunk(cx, cz, blocks):
     for sy in sorted(sections):
         mask |= 1 << sy
         data += bytes(sections[sy])
-    data += b"\x00" * 2048 * len(sections) + b"\xff" * 2048 * len(sections) + bytes([BIOME]) * 256
+    data += b"".join(light_nibbles(cx, sy, cz, 1, 0) for sy in sorted(sections))
+    data += b"".join(light_nibbles(cx, sy, cz, 0, 15) for sy in sorted(sections))
+    data += bytes([BIOME]) * 256
     return frame(0x21, struct.pack(">ii?H", cx, cz, True, mask) + varint(len(data)) + data)
 
 

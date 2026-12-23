@@ -10,8 +10,10 @@ use mako_world::SkinModel;
 use wgpu::util::DeviceExt;
 
 use crate::badge::{BADGE_ADVANCE, BADGE_RUNS, Badge};
+use crate::cosmetic_animation::Animation;
 use crate::cosmetic_model::{Attach, CosmeticModel};
 use crate::daylight::{FogUniform, Lamp};
+use crate::deferred::Deferred;
 use crate::first_person::MapArms;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, ViewUniform};
@@ -274,10 +276,27 @@ pub struct WornModel {
     pub model: std::sync::Arc<CosmeticModel>,
     pub texture: u16,
     pub over_armour: bool,
+    pub replaces_helmet: bool,
+    /// How far through the loop of the model's animation this wearer is, from 0 to 1.
+    pub phase: f32,
 }
 
 pub const LEATHER_DEFAULT: u32 = 0xa06540;
 const LEATHER_MATERIAL: u8 = 0;
+const GLOW_FLOOR: f32 = 0.82;
+const AURA: [(f32, f32); 2] = [(0.3, 0.2), (0.75, 0.08)];
+const TEXEL_MIDDLE: [f32; 2] = [0.5; 2];
+const SPARKLE_EDGE: f32 = 0.75;
+const SPARKLE_SHARPEN: f32 = 1.6;
+const SPARKLE_FAINTEST: f32 = 0.08;
+const CUBE_FACES: [[u8; 4]; 6] = [
+    [0, 1, 3, 2],
+    [4, 6, 7, 5],
+    [0, 2, 6, 4],
+    [1, 5, 7, 3],
+    [0, 4, 5, 1],
+    [2, 3, 7, 6],
+];
 const OVERLAY_LAYERS: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -361,10 +380,22 @@ fn hidden_by_gear(
         return false;
     }
     let attach = item.model.attach();
-    let covered = attach
-        .armour_slot()
-        .is_some_and(|slot| armour[slot].is_some());
-    covered || (crowned && attach == Attach::Head)
+    if crowned && attach == Attach::Head {
+        return true;
+    }
+    !replaces_helmet(item, crowned)
+        && attach
+            .armour_slot()
+            .is_some_and(|slot| armour[slot].is_some())
+}
+
+fn replaces_helmet(item: &WornModel, crowned: bool) -> bool {
+    item.replaces_helmet && !item.over_armour && !crowned && item.model.attach() == Attach::Head
+}
+
+fn texel_of(origin: (u32, u32), uv: [[f32; 2]; 4]) -> [f32; 2] {
+    let middle = |axis: usize| (uv.iter().map(|at| at[axis]).sum::<f32>() / 4.0).floor();
+    [origin.0 as f32 + middle(0), origin.1 as f32 + middle(1)]
 }
 
 fn fit_square(image: &Image, size: u32) -> Option<Vec<u8>> {
@@ -586,36 +617,124 @@ impl EntityMesh {
 
     /// Draws a cosmetic model with `matrix` taking its body space (blocks, y down, origin at the neck) into the
     /// scene, for previews.
-    pub fn cosmetic_model(
-        &mut self,
-        model: &CosmeticModel,
-        texture: u16,
-        matrix: Mat4,
-        light: Mat3,
-        hurt: f32,
-    ) {
-        self.cosmetic_quads(model, texture, &[matrix; 6], light, hurt);
+    pub fn cosmetic_model(&mut self, worn: &WornModel, matrix: Mat4, light: Mat3, hurt: f32) {
+        self.cosmetic_quads(worn, &[matrix; 6], light, hurt);
     }
 
-    fn cosmetic_quads(
-        &mut self,
-        model: &CosmeticModel,
-        texture: u16,
-        matrices: &[Mat4; 6],
-        light: Mat3,
-        hurt: f32,
-    ) {
-        let origin = cosmetic_origin(texture);
+    fn cosmetic_quads(&mut self, worn: &WornModel, matrices: &[Mat4; 6], light: Mat3, hurt: f32) {
+        let model = &worn.model;
+        let origin = cosmetic_origin(worn.texture);
         let lamp = self.lamp.rgb;
+        let animation = model.animation();
+        let motion = animation.map_or(Mat4::IDENTITY, |a| a.motion(worn.phase, model.pivot()));
+        let glow = animation.and_then(|a| a.brightness(worn.phase));
+        // A glowing model does not take the light of the world, so shader packs get it fully lit.
+        let before = self.baked;
+        if glow.is_some() {
+            self.baked = Some(Lamp::FULL);
+        }
         for quad in model.quads() {
             let m = &matrices[quad.part as usize];
-            let normal = m.transform_vector3(quad.normal).normalize_or_zero();
+            let normal = m
+                .transform_vector3(motion.transform_vector3(quad.normal))
+                .normalize_or_zero();
             let shade = entity_shade(light * normal);
-            let color = [shade * lamp[0], shade * lamp[1], shade * lamp[2], 1.0];
-            let corners = quad.corners.map(|c| m.transform_point3(c * PIXEL));
+            let (color, shade) = match glow {
+                Some(glow) => {
+                    let shade = GLOW_FLOOR + (1.0 - GLOW_FLOOR) * shade;
+                    let level = glow * shade;
+                    ([level, level, level, 1.0], shade)
+                }
+                None => {
+                    let color = [shade * lamp[0], shade * lamp[1], shade * lamp[2], 1.0];
+                    (color, shade)
+                }
+            };
+            let corners = quad
+                .corners
+                .map(|c| m.transform_point3(motion.transform_point3(c) * PIXEL));
             let uv = quad.uv.map(|[u, v]| sheet_uv(origin, u, v));
             self.shaded_quad(Layer::Model, corners, uv, (color, shade), [1.0, hurt]);
         }
+        self.baked = before;
+        if let Some(glow) = glow {
+            self.cosmetic_aura(model, origin, matrices, motion, glow);
+        }
+        if let Some(animation) = animation {
+            self.cosmetic_sparkles(model, matrices, animation, worn.phase, hurt);
+        }
+    }
+
+    fn cosmetic_aura(
+        &mut self,
+        model: &CosmeticModel,
+        origin: (u32, u32),
+        matrices: &[Mat4; 6],
+        motion: Mat4,
+        glow: f32,
+    ) {
+        for (spread, strength) in AURA {
+            let level = strength * glow * glow;
+            for quad in model.quads() {
+                let m = &matrices[quad.part as usize];
+                let middle = quad.corners.iter().copied().sum::<Vec3>() / 4.0;
+                let corners = quad.corners.map(|c| {
+                    let out = c + ((c - middle).normalize_or_zero() + quad.normal) * spread;
+                    m.transform_point3(motion.transform_point3(out) * PIXEL)
+                });
+                let color = [level, level, level, 1.0];
+                self.quad(
+                    Layer::Emissive,
+                    corners,
+                    [TEXEL_MIDDLE; 4],
+                    color,
+                    texel_of(origin, quad.uv),
+                );
+            }
+        }
+    }
+
+    fn cosmetic_sparkles(
+        &mut self,
+        model: &CosmeticModel,
+        matrices: &[Mat4; 6],
+        animation: &Animation,
+        phase: f32,
+        hurt: f32,
+    ) {
+        let Some(first) = model.quads().first() else {
+            return;
+        };
+        let m = matrices[first.part as usize];
+        let spark = model.spark();
+        let before = self.baked.replace(Lamp::FULL);
+        for index in 0..animation.sparkles {
+            let (at, strength) = animation.sparkle(index, phase, model.bounds());
+            if strength < SPARKLE_FAINTEST {
+                continue;
+            }
+            let half = SPARKLE_EDGE * 0.5 * animation.sparkle_size(index) * (0.4 + 0.6 * strength);
+            let color = [
+                spark.x,
+                spark.y,
+                spark.z,
+                (strength * SPARKLE_SHARPEN).min(1.0),
+            ];
+            for face in CUBE_FACES {
+                let corners = face.map(|corner| {
+                    let side = |bit: u8| if corner & bit == 0 { -half } else { half };
+                    m.transform_point3((at + Vec3::new(side(1), side(2), side(4))) * PIXEL)
+                });
+                self.quad(
+                    Layer::Translucent,
+                    corners,
+                    [TEXEL_MIDDLE; 4],
+                    color,
+                    [0.0, hurt],
+                );
+            }
+        }
+        self.baked = before;
     }
 
     fn worn_models(
@@ -642,7 +761,7 @@ impl EntityMesh {
                             * Mat4::from_translation(-rest.joint(part).pivot * PIXEL);
                     }
                 }
-                self.cosmetic_quads(&item.model, item.texture, &matrices, light, hurt);
+                self.cosmetic_quads(item, &matrices, light, hurt);
             }
         }
         self.worn = worn;
@@ -939,7 +1058,7 @@ impl EntityMesh {
         let gui = inventory_matrix(anchor.0, anchor.1, height / span / MODEL_SCALE, look);
         let shift = Mat4::from_translation(Vec3::new(-centre.x, MODEL_LIFT - centre.y, -centre.z));
         let matrix = gui * root_matrix(Vec3::ZERO, yaw, false) * shift;
-        self.cosmetic_model(&worn.model, worn.texture, matrix, inventory_light(), 0.0);
+        self.cosmetic_model(worn, matrix, inventory_light(), 0.0);
     }
 
     pub fn showcase_player(
@@ -1047,8 +1166,18 @@ impl EntityMesh {
             self.cape_cloth(&rows, light, (origin, scale));
         }
         let armour_hurt = if self.armour_hurt { hurt } else { 0.0 };
+        let mut armour = player.armour;
+        if let Some(helmet) = Attach::Head.armour_slot()
+            && !self.ghost
+            && self
+                .worn
+                .iter()
+                .any(|item| replaces_helmet(item, crown.is_some()))
+        {
+            armour[helmet] = None;
+        }
         self.armour_set(
-            &player.armour,
+            &armour,
             |part| skeleton.joint(part).matrix(),
             root,
             light,
@@ -2198,12 +2327,12 @@ impl Stream {
 
     fn draw(
         &self,
-        pipelines: &[wgpu::RenderPipeline; LAYERS],
+        pipelines: &Deferred<[wgpu::RenderPipeline; LAYERS]>,
         indices: &wgpu::Buffer,
         pass: &mut wgpu::RenderPass<'_>,
         first: usize,
     ) {
-        if self.is_empty() {
+        if self.ranges[first..].iter().all(|r| r.count == 0) {
             return;
         }
         let Some(vertices) = &self.vertices else {
@@ -2227,8 +2356,8 @@ pub struct EntityRenderer {
     sheet_view: wgpu::TextureView,
     /// Whether a shader pack draws the bodies, which takes [`PackVertex`]es.
     for_pack: bool,
-    pipelines: [wgpu::RenderPipeline; LAYERS],
-    depth_reset: wgpu::RenderPipeline,
+    pipelines: Deferred<[wgpu::RenderPipeline; LAYERS]>,
+    depth_reset: Deferred<wgpu::RenderPipeline>,
     sheet: wgpu::Texture,
     quad_indices: QuadIndices,
     world: Stream,
@@ -2345,154 +2474,162 @@ impl EntityRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
-        let make_full =
-            |label, cull, compare, depth_write, entry: &str, blend: wgpu::BlendState| {
+        let pipelines = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
+                let make_full =
+                    |label, cull, compare, depth_write, entry: &str, blend: wgpu::BlendState| {
+                        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                            label: Some(label),
+                            layout: Some(&pipeline_layout),
+                            vertex: wgpu::VertexState {
+                                module: &shader,
+                                entry_point: Some("vs_main"),
+                                compilation_options: Default::default(),
+                                buffers: &[Some(ENTITY_VERTICES)],
+                            },
+                            primitive: wgpu::PrimitiveState {
+                                cull_mode: cull,
+                                ..Default::default()
+                            },
+                            depth_stencil: Some(wgpu::DepthStencilState {
+                                format: depth_format,
+                                depth_write_enabled: Some(depth_write),
+                                depth_compare: Some(compare),
+                                stencil: Default::default(),
+                                bias: Default::default(),
+                            }),
+                            multisample: Default::default(),
+                            fragment: Some(wgpu::FragmentState {
+                                module: &shader,
+                                entry_point: Some(entry),
+                                compilation_options: Default::default(),
+                                targets: &[Some(wgpu::ColorTargetState {
+                                    format: color_format,
+                                    blend: Some(blend),
+                                    write_mask: wgpu::ColorWrites::ALL,
+                                })],
+                            }),
+                            multiview_mask: None,
+                            cache: None,
+                        })
+                    };
+                let make = |label, cull, compare, depth_write| {
+                    make_full(
+                        label,
+                        cull,
+                        compare,
+                        depth_write,
+                        "fs_main",
+                        wgpu::BlendState::ALPHA_BLENDING,
+                    )
+                };
+                let additive = wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::One,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::Zero,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                };
+                [
+                    make(
+                        "entity models",
+                        Some(wgpu::Face::Back),
+                        wgpu::CompareFunction::LessEqual,
+                        true,
+                    ),
+                    make(
+                        "translucent entity layers",
+                        None,
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                    ),
+                    make(
+                        "labels see-through",
+                        None,
+                        wgpu::CompareFunction::Always,
+                        false,
+                    ),
+                    make(
+                        "labels depth-tested",
+                        None,
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                    ),
+                    make("labels", None, wgpu::CompareFunction::LessEqual, true),
+                    make_full(
+                        "glint",
+                        Some(wgpu::Face::Back),
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                        "fs_glint",
+                        additive,
+                    ),
+                    make_full(
+                        "emissive",
+                        Some(wgpu::Face::Back),
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                        "fs_emissive",
+                        additive,
+                    ),
+                    make_full(
+                        "world border",
+                        None,
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                        "fs_border",
+                        wgpu::BlendState::ALPHA_BLENDING,
+                    ),
+                ]
+            })
+        };
+        let depth_reset = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("depth_reset.wgsl"));
+                let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("depth reset"),
+                    bind_group_layouts: &[],
+                    immediate_size: 0,
+                });
                 device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(&pipeline_layout),
+                    label: Some("depth reset"),
+                    layout: Some(&layout),
                     vertex: wgpu::VertexState {
                         module: &shader,
                         entry_point: Some("vs_main"),
                         compilation_options: Default::default(),
-                        buffers: &[Some(ENTITY_VERTICES)],
+                        buffers: &[],
                     },
-                    primitive: wgpu::PrimitiveState {
-                        cull_mode: cull,
-                        ..Default::default()
-                    },
+                    primitive: Default::default(),
                     depth_stencil: Some(wgpu::DepthStencilState {
                         format: depth_format,
-                        depth_write_enabled: Some(depth_write),
-                        depth_compare: Some(compare),
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(wgpu::CompareFunction::Always),
                         stencil: Default::default(),
                         bias: Default::default(),
                     }),
                     multisample: Default::default(),
                     fragment: Some(wgpu::FragmentState {
                         module: &shader,
-                        entry_point: Some(entry),
+                        entry_point: Some("fs_main"),
                         compilation_options: Default::default(),
                         targets: &[Some(wgpu::ColorTargetState {
                             format: color_format,
-                            blend: Some(blend),
-                            write_mask: wgpu::ColorWrites::ALL,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::empty(),
                         })],
                     }),
                     multiview_mask: None,
                     cache: None,
                 })
-            };
-        let make = |label, cull, compare, depth_write| {
-            make_full(
-                label,
-                cull,
-                compare,
-                depth_write,
-                "fs_main",
-                wgpu::BlendState::ALPHA_BLENDING,
-            )
-        };
-        let additive = wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::One,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Zero,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-        };
-        let pipelines = [
-            make(
-                "entity models",
-                Some(wgpu::Face::Back),
-                wgpu::CompareFunction::LessEqual,
-                true,
-            ),
-            make(
-                "translucent entity layers",
-                None,
-                wgpu::CompareFunction::LessEqual,
-                false,
-            ),
-            make(
-                "labels see-through",
-                None,
-                wgpu::CompareFunction::Always,
-                false,
-            ),
-            make(
-                "labels depth-tested",
-                None,
-                wgpu::CompareFunction::LessEqual,
-                false,
-            ),
-            make("labels", None, wgpu::CompareFunction::LessEqual, true),
-            make_full(
-                "glint",
-                Some(wgpu::Face::Back),
-                wgpu::CompareFunction::LessEqual,
-                false,
-                "fs_glint",
-                additive,
-            ),
-            make_full(
-                "emissive",
-                Some(wgpu::Face::Back),
-                wgpu::CompareFunction::LessEqual,
-                false,
-                "fs_emissive",
-                additive,
-            ),
-            make_full(
-                "world border",
-                None,
-                wgpu::CompareFunction::LessEqual,
-                false,
-                "fs_border",
-                wgpu::BlendState::ALPHA_BLENDING,
-            ),
-        ];
-        let depth_reset = {
-            let shader = device.create_shader_module(wgpu::include_wgsl!("depth_reset.wgsl"));
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("depth reset"),
-                bind_group_layouts: &[],
-                immediate_size: 0,
-            });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("depth reset"),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Always),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_main"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::empty(),
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
             })
         };
         let quad_indices = QuadIndices::new(
@@ -2535,9 +2672,9 @@ impl EntityRenderer {
                 },
                 aspect: wgpu::TextureAspect::All,
             },
-            data,
+            &data[layout.bytes()],
             wgpu::TexelCopyBufferLayout {
-                offset: layout.offset,
+                offset: 0,
                 bytes_per_row: Some(layout.stride),
                 rows_per_image: Some(layout.height),
             },
@@ -2897,6 +3034,13 @@ struct Region {
 }
 
 impl Region {
+    /// The queue copies all bytes it is given, so callers pass the region and not the whole sheet.
+    fn bytes(&self) -> std::ops::Range<usize> {
+        let start = self.offset as usize;
+        let last_row = self.stride as usize * (self.height as usize).saturating_sub(1);
+        start..start + last_row + self.width as usize * 4
+    }
+
     fn image(width: u32, height: u32) -> Self {
         Self {
             offset: 0,
@@ -4155,6 +4299,8 @@ mod tests {
             model: std::sync::Arc::new(model),
             texture,
             over_armour,
+            replaces_helmet: false,
+            phase: 0.0,
         }
     }
 
@@ -4204,7 +4350,7 @@ mod tests {
     }
 
     #[test]
-    fn a_helmet_or_a_ghost_hides_the_hat() {
+    fn with_the_setting_off_a_helmet_or_a_ghost_hides_the_hat() {
         let dressed = PlayerInstance {
             armour: suit(1, None),
             ..player(SkinModel::Classic, true)
@@ -4228,6 +4374,247 @@ mod tests {
         faint.set_ghost(true);
         faint.player(&player(SkinModel::Classic, true));
         assert_eq!(ghost.quad_count(), faint.quad_count());
+    }
+
+    fn helmeted() -> PlayerInstance {
+        PlayerInstance {
+            armour: suit(1, None),
+            ..player(SkinModel::Classic, true)
+        }
+    }
+
+    fn headless(mut player: PlayerInstance) -> PlayerInstance {
+        player.armour[3] = None;
+        player
+    }
+
+    fn replacing(over_armour: bool) -> WornModel {
+        WornModel {
+            replaces_helmet: true,
+            ..hat(over_armour, 0)
+        }
+    }
+
+    fn drawn(item: Option<WornModel>, player: &PlayerInstance) -> EntityMesh {
+        let mut mesh = EntityMesh::default();
+        if let Some(item) = item {
+            mesh.wear(item);
+        }
+        mesh.player(player);
+        mesh
+    }
+
+    fn same(a: &EntityMesh, b: &EntityMesh) -> bool {
+        a.quad_count() == b.quad_count() && a.positions().zip(b.positions()).all(|(a, b)| a == b)
+    }
+
+    #[test]
+    fn with_the_setting_on_a_hat_replaces_the_helmet_and_keeps_the_rest() {
+        let mut leather = PlayerInstance {
+            armour: suit(LEATHER_MATERIAL, Some(0x123456)),
+            ..player(SkinModel::Classic, true)
+        };
+        if let Some(helmet) = &mut leather.armour[3] {
+            helmet.enchanted = true;
+        }
+        let sneaking = PlayerInstance {
+            pose: PlayerPose {
+                sneaking: true,
+                head_pitch: 25.0,
+                head_yaw: 40.0,
+                ..PlayerPose::default()
+            },
+            ..helmeted()
+        };
+        for wearer in [helmeted(), leather, sneaking] {
+            let with_hat = drawn(Some(replacing(false)), &wearer);
+            let bare_head = drawn(Some(replacing(false)), &headless(wearer));
+            assert!(same(&with_hat, &bare_head));
+            let armour_only = drawn(None, &headless(wearer));
+            assert_eq!(with_hat.quad_count(), armour_only.quad_count() + 6);
+        }
+    }
+
+    #[test]
+    fn the_helmet_is_back_when_the_hat_is_hidden() {
+        let plain = drawn(None, &helmeted());
+        assert!(same(&drawn(Some(hat(false, 0)), &helmeted()), &plain));
+
+        let model = sword();
+        let crowned = HeadItem {
+            held: HeldItem {
+                model: &model,
+                enchanted: false,
+                uv_shift: [0.0; 2],
+                skull_skin: None,
+                tints: [[1.0; 4]; 5],
+            },
+            skull: true,
+        };
+        let mut blocked = EntityMesh::default();
+        blocked.player_dressed(&helmeted(), None, Some(&crowned));
+        let mut hidden = EntityMesh::default();
+        hidden.wear(replacing(false));
+        hidden.player_dressed(&helmeted(), None, Some(&crowned));
+        assert!(same(&hidden, &blocked));
+
+        let mut faint = EntityMesh::default();
+        faint.set_ghost(true);
+        faint.player(&helmeted());
+        let mut ghost = EntityMesh::default();
+        ghost.set_ghost(true);
+        ghost.wear(replacing(false));
+        ghost.player(&helmeted());
+        assert!(same(&ghost, &faint));
+
+        let mut next = drawn(Some(replacing(false)), &helmeted());
+        let first = next.quad_count();
+        next.player(&helmeted());
+        assert_eq!(next.quad_count() - first, plain.quad_count());
+    }
+
+    #[test]
+    fn an_over_armour_hat_or_another_cosmetic_keeps_the_helmet() {
+        let plain = drawn(None, &helmeted());
+        let over = drawn(Some(replacing(true)), &helmeted());
+        assert_eq!(over.quad_count(), plain.quad_count() + 6);
+        let shoulder = WornModel {
+            model: std::sync::Arc::new(
+                CosmeticModel::parse(HAT.as_bytes(), Attach::Back, (32, 32)).unwrap(),
+            ),
+            ..replacing(false)
+        };
+        let back = drawn(Some(shoulder), &helmeted());
+        assert_eq!(back.quad_count(), plain.quad_count() + 6);
+    }
+
+    fn halo(phase: f32) -> WornModel {
+        let mut model = CosmeticModel::parse(HAT.as_bytes(), Attach::Head, (32, 32)).unwrap();
+        model.animate_by_default(Animation::HALO);
+        WornModel {
+            model: std::sync::Arc::new(model),
+            phase,
+            replaces_helmet: true,
+            ..hat(false, 0)
+        }
+    }
+
+    #[test]
+    fn an_animated_model_moves_glows_and_sparkles_and_loops() {
+        let bare = drawn(None, &headless(helmeted()));
+        let still = drawn(Some(replacing(false)), &headless(helmeted()));
+        let moving = drawn(Some(halo(0.2)), &headless(helmeted()));
+        assert!(moving.quad_count() > still.quad_count() + 12);
+        assert!(!moving.batches[Layer::Emissive as usize].vertices.is_empty());
+        assert!(still.batches[Layer::Emissive as usize].vertices.is_empty());
+        assert!(same(
+            &drawn(Some(halo(0.0)), &headless(helmeted())),
+            &drawn(Some(halo(1.0)), &headless(helmeted()))
+        ));
+        assert!(!same(
+            &drawn(Some(halo(0.2)), &headless(helmeted())),
+            &drawn(Some(halo(0.3)), &headless(helmeted()))
+        ));
+        assert!(bare.batches[Layer::Emissive as usize].vertices.is_empty());
+    }
+
+    #[test]
+    fn sparks_are_small_bright_cubes() {
+        let still = drawn(Some(replacing(false)), &headless(helmeted()));
+        assert!(
+            still.batches[Layer::Translucent as usize]
+                .vertices
+                .is_empty()
+        );
+        for step in 0..48 {
+            let moving = drawn(Some(halo(step as f32 / 48.0)), &headless(helmeted()));
+            let sparks = &moving.batches[Layer::Translucent as usize].vertices;
+            assert!(!sparks.is_empty());
+            assert!(sparks.len() <= usize::from(Animation::HALO.sparkles) * 6 * 4);
+            for cube in sparks.chunks(6 * 4) {
+                let first = Vec3::from(cube[0].pos);
+                for vertex in cube {
+                    let across = (Vec3::from(vertex.pos) - first).length();
+                    assert!(across <= SPARKLE_EDGE * PIXEL * 1.8, "{across}");
+                    assert!(vertex.color[..3].iter().all(|c| *c > 0.6));
+                    assert!(vertex.color[3] > 0.1 && vertex.color[3] <= 1.0);
+                    assert_eq!(vertex.extra[0], 0.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_glowing_model_ignores_the_light_of_the_world() {
+        let lit = |lamp: f32| {
+            let mut mesh = EntityMesh::default();
+            mesh.set_lamp([lamp; 3]);
+            let worn = halo(0.1);
+            mesh.cosmetic_model(&worn, Mat4::IDENTITY, Mat3::IDENTITY, 0.0);
+            mesh.batches[Layer::Model as usize].vertices[0].color
+        };
+        assert_eq!(lit(1.0), lit(0.1));
+        assert!(lit(0.1)[0] > 0.5);
+    }
+
+    #[test]
+    fn packs_get_a_glowing_model_and_its_sparks_fully_lit() {
+        let made = |lamp: Lamp| {
+            let mut mesh = EntityMesh::default();
+            mesh.set_lamp(lamp);
+            mesh.cosmetic_model(&halo(0.1), Mat4::IDENTITY, Mat3::IDENTITY, 0.0);
+            pack_vertices(&mesh)
+        };
+        let dark = made(Lamp {
+            rgb: [0.1; 3],
+            block: 1,
+            sky: 0,
+        });
+        assert!(!dark.is_empty());
+        assert!(dark.iter().all(|v| v.light == [255, 255, 0, 0]));
+        assert_eq!(dark, made(Lamp::FULL));
+    }
+
+    #[test]
+    fn a_hidden_animated_model_leaves_nothing_behind() {
+        let mut faint = EntityMesh::default();
+        faint.set_ghost(true);
+        faint.player(&helmeted());
+        let mut ghost = EntityMesh::default();
+        ghost.set_ghost(true);
+        ghost.wear(halo(0.3));
+        ghost.player(&helmeted());
+        assert!(same(&ghost, &faint));
+        assert!(ghost.batches[Layer::Emissive as usize].vertices.is_empty());
+        assert!(
+            ghost.batches[Layer::Translucent as usize]
+                .vertices
+                .is_empty()
+        );
+
+        let model = sword();
+        let crowned = HeadItem {
+            held: HeldItem {
+                model: &model,
+                enchanted: false,
+                uv_shift: [0.0; 2],
+                skull_skin: None,
+                tints: [[1.0; 4]; 5],
+            },
+            skull: true,
+        };
+        let mut blocked = EntityMesh::default();
+        blocked.player_dressed(&helmeted(), None, Some(&crowned));
+        let mut hidden = EntityMesh::default();
+        hidden.wear(halo(0.3));
+        hidden.player_dressed(&helmeted(), None, Some(&crowned));
+        assert!(same(&hidden, &blocked));
+        assert!(hidden.batches[Layer::Emissive as usize].vertices.is_empty());
+        assert!(
+            hidden.batches[Layer::Translucent as usize]
+                .vertices
+                .is_empty()
+        );
     }
 
     #[test]
@@ -4374,7 +4761,11 @@ mod tests {
         let model = CosmeticModel::parse(HAT.as_bytes(), Attach::Head, (32, 32)).unwrap();
         let mut mesh = EntityMesh::default();
         let lift = Vec3::new(1.0, 2.0, 3.0);
-        mesh.cosmetic_model(&model, 1, Mat4::from_translation(lift), Mat3::IDENTITY, 0.0);
+        let worn = WornModel {
+            model: std::sync::Arc::new(model),
+            ..hat(false, 1)
+        };
+        mesh.cosmetic_model(&worn, Mat4::from_translation(lift), Mat3::IDENTITY, 0.0);
         assert_eq!(mesh.quad_count(), 6);
         let low = mesh.positions().fold(Vec3::splat(f32::MAX), Vec3::min);
         let high = mesh.positions().fold(Vec3::splat(f32::MIN), Vec3::max);

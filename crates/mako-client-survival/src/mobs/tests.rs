@@ -288,12 +288,84 @@ fn a_zombie_does_not_see_through_walls_but_a_skeleton_shoots_in_the_open() {
 fn an_arrow_hurts_for_the_wiki_amount_and_expires() {
     let mut rig = Rig::new(flat(0), NIGHT);
     rig.mobs
-        .shoot(&mut rig.world, [1.5, 65.64, 8.5], [8.5, 64.6, 8.5]);
+        .shoot(&mut rig.world, 7, [1.5, 65.64, 8.5], [8.5, 64.6, 8.5]);
     assert_eq!(rig.mobs.arrows.len(), 1);
     rig.run(60);
     assert!(rig.mobs.arrows.is_empty());
     let lost = 20.0 - rig.health();
     assert!((2.0..=4.0).contains(&lost), "{lost}");
+}
+
+fn loose_arrow(rig: &mut Rig, from: [f64; 3], velocity: [i16; 3]) -> i32 {
+    let id = 9;
+    let shot = Projectile::spawn(OBJECT_ARROW, from, 0.0, 0.0, Some(velocity)).expect("an arrow");
+    let entity = Entity::new(
+        EntityKind::Object {
+            kind: OBJECT_ARROW,
+            data: 7,
+        },
+        fixed(from),
+        0,
+        0,
+    );
+    assert!(rig.world.entities.spawn(id, entity));
+    rig.mobs.arrows.push(Arrow {
+        id,
+        shot,
+        age: 0,
+        stuck: 0,
+    });
+    id
+}
+
+fn heard(rig: &mut Rig) -> Vec<&'static str> {
+    rig.mobs.drain_sounds().map(|sound| sound.event).collect()
+}
+
+#[test]
+fn an_arrow_hits_what_it_passes_through_between_two_ticks() {
+    let mut rig = Rig::new(flat(0), NIGHT);
+    rig.mobs.set_spawning(false);
+    let id = loose_arrow(&mut rig, [7.8, 65.0, 8.5], [12_800, 0, 0]);
+    rig.run(1);
+    assert_eq!(rig.health(), 16.0);
+    assert!(rig.world.entities.get(id).is_none());
+    assert_eq!(heard(&mut rig), [BOW_HIT_SOUND]);
+}
+
+#[test]
+fn a_mob_in_the_way_takes_the_arrow() {
+    let mut rig = Rig::new(flat(0), NIGHT);
+    rig.mobs.set_spawning(false);
+    let cow = rig.add(Species::Cow, 5.5, 64.0, 8.5);
+    let id = loose_arrow(&mut rig, [3.5, 64.8, 8.5], [12_800, 0, 0]);
+    rig.run(2);
+    assert_eq!(rig.mob(cow).health, Species::Cow.max_health() - 4.0);
+    assert!(rig.world.entities.get(id).is_none());
+    assert_eq!(rig.health(), 20.0);
+}
+
+#[test]
+fn a_stuck_arrow_stays_for_a_minute() {
+    let mut rig = Rig::new(flat(0), NIGHT);
+    rig.mobs.set_spawning(false);
+    let id = loose_arrow(&mut rig, [2.5, 64.5, 2.5], [0, -8000, 0]);
+    rig.run(1);
+    assert_eq!(heard(&mut rig), [BOW_HIT_SOUND]);
+    rig.run(ARROW_STUCK_TICKS - 2);
+    assert!(rig.world.entities.get(id).is_some());
+    rig.run(1);
+    assert!(rig.world.entities.get(id).is_none());
+    assert!(rig.mobs.arrows.is_empty());
+}
+
+#[test]
+fn an_arrow_leaving_the_loaded_world_is_removed() {
+    let mut rig = Rig::new(flat(0), NIGHT);
+    rig.mobs.set_spawning(false);
+    let id = loose_arrow(&mut rig, [15.5, 70.0, 2.5], [12_800, 0, 0]);
+    rig.run(2);
+    assert!(rig.world.entities.get(id).is_none());
 }
 
 #[test]

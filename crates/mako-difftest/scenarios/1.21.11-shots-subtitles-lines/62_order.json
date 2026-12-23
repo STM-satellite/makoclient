@@ -1,0 +1,78 @@
+{
+ "name": "62_order",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -24
+   ],
+   "to": [
+    8,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "showSubtitles": 1.0,
+  "notificationDisplayTime": 0.5
+ },
+ "master_volume": 1.0,
+ "harness_tick_clock": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "stopsound @a"
+ ],
+ "events": [
+  {
+   "tick": 80,
+   "commands": [
+    "playsound minecraft:block.note_block.harp block @p 0.5 5.625 8.5 1 1"
+   ]
+  },
+  {
+   "tick": 95,
+   "commands": [
+    "playsound minecraft:block.chest.open block @p 0.5 5.625 8.5 1 1"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "playsound minecraft:block.chest.open block @p 0.5 5.625 8.5 1 1"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "playsound minecraft:block.note_block.harp block @p 0.5 5.625 8.5 1 1"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 13,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 17,
+   "keys": "",
+   "screenshot": "c"
+  }
+ ]
+}

@@ -1,0 +1,111 @@
+{
+ "name": "camel_on_player_long",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": -90.0,
+  "pitch": 0.0
+ },
+ "all_packets": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    1,
+    -14
+   ],
+   "to": [
+    30,
+    1,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    2,
+    -14
+   ],
+   "to": [
+    30,
+    5,
+    -14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    2,
+    14
+   ],
+   "to": [
+    30,
+    5,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    2,
+    -14
+   ],
+   "to": [
+    -12,
+    5,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    30,
+    2,
+    -14
+   ],
+   "to": [
+    30,
+    5,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 20,
+   "server_vehicle": {
+    "type": "mob",
+    "name": "minecraft:camel",
+    "x": 0.5,
+    "y": 2.0,
+    "z": 0.5,
+    "yaw": -90.0,
+    "saddled": true,
+    "tamed": true
+   }
+  },
+  {
+   "tick": 60,
+   "server_ride": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 90,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "W"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

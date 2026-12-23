@@ -1,0 +1,27 @@
+# Ride a saddled camel: walk, strafe, turn and back up.
+# expect-log: steering mount on
+# The mount stands still until the rider sits: docs/anticheat-testing.md, "Mounting a moving mount".
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /kill @e[type=minecraft:camel]
+3
+chat /tp Bot 200.5 67 -140.5 -90 0
+30
+chat /summon minecraft:camel 200.5 67 -140.5 {attributes:[{id:"minecraft:movement_speed",base:0.0d}],equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+10
+chat /ride Bot mount @e[type=minecraft:camel,limit=1,sort=nearest]
+5
+chat /attribute @e[type=minecraft:camel,limit=1,sort=nearest] minecraft:movement_speed base set 0.09
+25
+20
+100 forward
+20
+30 forward left
+30 forward right
+20 back
+10 yaw=90
+40 forward
+chat /kill @e[type=minecraft:camel]
+20

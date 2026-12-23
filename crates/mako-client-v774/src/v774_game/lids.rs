@@ -17,8 +17,6 @@ use mako_world_v774::lid::{LidAnimation, lid_angle};
 use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::FxHashMap;
 
-use super::banners::{RING_SLOTS, banner_start};
-
 const TEXTURE: f32 = 64.0;
 /// Lids within this many blocks are drawn.
 const RANGE: f64 = 64.0;
@@ -42,7 +40,12 @@ const MAX_ACTIVE: usize = 1024;
 
 /// The first texture cell of the lids, right after the banners.
 pub fn lid_start() -> u16 {
-    banner_start() + RING_SLOTS as u16
+    super::maps::maps_end()
+}
+
+/// The first cell after the lids.
+pub fn lid_end() -> u16 {
+    lid_start() + (TEXTURES.len() + SHULKER_CELLS) as u16
 }
 
 enum Lid {

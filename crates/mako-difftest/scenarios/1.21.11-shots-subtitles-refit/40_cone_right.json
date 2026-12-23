@@ -1,0 +1,79 @@
+{
+ "name": "40_cone_right",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {
+  "showSubtitles": 1.0,
+  "notificationDisplayTime": 1.0
+ },
+ "master_volume": 1.0,
+ "harness_tick_clock": true,
+ "cleanup": [
+  "stopsound @a"
+ ],
+ "events": [
+  {
+   "tick": 90,
+   "commands": [
+    "playsound minecraft:block.note_block.harp block @p -5.75 5.625 5.5 1 1"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "playsound minecraft:block.anvil.land block @p -6.0 5.625 5.25 1 1"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "playsound minecraft:block.chest.open block @p -6.25 5.625 4.875 1 1"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "playsound minecraft:entity.zombie.ambient block @p -6.375 5.625 4.5 1 1"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "playsound minecraft:block.bell.use block @p -6.625 5.625 4.125 1 1"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "playsound minecraft:entity.player.levelup block @p -6.75 5.625 3.75 1 1"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 95,
+   "keys": "",
+   "screenshot": "t000"
+  }
+ ]
+}

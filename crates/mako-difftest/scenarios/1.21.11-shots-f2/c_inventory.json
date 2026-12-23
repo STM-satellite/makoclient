@@ -1,0 +1,65 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "harness_tick_clock": true,
+ "name": "c_inventory",
+ "steps": [
+  {
+   "ticks": 44,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot_key": true
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "open"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "closed"
+  }
+ ],
+ "events": [
+  {
+   "tick": 40,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 46,
+   "harness_screenshot": "2026-12-22_12.23.04.png"
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "close": "escape"
+   }
+  }
+ ]
+}

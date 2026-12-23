@@ -49,3 +49,5 @@ Thumbs.db
 tools/video/.venv/
 tools/video/.cache/
 tools/video/footage/
+
+/tools/site-worker/.wrangler/

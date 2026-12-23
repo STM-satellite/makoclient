@@ -1,0 +1,669 @@
+{
+ "name": "r3_teams",
+ "spectator": true,
+ "spectator_state": true,
+ "all_packets": true,
+ "wire": true,
+ "tab_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 8.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    80,
+    3,
+    90
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "team add Team1",
+    "team add zz",
+    "team add abc",
+    "team add Q",
+    "team add lorem",
+    "team add ipsum",
+    "team add dolor",
+    "team add sit",
+    "team add amet",
+    "team add consect",
+    "team add adipis",
+    "team add elit",
+    "team add sed",
+    "team add eius",
+    "team modify Team1 displayName {\"text\":\"The First\",\"color\":\"light_purple\"}",
+    "team modify Team1 color dark_blue",
+    "team modify zz color dark_red",
+    "team modify abc color gray",
+    "team modify Team1 prefix {\"text\":\"[1] \",\"color\":\"gold\"}"
+   ]
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Bob",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "carol",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "alice",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Dave",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "mallory",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Zed",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "anna",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "AAron",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "_under",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "9nine",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "bob2",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Z_z",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "eve",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Frank",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "yuri",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Xavier",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "oscar",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Peggy",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "trent",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Victor",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Bob 10 4 20",
+    "tp carol 12 4 22",
+    "tp alice 14 4 24",
+    "tp Dave 16 4 26",
+    "tp mallory 18 4 28",
+    "tp Zed 20 4 30",
+    "tp anna 22 4 32",
+    "tp AAron 24 4 34",
+    "tp _under 26 4 36",
+    "tp 9nine 28 4 38",
+    "tp bob2 30 4 40",
+    "tp Z_z 32 4 42",
+    "tp eve 34 4 44",
+    "tp Frank 36 4 46",
+    "tp yuri 38 4 48",
+    "tp Xavier 40 4 50",
+    "tp oscar 42 4 52",
+    "tp Peggy 44 4 54",
+    "tp trent 46 4 56",
+    "tp Victor 48 4 58"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "team join Team1 Bob",
+    "team join Team1 carol",
+    "team join Team1 anna",
+    "team join Team1 AAron",
+    "team join Team1 Dave",
+    "team join zz anna",
+    "team join abc AAron",
+    "team join Q _under",
+    "team join lorem 9nine",
+    "team join ipsum bob2",
+    "team join dolor Z_z",
+    "team join sit eve",
+    "team join amet Frank",
+    "team join consect yuri",
+    "team join adipis Xavier",
+    "team join elit oscar",
+    "team join sed Peggy",
+    "team join eius trent"
+   ]
+  },
+  {
+   "tick": 8,
+   "server_fake_player": {
+    "name": "Dave",
+    "update": true,
+    "list_name": "{\"text\": \"Dave the Great\", \"color\": \"green\"}"
+   }
+  },
+  {
+   "tick": 140,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 146,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 152,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 160,
+   "ui": {
+    "press": [
+     56
+    ],
+    "lift": [
+     56
+    ]
+   }
+  },
+  {
+   "tick": 166,
+   "ui": {
+    "press": [
+     56
+    ],
+    "lift": [
+     56
+    ]
+   }
+  },
+  {
+   "tick": 174,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 180,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 188,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 193,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 198,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 203,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 208,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 213,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 218,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 223,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 228,
+   "ui": {
+    "buttons_press": [
+     2
+    ],
+    "buttons_lift": [
+     2
+    ]
+   }
+  },
+  {
+   "tick": 236,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 241,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 246,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 251,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 256,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 261,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 266,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 271,
+   "ui": {
+    "press": [
+     57
+    ],
+    "lift": [
+     57
+    ]
+   }
+  },
+  {
+   "tick": 277,
+   "ui": {
+    "press": [
+     57
+    ],
+    "lift": [
+     57
+    ]
+   }
+  },
+  {
+   "tick": 283,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 289,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 295,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 303,
+   "ui": {
+    "wheel": -1
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "teams"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "teams2"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "teams1"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "n1"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "n2"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "n3"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "n4"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "n5"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "n6"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "n7"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "m1"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "m2"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "m3"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "m4"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "m5"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "m6"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "m7"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "players"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "name1"
+  }
+ ],
+ "cleanup": [
+  "team remove Team1",
+  "team remove zz",
+  "team remove abc",
+  "team remove Q",
+  "team remove lorem",
+  "team remove ipsum",
+  "team remove dolor",
+  "team remove sit",
+  "team remove amet",
+  "team remove consect",
+  "team remove adipis",
+  "team remove elit",
+  "team remove sed",
+  "team remove eius",
+  "gamemode spectator @p"
+ ]
+}

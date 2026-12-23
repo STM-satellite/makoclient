@@ -1,0 +1,168 @@
+{
+ "name": "w5_arrows",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "worlds",
+    "worlds": [
+     {
+      "folder": "mako-a",
+      "name": "Mako A",
+      "played": 1766000000000,
+      "mode": 1
+     },
+     {
+      "folder": "mako-b",
+      "name": "Mako B",
+      "played": 1765913600000,
+      "mode": 1
+     },
+     {
+      "folder": "mako-c",
+      "name": "Mako C",
+      "played": 1765827200000,
+      "mode": 1
+     },
+     {
+      "folder": "mako-d",
+      "name": "Mako D",
+      "played": 1765740800000,
+      "mode": 1
+     },
+     {
+      "folder": "mako-e",
+      "name": "Mako E",
+      "played": 1765654400000,
+      "mode": 1
+     },
+     {
+      "folder": "mako-f",
+      "name": "Mako F",
+      "played": 1765568000000,
+      "mode": 1
+     }
+    ]
+   }
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "key": 264
+   }
+  },
+  {
+   "tick": 44,
+   "ui": {
+    "key": 264
+   }
+  },
+  {
+   "tick": 48,
+   "ui": {
+    "key": 264
+   }
+  },
+  {
+   "tick": 72,
+   "ui": {
+    "key": 264
+   }
+  },
+  {
+   "tick": 96,
+   "ui": {
+    "key": 264
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "key": 264
+   }
+  },
+  {
+   "tick": 124,
+   "ui": {
+    "key": 265
+   }
+  },
+  {
+   "tick": 128,
+   "ui": {
+    "key": 265
+   }
+  },
+  {
+   "tick": 132,
+   "ui": {
+    "key": 265
+   }
+  },
+  {
+   "tick": 156,
+   "ui": {
+    "key": 265
+   }
+  },
+  {
+   "tick": 160,
+   "ui": {
+    "key": 265
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 32,
+   "keys": "",
+   "screenshot": "down3"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "down4"
+  },
+  {
+   "ticks": 28,
+   "keys": "",
+   "screenshot": "down6"
+  },
+  {
+   "ticks": 32,
+   "keys": "",
+   "screenshot": "up3"
+  },
+  {
+   "ticks": 28,
+   "keys": "",
+   "screenshot": "up5"
+  }
+ ]
+}

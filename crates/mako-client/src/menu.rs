@@ -2662,11 +2662,6 @@ impl Menu {
                     _ => {}
                 }
             }
-            if title && item.id == Action::Store {
-                let alpha = if hover { 1.0 } else { 0.8 };
-                let Rect { x, y, w, h } = item.rect;
-                ui.stroke(x, y, w, h, rgba(coin_pill::GOLD, alpha), 2.0, 1.0);
-            }
         }
         if let Some((rect, label)) = tip {
             if vanilla {

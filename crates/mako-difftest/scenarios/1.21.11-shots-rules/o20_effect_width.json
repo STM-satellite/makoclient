@@ -1,0 +1,517 @@
+{
+ "name": "o20_effect_width",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 30.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 62,
+   "keys": "",
+   "screenshot": "w_short_854"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "w_short_850"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "w_short_846"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "w_short_842"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "w_short_838"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "w_short_834"
+  },
+  {
+   "ticks": 72,
+   "keys": "",
+   "screenshot": "w_long_854"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "w_long_850"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "w_long_846"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "w_long_842"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "w_long_838"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "w_long_834"
+  },
+  {
+   "ticks": 128,
+   "keys": "",
+   "screenshot": "w_book_800"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "w_book_796"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "w_book_794"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "w_book_792"
+  },
+  {
+   "ticks": 46,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "commands": [
+    "effect clear @a",
+    "effect give @a minecraft:speed 600 0 true",
+    "effect give @a minecraft:luck 600 0 true"
+   ]
+  },
+  {
+   "tick": 32,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "window": [
+     854,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 52,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 64,
+   "ui": {
+    "window": [
+     850,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 76,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 88,
+   "ui": {
+    "window": [
+     846,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 112,
+   "ui": {
+    "window": [
+     842,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 124,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 136,
+   "ui": {
+    "window": [
+     838,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 148,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 160,
+   "ui": {
+    "window": [
+     834,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 172,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 184,
+   "ui": {
+    "window": [
+     854,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 196,
+   "ui": {
+    "close": "yes"
+   }
+  },
+  {
+   "tick": 202,
+   "commands": [
+    "effect clear @a",
+    "effect give @a minecraft:fire_resistance 600 3 true",
+    "effect give @a minecraft:conduit_power 600 0 true"
+   ]
+  },
+  {
+   "tick": 224,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 232,
+   "ui": {
+    "window": [
+     854,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 244,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 256,
+   "ui": {
+    "window": [
+     850,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 268,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 280,
+   "ui": {
+    "window": [
+     846,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 292,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 304,
+   "ui": {
+    "window": [
+     842,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 316,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 328,
+   "ui": {
+    "window": [
+     838,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 340,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 352,
+   "ui": {
+    "window": [
+     834,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 364,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 376,
+   "ui": {
+    "window": [
+     854,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 388,
+   "ui": {
+    "close": "yes"
+   }
+  },
+  {
+   "tick": 394,
+   "commands": [
+    "recipe give @a *"
+   ]
+  },
+  {
+   "tick": 436,
+   "commands": [
+    "effect clear @a",
+    "effect give @a minecraft:speed 600 0 true",
+    "effect give @a minecraft:luck 600 0 true"
+   ]
+  },
+  {
+   "tick": 458,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 466,
+   "ui": {
+    "mouse": "press",
+    "x": 114,
+    "y": 70
+   }
+  },
+  {
+   "tick": 468,
+   "ui": {
+    "mouse": "release",
+    "x": 114,
+    "y": 70
+   }
+  },
+  {
+   "tick": 480,
+   "ui": {
+    "window": [
+     800,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 492,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 504,
+   "ui": {
+    "window": [
+     796,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 516,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 528,
+   "ui": {
+    "window": [
+     794,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 540,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 552,
+   "ui": {
+    "window": [
+     792,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 564,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 576,
+   "ui": {
+    "window": [
+     854,
+     480
+    ]
+   }
+  },
+  {
+   "tick": 588,
+   "ui": {
+    "mouse": "press",
+    "x": 114,
+    "y": 70
+   }
+  },
+  {
+   "tick": 590,
+   "ui": {
+    "mouse": "release",
+    "x": 114,
+    "y": 70
+   }
+  },
+  {
+   "tick": 602,
+   "ui": {
+    "close": "yes"
+   }
+  },
+  {
+   "tick": 608,
+   "commands": [
+    "effect clear @a"
+   ]
+  }
+ ],
+ "tooltips": false
+}

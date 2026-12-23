@@ -1,0 +1,557 @@
+{
+ "name": "02_overworld",
+ "start": {
+  "x": 4000.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    3986,
+    -3,
+    -10
+   ],
+   "to": [
+    4018,
+    3,
+    22
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3996,
+    4,
+    -4
+   ],
+   "to": [
+    3996,
+    9,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4008,
+    4,
+    -4
+   ],
+   "to": [
+    4008,
+    9,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3996,
+    4,
+    -4
+   ],
+   "to": [
+    4008,
+    9,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3996,
+    4,
+    10
+   ],
+   "to": [
+    4008,
+    9,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3996,
+    10,
+    -4
+   ],
+   "to": [
+    4008,
+    10,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4001,
+    11,
+    1
+   ],
+   "to": [
+    4005,
+    11,
+    1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4001,
+    11,
+    5
+   ],
+   "to": [
+    4005,
+    11,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4001,
+    11,
+    2
+   ],
+   "to": [
+    4001,
+    11,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4005,
+    11,
+    2
+   ],
+   "to": [
+    4005,
+    11,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3999,
+    4,
+    5
+   ],
+   "to": [
+    3999,
+    4,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3999,
+    4,
+    7
+   ],
+   "to": [
+    3999,
+    4,
+    7
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3998,
+    4,
+    6
+   ],
+   "to": [
+    3998,
+    4,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3999,
+    5,
+    6
+   ],
+   "to": [
+    3999,
+    5,
+    6
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "light_boxes": [
+  [
+   3988,
+   -4,
+   -8,
+   4016,
+   13,
+   18
+  ],
+  [
+   3996,
+   194,
+   -2,
+   4008,
+   205,
+   6
+  ]
+ ],
+ "events": [
+  {
+   "tick": 161,
+   "commands": [
+    "setblock 4000 4 0 torch"
+   ]
+  },
+  {
+   "tick": 221,
+   "commands": [
+    "setblock 4000 4 0 air"
+   ]
+  },
+  {
+   "tick": 281,
+   "commands": [
+    "fill 4002 10 2 4004 10 4 air"
+   ]
+  },
+  {
+   "tick": 341,
+   "commands": [
+    "fill 4002 10 2 4004 10 4 stone_slab[type=bottom]"
+   ]
+  },
+  {
+   "tick": 401,
+   "commands": [
+    "fill 4002 10 2 4004 10 4 stone_slab[type=top]"
+   ]
+  },
+  {
+   "tick": 461,
+   "commands": [
+    "fill 4002 10 2 4004 10 4 oak_stairs[facing=east]"
+   ]
+  },
+  {
+   "tick": 521,
+   "commands": [
+    "fill 4002 10 2 4004 10 4 farmland"
+   ]
+  },
+  {
+   "tick": 581,
+   "commands": [
+    "fill 4002 10 2 4004 10 4 oak_leaves[persistent=true]"
+   ]
+  },
+  {
+   "tick": 641,
+   "commands": [
+    "fill 4002 10 2 4004 10 4 glass",
+    "fill 4002 11 2 4004 11 4 water"
+   ]
+  },
+  {
+   "tick": 741,
+   "commands": [
+    "fill 4002 11 2 4004 11 4 air",
+    "fill 4002 10 2 4004 10 4 stone"
+   ]
+  },
+  {
+   "tick": 841,
+   "commands": [
+    "setblock 3999 4 6 torch",
+    "setblock 4000 4 6 stone"
+   ]
+  },
+  {
+   "tick": 901,
+   "commands": [
+    "setblock 4000 4 6 air"
+   ]
+  },
+  {
+   "tick": 961,
+   "commands": [
+    "setblock 4000 4 6 stone_slab[type=top]"
+   ]
+  },
+  {
+   "tick": 1021,
+   "commands": [
+    "setblock 4000 4 6 oak_stairs[facing=west]"
+   ]
+  },
+  {
+   "tick": 1081,
+   "commands": [
+    "setblock 4000 4 6 oak_stairs[facing=north]"
+   ]
+  },
+  {
+   "tick": 1141,
+   "commands": [
+    "setblock 4000 4 6 farmland"
+   ]
+  },
+  {
+   "tick": 1201,
+   "commands": [
+    "setblock 4000 4 6 snow[layers=8]"
+   ]
+  },
+  {
+   "tick": 1261,
+   "commands": [
+    "setblock 4000 4 6 snow[layers=4]"
+   ]
+  },
+  {
+   "tick": 1321,
+   "commands": [
+    "setblock 4000 4 6 water"
+   ]
+  },
+  {
+   "tick": 1421,
+   "commands": [
+    "setblock 4000 4 6 air",
+    "setblock 3999 4 6 air"
+   ]
+  },
+  {
+   "tick": 1521,
+   "commands": [
+    "setblock 4000 7 0 glowstone"
+   ]
+  },
+  {
+   "tick": 1581,
+   "commands": [
+    "setblock 4000 7 0 air"
+   ]
+  },
+  {
+   "tick": 1641,
+   "commands": [
+    "setblock 3998 3 -2 lava"
+   ]
+  },
+  {
+   "tick": 1741,
+   "commands": [
+    "setblock 3998 3 -2 stone"
+   ]
+  },
+  {
+   "tick": 1841,
+   "commands": [
+    "fill 3990 -2 14 3990 3 14 air"
+   ]
+  },
+  {
+   "tick": 1901,
+   "commands": [
+    "fill 3991 -2 14 3997 -2 14 air"
+   ]
+  },
+  {
+   "tick": 1961,
+   "commands": [
+    "setblock 3990 3 14 stone"
+   ]
+  },
+  {
+   "tick": 2021,
+   "commands": [
+    "setblock 4002 200 2 stone"
+   ]
+  },
+  {
+   "tick": 2081,
+   "commands": [
+    "setblock 4002 201 2 torch"
+   ]
+  },
+  {
+   "tick": 2141,
+   "commands": [
+    "setblock 4002 201 2 air",
+    "setblock 4002 200 2 air"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 160,
+   "keys": "",
+   "screenshot": "closed"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "torch"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "torch_gone"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "open"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "slab_bottom"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "slab_top"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "stairs"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "farmland"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "leaves"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "water"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "reclosed"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "boxed_torch"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "side_open"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "side_slab"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "side_stairs_west"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "side_stairs_north"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "side_farmland"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "side_snow8"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "side_snow4"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "side_water"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "side_gone"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "glowstone"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "glowstone_gone"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "lava"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "lava_gone"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "dug"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "tunnel"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "covered"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "high_block"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "high_torch"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "high_gone"
+  }
+ ],
+ "dump_light_table": true
+}

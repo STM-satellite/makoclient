@@ -1,0 +1,144 @@
+{
+ "name": "chest_raft",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": -90.0,
+  "pitch": 0.0
+ },
+ "all_packets": true,
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    1,
+    -14
+   ],
+   "to": [
+    30,
+    1,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    2,
+    -14
+   ],
+   "to": [
+    30,
+    5,
+    -14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    2,
+    14
+   ],
+   "to": [
+    30,
+    5,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    2,
+    -14
+   ],
+   "to": [
+    -12,
+    5,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    30,
+    2,
+    -14
+   ],
+   "to": [
+    30,
+    5,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    2,
+    -9
+   ],
+   "to": [
+    23,
+    3,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    2,
+    -8
+   ],
+   "to": [
+    22,
+    3,
+    8
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "server_vehicle": {
+    "type": "object",
+    "name": "minecraft:bamboo_chest_raft",
+    "x": 4.5,
+    "y": 4.0,
+    "z": 0.5,
+    "yaw": -90.0
+   }
+  },
+  {
+   "tick": 20,
+   "server_ride": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 15,
+   "keys": "WA"
+  },
+  {
+   "ticks": 15,
+   "keys": "A"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ]
+}

@@ -1027,8 +1027,31 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
     if matches!(item, "shield" | "shield_blocking") {
         return bake_shield(read, item == "shield_blocking");
     }
-    // The stage models of a drawn bow: the bow's item definition picks them by use duration.
-    if matches!(item, "bow_pulling_0" | "bow_pulling_1" | "bow_pulling_2") {
+    // A trident in the hand is a model of its own, not the flat sprite of the slot.
+    if matches!(item, "trident_in_hand" | "trident_throwing") {
+        return bake_held_trident(read, item);
+    }
+    // A spear is a large sprite of its own in the hand and the usual flat one everywhere else,
+    // which its definition lists as its fallback.
+    if item.ends_with("_spear") || item.ends_with("_spear_in_hand") {
+        return bake_model_v774(read, &format!("item/{item}"));
+    }
+    // The models an item definition picks while its item is in use or loaded.
+    if matches!(
+        item,
+        "bow_pulling_0"
+            | "bow_pulling_1"
+            | "bow_pulling_2"
+            | "crossbow_pulling_0"
+            | "crossbow_pulling_1"
+            | "crossbow_pulling_2"
+            | "crossbow_arrow"
+            | "crossbow_firework"
+            | "brush_brushing_0"
+            | "brush_brushing_1"
+            | "brush_brushing_2"
+            | "tooting_goat_horn"
+    ) {
         return bake_model_v774(read, &format!("item/{item}"));
     }
     let definition: Value =
@@ -1072,6 +1095,64 @@ fn tint_map_layers(atlas: &mut Image, definition: &Value) {
             }
         }
     }
+}
+
+/// The held trident: the display transforms of `item/trident_in_hand` or `item/trident_throwing`
+/// and the trident's own texture at the corner of the sheet.
+fn bake_held_trident(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    model: &str,
+) -> Option<HeldSprite> {
+    let model: Value = serde_json::from_slice(&read(&format!(
+        "assets/minecraft/models/item/{model}.json"
+    ))?)
+    .ok()?;
+    let texture = crate::decode_png(&read("assets/minecraft/textures/entity/trident.png")?).ok()?;
+    if texture.width > HELD_ATLAS || texture.height > HELD_ATLAS {
+        return None;
+    }
+    let mut rgba = vec![0u8; (HELD_ATLAS * HELD_ATLAS * 4) as usize];
+    let row = texture.width as usize * 4;
+    for (y, from) in texture.rgba.chunks_exact(row).enumerate() {
+        let at = y * HELD_ATLAS as usize * 4;
+        rgba[at..at + row].copy_from_slice(from);
+    }
+    let display =
+        |key: &str| ItemDisplay::from_json(model.get("display").and_then(|table| table.get(key)));
+    Some(HeldSprite {
+        model: HeldModel {
+            quads: Vec::new(),
+            block: false,
+            frame_turned: false,
+            third_person: display("thirdperson_righthand"),
+            first_person: display("firstperson_righthand"),
+            head: display("head"),
+        },
+        special: Some(SpecialItem {
+            kind: "trident".to_string(),
+            ground: display("ground"),
+            fixed: display("fixed"),
+            gui: display("gui"),
+        }),
+        atlas: Image {
+            width: HELD_ATLAS,
+            height: HELD_ATLAS,
+            rgba,
+        },
+        first_person_left: model
+            .get("display")
+            .and_then(|table| table.get("firstperson_lefthand"))
+            .map(|value| ItemDisplay::from_json(Some(value))),
+        contexts: Box::new(ContextDisplays {
+            ground: display("ground"),
+            fixed: display("fixed"),
+            gui: display("gui"),
+            third_person_left: model
+                .get("display")
+                .and_then(|table| table.get("thirdperson_lefthand"))
+                .map(|value| ItemDisplay::from_json(Some(value))),
+        }),
+    })
 }
 
 /// A skull item (`type: special` with a `head` or `player_head` model): no quads, the display
@@ -1217,10 +1298,18 @@ fn bake_model_v774(
         };
         let x0 = (index as u32 % HELD_COLUMNS) * CELL;
         let y0 = (index as u32 / HELD_COLUMNS) * CELL;
-        blit_padded(&mut rgba, HELD_ATLAS, &image, x0, y0);
+        // The spears' in-hand textures are twice the usual size. Only they keep it: whoever
+        // reads an item's icon from the sheet takes 16 by 16.
+        let large = elements.is_none() && wanted.len() == 1 && model.ends_with("_spear_in_hand");
+        let span = if large {
+            image.width.clamp(ICON, 2 * ICON)
+        } else {
+            ICON
+        };
+        blit_padded_sized(&mut rgba, HELD_ATLAS, &image, x0, y0, span);
         icons.insert(
             (*name).to_string(),
-            [(x0 + 1) as f32, (y0 + 1) as f32, ICON as f32],
+            [(x0 + 1) as f32, (y0 + 1) as f32, span as f32],
         );
     }
     let mut quads = Vec::new();
@@ -1454,7 +1543,13 @@ fn bake_shield(
         },
         special: None,
         first_person_left: display("firstperson_lefthand").map(|v| ItemDisplay::from_json(Some(v))),
-        contexts: Box::default(),
+        contexts: Box::new(ContextDisplays {
+            ground: ItemDisplay::from_json(display("ground")),
+            fixed: ItemDisplay::from_json(display("fixed")),
+            gui: ItemDisplay::from_json(display("gui")),
+            third_person_left: display("thirdperson_lefthand")
+                .map(|v| ItemDisplay::from_json(Some(v))),
+        }),
     })
 }
 

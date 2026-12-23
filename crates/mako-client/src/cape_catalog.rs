@@ -538,7 +538,7 @@ fn model_item(
     let attach = Attach::from_name(cape.attach.as_deref()?)?;
     let art = get(texture, MAX_TEXTURE_BYTES).and_then(|png| {
         let geometry = get(&format!("{geometry}{MODEL_SUFFIX}"), MAX_MODEL_BYTES)?;
-        crate::model_cosmetics::read_art(&geometry, &png, attach)
+        crate::model_cosmetics::read_art(&cape.item, &geometry, &png, attach)
     });
     match art {
         Ok((model, image)) => Some(ModelItem {

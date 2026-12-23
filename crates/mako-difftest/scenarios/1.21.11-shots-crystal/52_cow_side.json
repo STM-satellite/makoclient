@@ -1,0 +1,44 @@
+{
+ "name": "52_cow_side",
+ "start": {
+  "x": 3.0,
+  "y": 4.0,
+  "z": 3.0,
+  "yaw": 90.0,
+  "pitch": 18.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "entities": [
+  {
+   "type": "mob",
+   "name": "minecraft:cow",
+   "x": 0.5,
+   "y": 4.0,
+   "z": 3.0
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

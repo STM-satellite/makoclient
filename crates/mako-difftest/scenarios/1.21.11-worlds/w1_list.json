@@ -1,0 +1,151 @@
+{
+ "name": "w1_list",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "worlds",
+    "worlds": [
+     {
+      "folder": "mako-alpha",
+      "name": "Mako Alpha",
+      "played": 1766000000000,
+      "mode": 0,
+      "cheats": false
+     },
+     {
+      "folder": "mako-beta",
+      "name": "Mako Beta",
+      "played": 1765913600000,
+      "mode": 1,
+      "cheats": true
+     },
+     {
+      "folder": "mako-hard",
+      "name": "Mako Hard",
+      "played": 1765827200000,
+      "mode": 0,
+      "hardcore": true
+     },
+     {
+      "folder": "mako-long",
+      "name": "Mako world with a very long name that does not fit in one row",
+      "played": 1765740800000,
+      "mode": 2
+     }
+    ]
+   }
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "text": "Mako"
+   }
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 100
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 100
+   }
+  },
+  {
+   "tick": 81,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 0,
+    "y": 100
+   }
+  },
+  {
+   "tick": 84,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 200,
+    "y": 100
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -118,
+    "y": 66
+   }
+  },
+  {
+   "tick": 130,
+   "ui": {
+    "text": "zz"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "all"
+  },
+  {
+   "ticks": 28,
+   "keys": "",
+   "screenshot": "search"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "hover_row"
+  },
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "selected"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "hover_icon"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "nothing"
+  }
+ ]
+}

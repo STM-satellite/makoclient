@@ -19,6 +19,8 @@ const PAGE_HEIGHT: f32 = 7.99;
 const CELL_INSET: f32 = 0.02;
 const NO_SHEET_GLYPH: u8 = 255;
 pub const LINE: f32 = 9.0;
+const CAPS_MIDDLE: f32 = 3.5;
+const FALLBACK_SIZE: f32 = 7.5;
 
 fn galactic_code(c: char) -> u8 {
     if c.is_ascii() { c as u8 } else { b'?' }
@@ -306,8 +308,9 @@ impl BitmapFont {
         shadow_pass: bool,
     ) -> f32 {
         if !self.loaded {
-            let size = 7.5 * scale;
-            return ui.text(x, y, text, size, Weight::Regular, color);
+            let size = FALLBACK_SIZE * scale;
+            let top = y + CAPS_MIDDLE * scale - ui.cap_middle(0.0, size, Weight::Regular);
+            return ui.text(x, top, text, size, Weight::Regular, color);
         }
         let mut pen = x;
         for c in text.chars() {
@@ -363,7 +366,7 @@ impl BitmapFont {
         if self.loaded {
             self.width(text)
         } else {
-            ui.text_width(text, 7.5, Weight::Regular)
+            ui.text_width(text, FALLBACK_SIZE, Weight::Regular)
         }
     }
 
@@ -582,6 +585,21 @@ mod tests {
             .with_unicode(Some(unicode_font(&[(0x0041, 0x0f)])));
         assert_eq!(font.glyph('😀'), Glyph::Empty);
         assert_eq!(font.width("i😀i"), font.width("ii"));
+    }
+
+    #[test]
+    fn fallback_capitals_sit_where_the_minecraft_capitals_do() {
+        let font = BitmapFont::from_atlas(&[]);
+        for gui_scale in [1.0, 2.0, 3.0, 4.0] {
+            for text_scale in [1.0, 2.0] {
+                let mut ui = Ui::new();
+                ui.begin(640, 480, gui_scale);
+                font.draw_scaled(&mut ui, (10.0, 20.0), "H", [1.0; 4], text_scale, false);
+                let [_, y, _, h] = ui.extent_since(0).unwrap();
+                let off = (y + h / 2.0 - (20.0 + CAPS_MIDDLE * text_scale)) * gui_scale;
+                assert!(off.abs() <= 1.0, "{off} px at {gui_scale}x{text_scale}");
+            }
+        }
     }
 
     #[test]

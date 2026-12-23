@@ -3,6 +3,7 @@ use glam::{IVec3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::daylight::FogUniform;
+use crate::deferred::Deferred;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, VIEW_UNIFORM_SIZE};
 use crate::quad_indices::{QUAD_WINDING, QuadIndices};
@@ -19,6 +20,18 @@ struct BoxVertex {
     pos: [f32; 3],
     color: Color,
 }
+
+/// Where lines of a fixed width on screen are seen from.
+#[derive(Debug, Clone, Copy)]
+pub struct LineView {
+    /// Relative to the boxes' origin, like the lines.
+    pub eye: Vec3,
+    pub forward: Vec3,
+    /// World units that one screen pixel covers at depth 1.
+    pub per_pixel: f32,
+}
+
+const LINE_NEAR: f32 = 0.05;
 
 #[derive(Debug, Default)]
 pub struct Boxes {
@@ -75,6 +88,34 @@ impl Boxes {
         }
         let e = Vec3::splat(EDGE);
         self.cuboid(a.min(b) - e, a.max(b) + e, color, false);
+    }
+
+    /// A line `pixels` wide on screen at any distance: a ribbon turned to the eye, wider in
+    /// the world the farther it is.
+    pub fn stroke(&mut self, a: Vec3, b: Vec3, view: &LineView, pixels: f32, color: Color) {
+        if !(a.is_finite() && b.is_finite()) {
+            return;
+        }
+        let depth = |p: Vec3| (p - view.eye).dot(view.forward);
+        let (mut a, mut b) = (a, b);
+        let (mut da, mut db) = (depth(a), depth(b));
+        if da < LINE_NEAR && db < LINE_NEAR {
+            return;
+        }
+        if da < LINE_NEAR {
+            a = a.lerp(b, (LINE_NEAR - da) / (db - da));
+            da = LINE_NEAR;
+        } else if db < LINE_NEAR {
+            b = b.lerp(a, (LINE_NEAR - db) / (da - db));
+            db = LINE_NEAR;
+        }
+        let side = (b - a).cross(a - view.eye).normalize_or_zero() * view.per_pixel * pixels / 2.0;
+        for p in [a + side * da, b + side * db, b - side * db, a - side * da] {
+            self.vertices.push(BoxVertex {
+                pos: p.to_array(),
+                color,
+            });
+        }
     }
 
     fn outline(&mut self, min: Vec3, max: Vec3, color: Color) {
@@ -168,7 +209,7 @@ fn edges(min: Vec3, max: Vec3) -> [(Vec3, Vec3); 12] {
 }
 
 pub struct BoxRenderer {
-    pipeline: wgpu::RenderPipeline,
+    pipeline: Deferred<wgpu::RenderPipeline>,
     bind_group: wgpu::BindGroup,
     fog: wgpu::Buffer,
     vertices: Option<ArenaSlice>,
@@ -224,42 +265,47 @@ impl BoxRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("boxes.wgsl"));
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("boxes"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<BoxVertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
-                })],
-            },
-            primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth_format,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: color_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("boxes.wgsl"));
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("boxes"),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<BoxVertex>() as u64,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
+                        })],
+                    },
+                    primitive: Default::default(),
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: depth_format,
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: color_format,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            })
+        };
         let quad_indices =
             QuadIndices::new(device, "box quad indices", INITIAL_BOX_QUADS, QUAD_WINDING);
         Self {
@@ -320,6 +366,37 @@ impl BoxRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stroke_grows_with_depth_and_stops_at_the_eye() {
+        let view = LineView {
+            eye: Vec3::ZERO,
+            forward: Vec3::Z,
+            per_pixel: 0.01,
+        };
+        let mut boxes = Boxes::default();
+        let color = [1.0; 4];
+        boxes.stroke(
+            Vec3::new(0.0, 1.0, -3.0),
+            Vec3::new(0.0, 1.0, -1.0),
+            &view,
+            2.0,
+            color,
+        );
+        assert!(boxes.is_empty());
+        boxes.stroke(
+            Vec3::new(0.0, 1.0, 2.0),
+            Vec3::new(0.0, 1.0, 10.0),
+            &view,
+            2.0,
+            color,
+        );
+        let width = |at: usize, to: usize| {
+            (Vec3::from(boxes.vertices[at].pos) - Vec3::from(boxes.vertices[to].pos)).length()
+        };
+        assert!((width(0, 3) - 0.04).abs() < 1e-5);
+        assert!((width(1, 2) - 0.2).abs() < 1e-5);
+    }
 
     /// An entity hitbox built relative to the render origin (in f64) has the
     /// same shape at 898,700 / 93 / 898,745 as at 0,0.
