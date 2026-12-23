@@ -4458,7 +4458,7 @@ impl Game {
         DEV_PLAYER_UUID
     }
 
-    fn step_player(&mut self, dt: f32) {
+    fn step_player(&mut self, dt: f32, elapsed: f32) {
         // A scenario on the harness tick clock runs the hurt tilt in scenario ticks, as the
         // entity animations do (the frames of a shot run fast and carry no wall time).
         let hurt_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
@@ -4512,19 +4512,19 @@ impl Game {
         // tick, whatever the speed of the renderer (a fast frame carried so little wall time that
         // 30 frames of swimming moved the player 0.26 blocks).
         #[cfg(feature = "dev")]
-        let dt = if self.shots.is_some()
+        let elapsed = if self.shots.is_some()
             && entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed)
         {
             0.05
         } else {
-            dt
+            elapsed
         };
         if !held {
             // On the harness tick clock the player lives in scenario ticks, as the entities do.
             let local_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
                 std::mem::take(&mut self.shot_local_seconds)
             } else {
-                dt
+                elapsed
             };
             self.local
                 .advance(local_dt, input, &collider, &mut self.outgoing);
@@ -4844,7 +4844,7 @@ impl Game {
             };
             self.camera.translate(self.controls.movement(), dt, speed);
         } else {
-            self.step_player(dt);
+            self.step_player(dt, raw_dt);
         }
         self.update_view();
         let eye = self.view_cam.eye();
