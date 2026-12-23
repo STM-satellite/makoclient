@@ -17,6 +17,7 @@ use crate::play::serverbound::{Chat, PluginMessage, TabComplete, UpdateSign};
 pub const MAGIC: [u8; 8] = *b"MAKOREC2";
 pub const MAGIC_V1: [u8; 8] = *b"MAKOREC1";
 const FLUSH_INTERVAL: Duration = Duration::from_millis(500);
+const RECORD_HEADER_LEN: u64 = 9;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RecordingError {
@@ -59,18 +60,22 @@ pub struct Recorder {
 
 impl Recorder {
     pub fn create(path: &Path) -> Result<Self, RecordingError> {
+        Self::create_for(path, PROTOCOL_VERSION, u64::MAX)
+    }
+
+    pub fn create_for(path: &Path, protocol: i32, limit: u64) -> Result<Self, RecordingError> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let mut out = BufWriter::new(File::create(path)?);
         out.write_all(&MAGIC)?;
         let mut encoder = ZlibEncoder::new(out, Compression::fast());
-        encoder.write_all(&PROTOCOL_VERSION.to_le_bytes())?;
+        encoder.write_all(&protocol.to_le_bytes())?;
         encoder.flush()?;
         let (tx, rx) = mpsc::channel::<Message>();
         let worker = std::thread::Builder::new()
             .name("mako-net-record".into())
-            .spawn(move || write_loop(encoder, rx))?;
+            .spawn(move || write_loop(encoder, rx, limit))?;
         Ok(Self {
             start: Instant::now(),
             path: path.to_path_buf(),
@@ -152,11 +157,16 @@ pub fn is_private_outgoing(payload: &[u8]) -> bool {
     [Chat::ID, TabComplete::ID, UpdateSign::ID].contains(&id)
 }
 
-fn write_loop(mut encoder: ZlibEncoder<BufWriter<File>>, rx: mpsc::Receiver<Message>) {
+fn write_loop(mut encoder: ZlibEncoder<BufWriter<File>>, rx: mpsc::Receiver<Message>, limit: u64) {
     let mut dirty = false;
+    let mut written = 0u64;
     loop {
         match rx.recv_timeout(FLUSH_INTERVAL) {
             Ok(Message::Record(message)) => {
+                written = written.saturating_add(RECORD_HEADER_LEN + message.payload.len() as u64);
+                if written > limit {
+                    break;
+                }
                 if write_record(&mut encoder, &message).is_err() {
                     return;
                 }
@@ -227,7 +237,11 @@ pub struct RecordingReader<R: Read> {
 }
 
 impl<R: Read> RecordingReader<R> {
-    pub fn new(mut input: R) -> Result<Self, RecordingError> {
+    pub fn new(input: R) -> Result<Self, RecordingError> {
+        Self::for_protocol(input, PROTOCOL_VERSION)
+    }
+
+    pub fn for_protocol(mut input: R, wanted: i32) -> Result<Self, RecordingError> {
         let mut magic = [0u8; MAGIC.len()];
         input
             .read_exact(&mut magic)
@@ -245,7 +259,7 @@ impl<R: Read> RecordingReader<R> {
             .read_exact(&mut protocol)
             .map_err(|_| RecordingError::BadMagic)?;
         let protocol = i32::from_le_bytes(protocol);
-        if protocol != PROTOCOL_VERSION {
+        if protocol != wanted {
             return Err(RecordingError::WrongProtocol(protocol));
         }
         Ok(Self { input, version })
@@ -403,6 +417,28 @@ mod tests {
         assert!(records.windows(2).all(|w| w[0].time_ms <= w[1].time_ms));
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(&bytes[..MAGIC.len()], &MAGIC);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_size_limit_stops_the_file_and_keeps_what_fits() {
+        let dir = scratch("limit");
+        let path = dir.join("a.makorec");
+        let recorder = Recorder::create_for(&path, 774, 2 * (RECORD_HEADER_LEN + 4)).unwrap();
+        for n in 0..5 {
+            recorder.record(&[n, 1, 2, 3]);
+        }
+        drop(recorder);
+        let mut reader = RecordingReader::for_protocol(File::open(&path).unwrap(), 774).unwrap();
+        let mut kept = Vec::new();
+        while let Some(record) = reader.next_record().unwrap() {
+            kept.push(record.payload[0]);
+        }
+        assert_eq!(kept, vec![0, 1]);
+        assert!(matches!(
+            RecordingReader::new(File::open(&path).unwrap()),
+            Err(RecordingError::WrongProtocol(774))
+        ));
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -2,6 +2,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use crate::chat::{self, Translations};
+use crate::net_types::recording_file;
 pub use crate::net_types::{Target, UiEvent, parse_uuid};
 use crate::particles::ParticleEvent;
 use anyhow::{Context, Result, anyhow};
@@ -63,34 +64,10 @@ pub fn protocol_view_distance(chunks: u8) -> i8 {
     chunks.min(crate::game_options::MAX_VANILLA_RENDER_DISTANCE) as i8
 }
 
-fn recording_file(host: &str, port: u16) -> Option<std::path::PathBuf> {
-    let dir = crate::menu::config_dir()?.join("recordings");
-    let server: String = format!("{host}-{port}")
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .take(64)
-        .collect();
-    let stamp = crate::screenshot::file_stem(std::time::SystemTime::now());
-    let mut path = dir.join(format!("{server}-{stamp}.makorec"));
-    for n in 1..100 {
-        if !path.exists() {
-            break;
-        }
-        path = dir.join(format!("{server}-{stamp}_{n}.makorec"));
-    }
-    Some(path)
-}
-
 fn open(target: &Target) -> Result<Connection> {
     let mut config = ClientConfig::default();
     if target.record_packets {
-        config.record_to = recording_file(&target.host, target.port);
+        config.record_to = recording_file(&target.host, target.port, "");
     }
     if let Some(chunks) = target.view_distance {
         config.view_distance = protocol_view_distance(chunks);
@@ -364,7 +341,7 @@ impl NetSession {
         if self.recording.is_some() {
             return None;
         }
-        let started = recording_file(&self.server.0, self.server.1)
+        let started = recording_file(&self.server.0, self.server.1, "")
             .and_then(|path| self.connection.start_recording(&path).ok().map(|()| path));
         match started {
             Some(path) => {
