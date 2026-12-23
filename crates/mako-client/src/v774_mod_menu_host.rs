@@ -3,10 +3,11 @@
 use mako_render::Ui;
 
 use crate::clipboard::SystemClipboard;
-use crate::hud_mods::HudFrame;
+use crate::hud_mods::{DollSpot, HudFrame};
 use crate::mod_menu::{Handled, Held, ModMenu, Page, Viewport};
 use crate::mods::Mods;
 use crate::v774_mod_menu::{MenuInput, MenuReply, MenuScreen, ModMenuHost};
+use crate::widgets::Rect;
 
 pub(crate) struct Host {
     pub(crate) menu: ModMenu,
@@ -79,6 +80,14 @@ impl ModMenuHost for Host {
         ui.swap_mc_font();
         self.menu.draw(ui, view(screen), mods, frame);
         ui.swap_mc_font();
+    }
+
+    fn dolls(&self) -> &[DollSpot] {
+        self.menu.dolls()
+    }
+
+    fn covers(&self, rect: Rect) -> bool {
+        self.menu.covers(rect)
     }
 
     fn show(&mut self, page: &str) {

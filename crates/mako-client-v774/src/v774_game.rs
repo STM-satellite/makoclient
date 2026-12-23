@@ -497,6 +497,7 @@ struct PreviewPlace {
     scale: f32,
 }
 
+#[derive(Clone, Copy)]
 struct PreviewInput {
     place: Option<PreviewPlace>,
     /// The skin is not drawn (invisible or spectator).
@@ -519,6 +520,21 @@ fn refresh_player_preview(
     renderer: &mut Renderer,
 ) {
     use std::hash::{Hash, Hasher};
+    // The model holds the selected item, which needs its texture cell like a mob's.
+    let held = input
+        .place
+        .and_then(|_| {
+            let menu = hotbar_menu(input.selected);
+            world.inventory.player_slots.get(menu)
+        })
+        .filter(|stack| !stack.is_empty())
+        .and_then(|stack| world.item_name(stack.item_id));
+    if let Some(name) = held {
+        entities.item_icon_origin(name, &mut |name| {
+            let dir = MinecraftDir::locate().ok()?;
+            dir.version(VERSION_ID).ok()?.held_item_v774(name)
+        });
+    }
     let Some(place) = input.place else {
         if *last != 0 {
             *last = 0;
@@ -5616,6 +5632,8 @@ impl Game {
             if self.shots.is_some() {
                 preview_uuid = 0;
             }
+            let menu_dolls =
+                !self.inventory_open && self.mod_menu.as_ref().is_some_and(|menu| menu.is_open());
             let place = if preview_shown {
                 let origin = crate::v774_hud::inventory_origin(
                     self.recipe_book.layout(width as f32 / scale),
@@ -5654,38 +5672,29 @@ impl Game {
             } else {
                 None
             };
-            // The model holds the selected item, which needs its texture cell like a mob's.
-            let held = place
-                .and_then(|_| {
-                    let menu = hotbar_menu(self.local.selected_slot());
-                    self.world.inventory.player_slots.get(menu)
-                })
-                .filter(|stack| !stack.is_empty())
-                .and_then(|stack| self.world.item_name(stack.item_id));
-            if let Some(name) = held {
-                self.entities.item_icon_origin(name, &mut |name| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID).ok()?.held_item_v774(name)
-                });
+            // The real client's inventory shows the skin of its session uuid (0 in the
+            // oracle: slim Alex), not of the offline uuid the server knows it by.
+            let preview_input = PreviewInput {
+                place,
+                uuid: preview_uuid,
+                selected: self.local.selected_slot(),
+                hidden: crate::v774_hand::own_skin_hidden(
+                    self.local.has_effect("minecraft:invisibility"),
+                    self.local.game_mode() == 3,
+                ),
+                left_handed: self.options.modern.int(Setting::MainHand) == 0,
+            };
+            if menu_dolls {
+                gfx.renderer.set_gui_v774_at(None);
+            } else {
+                refresh_player_preview(
+                    preview_input,
+                    &self.world,
+                    &mut self.entities,
+                    &mut self.preview_shown,
+                    &mut gfx.renderer,
+                );
             }
-            refresh_player_preview(
-                PreviewInput {
-                    place,
-                    // The real client's inventory shows the skin of its session uuid (0 in the
-                    // oracle: slim Alex), not of the offline uuid the server knows it by.
-                    uuid: preview_uuid,
-                    selected: self.local.selected_slot(),
-                    hidden: crate::v774_hand::own_skin_hidden(
-                        self.local.has_effect("minecraft:invisibility"),
-                        self.local.game_mode() == 3,
-                    ),
-                    left_handed: self.options.modern.int(Setting::MainHand) == 0,
-                },
-                &self.world,
-                &mut self.entities,
-                &mut self.preview_shown,
-                &mut gfx.renderer,
-            );
             let renderer = &gfx.renderer;
             if self.pause.is_open() {
                 let icons = &mut self.assets.icons;
@@ -6728,6 +6737,39 @@ impl Game {
                 self.mod_hud.with_seen(now, |mods, frame| {
                     menu.draw(ui, menu_screen, mods, frame);
                 });
+            }
+            if menu_dolls {
+                let behind = self.mod_menu.as_ref().and_then(|menu| {
+                    if !menu.shows_hud() || self.hud_hidden || debug_snapshot.is_some() {
+                        return None;
+                    }
+                    self.mod_hud
+                        .doll_spot()
+                        .filter(|spot| !menu.covers(spot.rect))
+                });
+                let place = self
+                    .mod_menu
+                    .as_ref()
+                    .and_then(|menu| menu.dolls().last().copied())
+                    .or(behind)
+                    .map(|spot| {
+                        let view = self.mod_hud.view_of(spot, self.local.pitch());
+                        PreviewPlace {
+                            at: view.at,
+                            look: view.look,
+                            scale: view.scale,
+                        }
+                    });
+                refresh_player_preview(
+                    PreviewInput {
+                        place,
+                        ..preview_input
+                    },
+                    &self.world,
+                    &mut self.entities,
+                    &mut self.preview_shown,
+                    &mut gfx.renderer,
+                );
             }
             let zoom = &mut self.mod_hud.mods.zoom;
             if zoom.is_held() && !zoom_playing {
