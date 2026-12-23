@@ -40,6 +40,8 @@ pub struct ResourcePack {
     pub name: String,
     pub description: String,
     pub format: u32,
+    /// The oldest and newest format the pack says it is for, as `(major, minor)`.
+    pub formats: Option<((u32, u32), (u32, u32))>,
     pub icon: Option<Arc<Image>>,
     files: Arc<PackFiles>,
 }
@@ -65,6 +67,10 @@ struct PackInfo {
     pack_format: Option<u32>,
     #[serde(default)]
     min_format: Option<Value>,
+    #[serde(default)]
+    max_format: Option<Value>,
+    #[serde(default)]
+    supported_formats: Option<Value>,
     description: Value,
 }
 
@@ -77,6 +83,36 @@ impl PackInfo {
                 other => number(other),
             })
             .unwrap_or(0)
+    }
+
+    /// The fields and their shapes are those of the Minecraft Wiki's "Pack.mcmeta" page:
+    /// `min_format` and `max_format`, `supported_formats` (a number, `[min, max]` or
+    /// `{min_inclusive, max_inclusive}`) and `pack_format`. Which wins when a pack has several
+    /// is our choice, in that order.
+    fn formats(&self) -> Option<((u32, u32), (u32, u32))> {
+        let number = |value: &Value| value.as_u64().and_then(|n| u32::try_from(n).ok());
+        let version = |value: &Value, minor: u32| match value {
+            Value::Array(parts) => Some((
+                number(parts.first()?)?,
+                parts.get(1).and_then(number).unwrap_or(minor),
+            )),
+            other => Some((number(other)?, minor)),
+        };
+        let range = |low: &Value, high: &Value| Some((version(low, 0)?, version(high, u32::MAX)?));
+        if let Some(low) = &self.min_format {
+            return range(low, self.max_format.as_ref().unwrap_or(low));
+        }
+        match &self.supported_formats {
+            Some(Value::Array(ends)) => range(ends.first()?, ends.get(1)?),
+            Some(Value::Object(ends)) => {
+                range(ends.get("min_inclusive")?, ends.get("max_inclusive")?)
+            }
+            Some(one) => range(one, one),
+            None => {
+                let format = self.pack_format?;
+                Some(((format, 0), (format, u32::MAX)))
+            }
+        }
     }
 }
 
@@ -206,6 +242,7 @@ impl ResourcePack {
             name,
             description,
             format: metadata.pack.format(),
+            formats: metadata.pack.formats(),
             icon,
             files: Arc::new(files),
         })
@@ -389,6 +426,31 @@ mod path_tests {
             assert!(!valid_path(bad), "{bad}");
         }
         assert!(valid_path("assets/minecraft/textures/block/stone.png"));
+    }
+
+    #[test]
+    fn the_formats_a_pack_is_for() {
+        let formats = |json: &str| serde_json::from_str::<PackInfo>(json).unwrap().formats();
+        let all = u32::MAX;
+        assert_eq!(
+            formats(r#"{"pack_format":34,"description":"x"}"#),
+            Some(((34, 0), (34, all)))
+        );
+        assert_eq!(
+            formats(r#"{"min_format":[69,0],"max_format":75,"description":"x"}"#),
+            Some(((69, 0), (75, all)))
+        );
+        assert_eq!(
+            formats(r#"{"pack_format":34,"supported_formats":[34,75],"description":"x"}"#),
+            Some(((34, 0), (75, all)))
+        );
+        assert_eq!(
+            formats(
+                r#"{"supported_formats":{"min_inclusive":1,"max_inclusive":2},"description":"x"}"#
+            ),
+            Some(((1, 0), (2, all)))
+        );
+        assert_eq!(formats(r#"{"description":"x"}"#), None);
     }
 
     #[test]

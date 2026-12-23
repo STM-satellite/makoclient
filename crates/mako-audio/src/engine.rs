@@ -14,7 +14,6 @@ use crate::core::{Command, Core, PlayRequest, SoundFiles};
 use crate::mixer::{Listener, MAX_VOICES, Mixer};
 use crate::music::MusicContext;
 
-const CATALOG_PATH: &str = "minecraft/sounds.json";
 const WORKER_TICK: Duration = Duration::from_millis(10);
 const SCRATCH_VALUES: usize = 16_384;
 
@@ -89,18 +88,10 @@ impl Audio {
     }
 
     pub fn start<F: SoundFiles>(files: F, volumes: Arc<Volumes>) -> Self {
-        let mut catalog = Catalog::default();
-        let mut loaded = false;
-        for layer in files.read_layers(CATALOG_PATH) {
-            match catalog.overlay(&layer) {
-                Ok(()) => loaded = true,
-                Err(error) => log::warn!("skipping sound list: {error}"),
-            }
-        }
-        if !loaded {
+        let Some(catalog) = Catalog::load(&files) else {
             log::warn!("audio disabled: no sound list in the Minecraft assets");
             return Self::silent(volumes);
-        }
+        };
         let captions = Arc::new(catalog.captions());
         let listener = Arc::new(SharedListener::default());
         let active = Arc::new(AtomicBool::new(false));

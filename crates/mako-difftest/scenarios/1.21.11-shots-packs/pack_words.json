@@ -1,0 +1,89 @@
+{
+ "name": "pack_words",
+ "harness_packs": "1.21.11-pack-screen/packs",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -2,
+    3,
+    -2
+   ],
+   "to": [
+    2,
+    3,
+    2
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "packs"
+   }
+  },
+  {
+   "tick": 12,
+   "ui": {
+    "text": "Language"
+   }
+  },
+  {
+   "tick": 22,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": -195,
+    "y": 80
+   }
+  },
+  {
+   "tick": 32,
+   "ui": {
+    "centered": true,
+    "mouse": "move",
+    "x": 207,
+    "y": 235
+   }
+  },
+  {
+   "tick": 46,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": 77,
+    "y": 223
+   }
+  },
+  {
+   "tick": 252,
+   "ui": {
+    "open": "pause_online"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 36,
+   "keys": "",
+   "screenshot": "words_selected"
+  },
+  {
+   "ticks": 222,
+   "keys": "",
+   "screenshot": "words_pause"
+  }
+ ]
+}

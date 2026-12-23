@@ -1,0 +1,36 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ],
+ "name": "warmup",
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ]
+}

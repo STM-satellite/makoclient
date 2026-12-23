@@ -1,0 +1,115 @@
+{
+ "mako:chime": {
+  "mako:a": {
+   "attenuation_distance": 16,
+   "times": 10,
+   "weight": 1
+  },
+  "mako:b": {
+   "attenuation_distance": 48,
+   "times": 14,
+   "weight": 1
+  }
+ },
+ "minecraft:block.glass.break": {
+  "mako:a": {
+   "attenuation_distance": 16,
+   "times": 18,
+   "weight": 3
+  },
+  "mako:b": {
+   "attenuation_distance": 16,
+   "times": 6,
+   "weight": 1
+  }
+ },
+ "minecraft:block.grass.break": {
+  "mako:a": {
+   "attenuation_distance": 16,
+   "times": 13,
+   "weight": 1
+  },
+  "mako:b": {
+   "attenuation_distance": 48,
+   "times": 11,
+   "weight": 1
+  }
+ },
+ "minecraft:block.gravel.break": {
+  "minecraft:empty": {
+   "attenuation_distance": 16,
+   "times": 24,
+   "weight": 1
+  }
+ },
+ "minecraft:block.sand.break": {
+  "minecraft:dig/wood1": {
+   "attenuation_distance": 16,
+   "times": 5,
+   "weight": 1
+  },
+  "minecraft:dig/wood2": {
+   "attenuation_distance": 16,
+   "times": 3,
+   "weight": 1
+  },
+  "minecraft:dig/wood3": {
+   "attenuation_distance": 16,
+   "times": 7,
+   "weight": 1
+  },
+  "minecraft:dig/wood4": {
+   "attenuation_distance": 16,
+   "times": 9,
+   "weight": 1
+  }
+ },
+ "minecraft:block.snow.break": {
+  "mako:a": {
+   "attenuation_distance": 16,
+   "times": 24,
+   "weight": 1
+  }
+ },
+ "minecraft:block.stone.break": {
+  "mako:a": {
+   "attenuation_distance": 16,
+   "times": 24,
+   "weight": 1
+  }
+ },
+ "minecraft:block.wool.break": {
+  "mako:b": {
+   "attenuation_distance": 16,
+   "times": 5,
+   "weight": 1
+  },
+  "minecraft:dig/cloth1": {
+   "attenuation_distance": 16,
+   "times": 6,
+   "weight": 1
+  },
+  "minecraft:dig/cloth2": {
+   "attenuation_distance": 16,
+   "times": 4,
+   "weight": 1
+  },
+  "minecraft:dig/cloth3": {
+   "attenuation_distance": 16,
+   "times": 7,
+   "weight": 1
+  },
+  "minecraft:dig/cloth4": {
+   "attenuation_distance": 16,
+   "times": 2,
+   "weight": 1
+  }
+ },
+ "minecraft:mako.minecraft_event": {
+  "mako:a": {
+   "attenuation_distance": 16,
+   "times": 24,
+   "weight": 1
+  }
+ }
+}

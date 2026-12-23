@@ -30,6 +30,8 @@ struct VertexOut {
 };
 
 const HURT_MIX: f32 = 0.3;
+// How far a flashing TNT is mixed toward white (`primed::FLASH_MIX`).
+const FLASH_MIX: f32 = 0.755;
 
 fn fog_factor(distance: f32) -> f32 {
     if fog.eye_start.w < 0.0 {
@@ -67,8 +69,11 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     }
     // A hurt entity's hit colour goes over the shaded texel: it is dimmed by the light, but a
     // face turned from the light gets as much of it as any other (`1.21.11-shots-flash4`).
-    let flash = clamp(fog.hit.w * HURT_MIX, 0.0, 1.0) * v.hurt.a;
-    let shaded = mix(texel.rgb * v.color.rgb, fog.hit.rgb * v.hurt.rgb, flash);
+    // A mark of a half is the white flash of a primed TNT.
+    let white = v.hurt.a > 0.25 && v.hurt.a < 0.75;
+    let flash = select(clamp(fog.hit.w * HURT_MIX, 0.0, 1.0) * v.hurt.a, FLASH_MIX, white);
+    let hit = select(fog.hit.rgb, vec3<f32>(1.0), white);
+    let shaded = mix(texel.rgb * v.color.rgb, hit * v.hurt.rgb, flash);
     let f = fog_factor(length(v.rel));
     return vec4<f32>(mix(shaded, fog.color_end.rgb, f), coverage * alpha);
 }

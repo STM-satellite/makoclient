@@ -1042,6 +1042,18 @@ fn collide_axes(aabb: &Aabb, dx: f64, dy: f64, dz: f64, boxes: &[Aabb]) -> (f64,
     (rx, ry, rz)
 }
 
+/// How much of `step` the box can move, one axis after the other, without stepping up.
+pub(crate) fn collide_with(
+    aabb: &Aabb,
+    step: [f64; 3],
+    world: &impl CollisionWorld,
+    scratch: &mut Vec<Aabb>,
+) -> [f64; 3] {
+    let [dx, dy, dz] = step;
+    collect_boxes(&aabb.expand_towards(dx, dy, dz), world, scratch);
+    collide_axes(aabb, dx, dy, dz, scratch).into()
+}
+
 pub fn collide_swept(
     aabb: &Aabb,
     dx: f64,

@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use serde::Deserialize;
 
 use crate::category::Category;
+use crate::core::{SOUND_PREFIX, SoundFiles};
 
+const CATALOG_PATH: &str = "minecraft/sounds.json";
 const MAX_EVENTS: usize = 1 << 14;
 const MAX_VARIANTS: usize = 1 << 10;
 const MAX_REDIRECTS: u8 = 4;
@@ -106,7 +108,39 @@ impl Catalog {
         Ok(catalog)
     }
 
+    /// The sound lists of `files`, without the entries whose file is missing. `None` when there
+    /// is no list for `minecraft`.
+    pub fn load(files: &impl SoundFiles) -> Option<Self> {
+        let mut catalog = Self::default();
+        let mut loaded = false;
+        for layer in files.read_layers(CATALOG_PATH) {
+            match catalog.overlay(&layer) {
+                Ok(()) => loaded = true,
+                Err(error) => log::warn!("skipping sound list: {error}"),
+            }
+        }
+        for namespace in files.namespaces() {
+            for layer in files.read_layers(&format!("{namespace}/sounds.json")) {
+                if let Err(error) = catalog.overlay_in(Some(&namespace), &layer) {
+                    log::warn!("skipping the sound list of {namespace}: {error}");
+                }
+            }
+        }
+        catalog.events.retain(|_, event| {
+            event.variants.retain(|variant| {
+                variant.redirect || files.has(&format!("{SOUND_PREFIX}{}.ogg", variant.name))
+            });
+            !event.variants.is_empty()
+        });
+        loaded.then_some(catalog)
+    }
+
     pub fn overlay(&mut self, json: &[u8]) -> Result<(), CatalogError> {
+        self.overlay_in(None, json)
+    }
+
+    /// Adds a list whose event names are in `namespace` (`None`: `minecraft`).
+    fn overlay_in(&mut self, namespace: Option<&str>, json: &[u8]) -> Result<(), CatalogError> {
         let raw: HashMap<String, RawEvent> = serde_json::from_slice(json)?;
         if raw.len() > MAX_EVENTS
             || self.events.len()
@@ -119,7 +153,10 @@ impl Catalog {
             return Err(CatalogError::TooManyEvents);
         }
         for (name, event) in raw {
-            let name = bare(&name).to_string();
+            let name = match namespace {
+                Some(namespace) => format!("{namespace}:{name}"),
+                None => bare(&name).to_string(),
+            };
             let category = match event.category.as_deref() {
                 Some(name) => match Category::from_name(name) {
                     Some(category) => category,
@@ -438,5 +475,20 @@ mod tests {
             catalog.pick("test.new", 0.0).unwrap().category,
             Category::Master
         );
+    }
+
+    struct List(&'static str);
+
+    impl SoundFiles for List {
+        fn read(&self, path: &str) -> Option<Vec<u8>> {
+            (path == CATALOG_PATH).then(|| self.0.as_bytes().to_vec())
+        }
+    }
+
+    #[test]
+    fn loading_plain_files_is_parsing_their_list() {
+        let loaded = Catalog::load(&List(FIXTURE)).unwrap();
+        assert_eq!(loaded.events, catalog().events);
+        assert!(Catalog::load(&List("no list")).is_none());
     }
 }

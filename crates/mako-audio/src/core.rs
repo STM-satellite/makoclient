@@ -12,13 +12,23 @@ use crate::music::{MusicContext, Scheduler};
 
 const MAX_CACHE_VALUES: usize = 96 * 1024 * 1024;
 const STREAM_REFILL_MARGIN: usize = 4096;
-const SOUND_PREFIX: &str = "minecraft/sounds/";
+pub(crate) const SOUND_PREFIX: &str = "minecraft/sounds/";
 
 pub trait SoundFiles: Send + 'static {
     fn read(&self, path: &str) -> Option<Vec<u8>>;
 
     fn read_layers(&self, path: &str) -> Vec<Vec<u8>> {
         self.read(path).into_iter().collect()
+    }
+
+    /// The namespaces besides `minecraft` that have a sound list of their own.
+    fn namespaces(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Whether a sound file is there. A sound list's entry for a file that is not is left out.
+    fn has(&self, _path: &str) -> bool {
+        true
     }
 }
 

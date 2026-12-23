@@ -109,6 +109,7 @@ jobs:
       - run: node --test tools/world-draw.test.mjs
       - run: node --test tools/site-home.test.mjs tools/site-menu.test.mjs
       - run: node --test tools/site-worker/stats-card.test.mjs
+      - run: node --test tools/site-worker/downloads.test.mjs
       - run: python3 tools/test-package-launcher-slint.py
       - run: cargo clippy --workspace --all-targets
       # The shot harness only builds with `dev`; without this a broken harness passes CI.

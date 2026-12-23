@@ -13,6 +13,7 @@ pub mod mob_models;
 pub mod models;
 pub mod passive_models;
 mod passive_more;
+pub mod primed;
 pub mod projectiles;
 mod swim_stroke;
 pub mod vehicles;
@@ -27,7 +28,9 @@ pub use entities::{
     SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, sheet_uv,
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
-pub use mesher::{DEFAULT_BIOME_BLEND, MesherV774, mesh_column, tint_rgb};
+pub use mesher::{
+    CornerLight, DEFAULT_BIOME_BLEND, LoneBlockLight, MesherV774, SideLights, mesh_column, tint_rgb,
+};
 pub use mob_models::{
     ARMOUR_TEX_SIZE, ArmourPiece, Baby, DEFAULT_STAND_POSES, Glow, GlowKind, MAX_PARTS, MOB_MODELS,
     MobModel, MobPart, MobPose, MobQuad, PartAnim, PiglinArms, VILLAGER_TEX_SIZE, build_quads,

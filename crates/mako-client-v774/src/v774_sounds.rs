@@ -1,8 +1,8 @@
 use std::sync::{Arc, Mutex};
 
 use glam::DVec3;
-use mako_assets::MinecraftDir;
-use mako_audio::{Audio, Category, Listener, PlayRequest, Volumes};
+use mako_assets::{AssetStore, MinecraftDir};
+use mako_audio::{Audio, Category, Listener, PlayRequest, SoundFiles, Volumes};
 use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::hud::clientbound::{LevelEvent, Sound, SoundEntity, StopSound};
 use mako_protocol::v774::play::clientbound::Explosion;
@@ -51,6 +51,42 @@ pub struct Heard {
     pub at: [f64; 3],
     /// How close the player has to be for the line to show.
     pub range: f32,
+}
+
+/// The game's sounds with the resource packs on top, read as the real 1.21.11 client does (run
+/// 51201637184, `1.21.11-pack-sound`): a pack may bring namespaces of its own, and an entry whose
+/// file is missing is never picked.
+pub struct PackSounds(pub AssetStore);
+
+impl PackSounds {
+    /// `minecraft/sounds/NAMESPACE:FILE` is a file of another namespace.
+    fn path(path: &str) -> std::borrow::Cow<'_, str> {
+        match path
+            .strip_prefix("minecraft/sounds/")
+            .and_then(|file| file.split_once(':'))
+        {
+            Some((namespace, file)) => format!("{namespace}/sounds/{file}").into(),
+            None => path.into(),
+        }
+    }
+}
+
+impl SoundFiles for PackSounds {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        SoundFiles::read(&self.0, &Self::path(path))
+    }
+
+    fn read_layers(&self, path: &str) -> Vec<Vec<u8>> {
+        SoundFiles::read_layers(&self.0, path)
+    }
+
+    fn namespaces(&self) -> Vec<String> {
+        self.0.pack_namespaces("sounds.json")
+    }
+
+    fn has(&self, path: &str) -> bool {
+        self.0.contains(&Self::path(path))
+    }
 }
 
 /// Heard sounds kept while nothing takes them.
@@ -105,7 +141,7 @@ impl Sounds {
             .asset_index_for_version(VERSION_ID)
             .and_then(|index| dir.asset_store(&index))
         {
-            Ok(store) => Audio::start(store.with_packs(packs), volumes.clone()),
+            Ok(store) => Audio::start(PackSounds(store.with_packs(packs)), volumes.clone()),
             Err(error) => {
                 log::warn!("1.21.11 sound is off: {error:#}");
                 Audio::silent(volumes.clone())

@@ -762,7 +762,17 @@ impl EntitiesV774Client {
             && let Some(block) = super::vehicles::content(name, entity)
         {
             let matrix = mako_render::v774::vehicles::content_matrix(vehicle);
-            self.dropped.draw_sprite(&block, matrix, brightness, mesh);
+            if let Some(left) = self.falling.cart_fuse(entity.id) {
+                // A lit cart's TNT grows from the block's corner, not around its middle
+                // (`1.21.11-shots-tnt-falling/t04_cart_lit`).
+                let grown =
+                    matrix * Mat4::from_scale(Vec3::splat(mako_render::v774::primed::swell(left)));
+                let white = mako_render::v774::primed::flashes(left);
+                self.dropped
+                    .draw_primed(None, grown, [brightness; 3], white, mesh);
+            } else {
+                self.dropped.draw_sprite(&block, matrix, brightness, mesh);
+            }
         }
         // A leaning cart would show its flat shadow in mid-air.
         if model.shadow > 0.0 && vehicle.as_ref().is_none_or(|v| v.pitch == 0.0) {

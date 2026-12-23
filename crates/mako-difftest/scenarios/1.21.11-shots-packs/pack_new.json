@@ -1,0 +1,75 @@
+{
+ "name": "pack_new",
+ "harness_packs": "1.21.11-pack-screen/packs",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -2,
+    3,
+    -2
+   ],
+   "to": [
+    2,
+    3,
+    2
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "packs"
+   }
+  },
+  {
+   "tick": 10,
+   "ui": {
+    "text": "future"
+   }
+  },
+  {
+   "tick": 12,
+   "ui": {
+    "centered": true,
+    "mouse": "move",
+    "x": -113,
+    "y": 80
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": -195,
+    "y": 80
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "new_hover"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "new_confirm"
+  }
+ ],
+ "harness_tick_clock": true
+}

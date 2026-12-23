@@ -17,7 +17,7 @@ const FUEL_INDEX: u8 = 13;
 const FURNACE: &str = "model:block/furnace";
 const FURNACE_ON: &str = "model:block/furnace_on";
 const HOPPER: &str = "model:block/hopper";
-const TNT: &str = "model:block/tnt";
+pub const TNT: &str = "model:block/tnt";
 const SPAWNER: &str = "model:block/spawner";
 const COMMAND_BLOCK: &str = "model:block/command_block";
 

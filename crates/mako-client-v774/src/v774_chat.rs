@@ -1197,6 +1197,7 @@ impl ChatOverlay {
         let events = Arc::new(SpanEvents {
             click: Some(ClickEvent::OpenFile(path.to_path_buf())),
             hover: None,
+            insertion: None,
         });
         let plain = |text: &str| FlatSpan {
             text: text.to_string(),
@@ -1661,8 +1662,9 @@ impl ChatOverlay {
 
     /// A left click at `cursor` (screen units) on the open chat: a button of
     /// the link prompt, or the click event of the text under the cursor as of
-    /// the last drawn frame.
-    pub fn press(&mut self, cursor: (f32, f32)) -> ClickOutcome {
+    /// the last drawn frame. With `shift` held that text's insertion goes into the box instead,
+    /// and its click event does not run even without one (real run 51207127476).
+    pub fn press(&mut self, cursor: (f32, f32), shift: bool) -> ClickOutcome {
         let mut outcome = ClickOutcome::default();
         if self.input.is_none() {
             return outcome;
@@ -1697,6 +1699,15 @@ impl ChatOverlay {
         let Some(events) = self.hover.clone() else {
             return outcome;
         };
+        if shift {
+            if let Some(text) = events.insertion.as_deref().filter(|text| !text.is_empty())
+                && let Some(input) = &mut self.input
+            {
+                input.edit.insert(text);
+                self.suggest(false);
+            }
+            return outcome;
+        }
         match events.click.as_ref() {
             Some(ClickEvent::OpenUrl(url)) if crate::links::is_allowed(url) => {
                 self.prompt = Some(LinkPrompt {
@@ -3504,7 +3515,7 @@ mod tests {
         let mut ui = Ui::new();
         ui.begin(854, 480, 2.0);
         overlay.draw(&mut ui, now, (20.0, 204.0));
-        overlay.press((20.0, 204.0));
+        overlay.press((20.0, 204.0), false);
         assert!(overlay.delayed.is_empty());
     }
 
@@ -3577,7 +3588,7 @@ mod tests {
         );
         assert!(overlay.hover.is_none());
         draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + ab + 0.5, y));
-        let outcome = overlay.press((TEXT_ORIGIN + ab + 0.5, y));
+        let outcome = overlay.press((TEXT_ORIGIN + ab + 0.5, y), false);
         assert_eq!(outcome.send, Some(Send::Command("go".into())));
     }
 
@@ -3622,7 +3633,7 @@ mod tests {
             (TEXT_ORIGIN + 1.0, 240.0 - BOTTOM_MARGIN - 4.0),
         );
         assert!(overlay.hover.is_none());
-        assert_eq!(overlay.press((3.0, 3.0)), ClickOutcome::default());
+        assert_eq!(overlay.press((3.0, 3.0), false), ClickOutcome::default());
     }
 
     #[test]
@@ -3639,11 +3650,52 @@ mod tests {
         let mut ui = Ui::new();
         draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + 1.0, row_y(0)));
         assert_eq!(
-            overlay.press((TEXT_ORIGIN + 1.0, row_y(0))),
+            overlay.press((TEXT_ORIGIN + 1.0, row_y(0)), false),
             ClickOutcome::default()
         );
         let sent = overlay.key(KeyCode::Enter, None, false, false, false);
         assert_eq!(sent.send, Some(Send::Command("msg Bob".into())));
+    }
+
+    /// The cases and results of the real run 51207127476 (scene `1.21.11-shots-insertion`).
+    #[test]
+    fn a_shift_click_inserts_the_insertion_and_skips_the_click_event() {
+        let insertion = |value: &str| ("insertion", text(value));
+        let click = |value: &str| {
+            let suggest = vec![
+                ("action", text("suggest_command")),
+                ("command", text(value)),
+            ];
+            ("click_event", compound(suggest))
+        };
+        let long: String = (0..80).map(|n| format!("{n:03} ")).collect();
+        let cases = [
+            (vec![insertion("Hello")], "abcHellof"),
+            (vec![insertion("both"), click("SUGGESTED")], "abcbothf"),
+            (vec![click("CLICKED")], "abcdef"),
+            (vec![insertion(""), click("EMPTY")], "abcdef"),
+            (
+                vec![insertion("a\nb\u{a7}cc\td\u{1f600}e")],
+                "abcabccd\u{1f600}ef",
+            ),
+            (vec![insertion(&long)], &format!("abc{}f", &long[..252])),
+        ];
+        for (fields, expected) in cases {
+            let mut overlay = open_overlay();
+            let mut ui = Ui::new();
+            ui.begin(500, 300, 1.0);
+            let now = Instant::now();
+            let component = compound([vec![("text", text("[Row]"))], fields].concat());
+            overlay.system(&component, false, now);
+            type_text(&mut overlay, "abcdef");
+            overlay.key(KeyCode::ArrowLeft, None, false, false, false);
+            overlay.key(KeyCode::ArrowLeft, None, false, true, false);
+            overlay.key(KeyCode::ArrowLeft, None, false, true, false);
+            let cursor = (10.0, row_y(0));
+            draw_at(&mut overlay, &mut ui, now, cursor);
+            assert_eq!(overlay.press(cursor, true), ClickOutcome::default());
+            assert_eq!(overlay.input.as_ref().unwrap().edit.text(), expected);
+        }
     }
 
     fn open_prompt(url: &str) -> (ChatOverlay, Ui, Instant) {
@@ -3655,7 +3707,7 @@ mod tests {
         let mut ui = Ui::new();
         let at = (TEXT_ORIGIN + 1.0, row_y(0));
         draw_at(&mut overlay, &mut ui, now, at);
-        overlay.press(at);
+        overlay.press(at, false);
         draw_at(&mut overlay, &mut ui, now, (0.0, 0.0));
         (overlay, ui, now)
     }
@@ -3671,7 +3723,7 @@ mod tests {
         assert!(overlay.prompt.is_some());
         let yes = button_center(&overlay, 0);
         assert_eq!(
-            overlay.press(yes).open_url.as_deref(),
+            overlay.press(yes, false).open_url.as_deref(),
             Some("https://example.com/a")
         );
         assert!(overlay.prompt.is_none());
@@ -3681,10 +3733,10 @@ mod tests {
     fn the_prompt_can_be_declined_or_escaped() {
         let (mut overlay, _ui, _now) = open_prompt("https://example.com/a");
         let no = button_center(&overlay, 2);
-        assert_eq!(overlay.press(no), ClickOutcome::default());
+        assert_eq!(overlay.press(no, false), ClickOutcome::default());
         assert!(overlay.prompt.is_none());
         let (mut overlay, _ui, _now) = open_prompt("https://example.com/a");
-        assert_eq!(overlay.press((1.0, 1.0)), ClickOutcome::default());
+        assert_eq!(overlay.press((1.0, 1.0), false), ClickOutcome::default());
         assert!(overlay.prompt.is_some());
         let outcome = overlay.key(KeyCode::Escape, None, false, false, false);
         assert!(!outcome.closed);
@@ -3696,7 +3748,7 @@ mod tests {
     fn copy_closes_the_prompt_without_opening() {
         let (mut overlay, _ui, _now) = open_prompt("https://example.com/a");
         let copy = button_center(&overlay, 1);
-        assert_eq!(overlay.press(copy), ClickOutcome::default());
+        assert_eq!(overlay.press(copy, false), ClickOutcome::default());
         assert!(overlay.prompt.is_none());
     }
 
@@ -3714,7 +3766,7 @@ mod tests {
         let mut ui = Ui::new();
         let at = (TEXT_ORIGIN + 1.0, row_y(0));
         draw_at(&mut overlay, &mut ui, now, at);
-        assert_eq!(overlay.press(at), ClickOutcome::default());
+        assert_eq!(overlay.press(at, false), ClickOutcome::default());
         assert!(overlay.prompt.is_none());
     }
 

@@ -26,6 +26,9 @@
 <link rel="preload" href="assets/fonts/poppins-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
 <style>
+  .tally { min-height: 3.2em; margin: 14px 0 0; color: var(--text); font-size: 16px; line-height: 1.6; text-shadow: 0 2px 16px rgba(2, 6, 15, 0.95); visibility: hidden; }
+  .tally.on { visibility: visible; }
+  .tally small { display: block; color: var(--muted); font-size: 13.5px; }
   .dl .step { margin: 28px 0 12px; font-size: 17px; }
   .picks { display: grid; gap: 10px; }
   .picks.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -85,6 +88,7 @@
 <main id="content" class="page">
   <section class="head">
     <h1>Get Mako Client.</h1>
+    <p class="tally" id="tally">Download pressed <b id="pressed"></b> <span id="times"></span>. <b id="finished"></b> of them finished. <small>Counted since <span id="since"></span>. The Linux command is not counted.</small></p>
   </section>
 
   <section class="part dl">
@@ -235,6 +239,15 @@
       }).catch(() => {});
     }
     render();
+    fetch("/download/count.json").then((r) => (r.ok ? r.json() : null)).then((c) => {
+      if (!c || !(c.pressed > 0) || !c.since) return;
+      const number = new Intl.NumberFormat("en-US");
+      $("#pressed").textContent = number.format(c.pressed);
+      $("#times").textContent = c.pressed === 1 ? "time" : "times";
+      $("#finished").textContent = number.format(c.finished);
+      $("#since").textContent = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(c.since));
+      $("#tally").classList.add("on");
+    }).catch(() => {});
   })();
 </script>
 </body>

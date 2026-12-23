@@ -1,0 +1,182 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ],
+ "name": "chime",
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 7,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 9,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 11,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 13,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 17,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 19,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 21,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 23,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 27,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 33,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 37,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 39,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 41,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 47,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 49,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 51,
+   "commands": [
+    "playsound mako:chime master @p 3 5 3 1 1"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ]
+}

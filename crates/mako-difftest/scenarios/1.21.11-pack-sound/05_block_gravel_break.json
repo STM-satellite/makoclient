@@ -1,0 +1,182 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ],
+ "name": "block_gravel_break",
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 7,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 9,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 11,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 13,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 17,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 19,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 21,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 23,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 27,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 33,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 37,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 39,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 41,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 47,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 49,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  },
+  {
+   "tick": 51,
+   "commands": [
+    "playsound minecraft:block.gravel.break master @p 3 5 3 1 1"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ]
+}

@@ -1,4 +1,7 @@
+import { countedDownload, downloadCounts } from "./downloads.mjs";
 import { createStatsSource, renderCard, rewriteStatsHtml } from "./stats-card.mjs";
+
+export { DownloadCounter } from "./downloads.mjs";
 
 export default {
   async fetch(request, env, ctx) {
@@ -11,16 +14,19 @@ export default {
       return Response.redirect("https://makoclient.com/#download", 301);
     }
     if (url.pathname === "/download/windows") {
-      return windowsInstaller();
+      return download(request, env, ctx, "windows", windowsInstaller());
     }
     if (url.pathname === "/download/linux") {
-      return releaseFile(/-linux-x86_64\.AppImage$/);
+      return download(request, env, ctx, "linux", releaseFile(/-linux-x86_64\.AppImage$/));
     }
     if (url.pathname === "/download/linux-arm64") {
-      return releaseFile(/-linux-aarch64\.AppImage$/);
+      return download(request, env, ctx, "linux-arm64", releaseFile(/-linux-aarch64\.AppImage$/));
     }
     if (url.pathname === "/download/windows-arm64") {
-      return releaseFile(/-windows-arm64-setup\.exe$/);
+      return download(request, env, ctx, "windows-arm64", releaseFile(/-windows-arm64-setup\.exe$/));
+    }
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/download/count.json") {
+      return downloadCounts(request, env);
     }
     if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/stats/card.png") {
       return statsCard(request, env, ctx);
@@ -102,6 +108,15 @@ async function statsCard(request, env, ctx) {
 const LATEST = "https://updates.makoclient.com/stable/latest.json";
 const UPDATES = "https://updates.makoclient.com/";
 
+async function download(request, env, ctx, target, found) {
+  const file = await found;
+  if (!file) return Response.redirect("https://makoclient.com/download", 302);
+  return (
+    (await countedDownload(request, env, ctx, target, file)) ??
+    new Response(null, { status: 302, headers: { Location: file, "Cache-Control": "no-store" } })
+  );
+}
+
 async function windowsInstaller() {
   try {
     const response = await fetch(LATEST, { cf: { cacheTtl: 300 } });
@@ -110,11 +125,11 @@ async function windowsInstaller() {
       const platform = latest?.platforms?.["windows-x86_64-nsis"] ?? latest?.platforms?.["windows-x86_64"];
       const target = typeof platform?.url === "string" ? platform.url : "";
       if (target.startsWith(UPDATES) && target.endsWith(".exe")) {
-        return new Response(null, { status: 302, headers: { Location: target, "Cache-Control": "no-store" } });
+        return target;
       }
     }
   } catch {}
-  return Response.redirect("https://makoclient.com/download", 302);
+  return null;
 }
 
 const RELEASES = "https://api.github.com/repos/makoclient/makoclient/releases?per_page=20";
@@ -133,12 +148,12 @@ async function releaseFile(pattern) {
         const asset = (release?.assets ?? []).find((a) => pattern.test(a?.name ?? ""));
         const target = typeof asset?.browser_download_url === "string" ? asset.browser_download_url : "";
         if (target.startsWith(RELEASE_FILES)) {
-          return new Response(null, { status: 302, headers: { Location: target, "Cache-Control": "no-store" } });
+          return target;
         }
       }
     }
   } catch {}
-  return Response.redirect("https://makoclient.com/download", 302);
+  return null;
 }
 
 function withAcceptRanges(response) {

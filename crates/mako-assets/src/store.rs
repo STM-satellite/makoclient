@@ -107,6 +107,21 @@ impl AssetStore {
         Ok(layers)
     }
 
+    /// The namespaces besides `minecraft` for which a pack has the file `name`, sorted.
+    pub fn pack_namespaces(&self, name: &str) -> Vec<String> {
+        let mut found: Vec<String> = self
+            .packs
+            .iter()
+            .flat_map(ResourcePack::names)
+            .filter_map(|path| path.strip_prefix("assets/")?.split_once('/'))
+            .filter(|(namespace, file)| *namespace != "minecraft" && *file == name)
+            .map(|(namespace, _)| namespace.to_string())
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        found
+    }
+
     fn read_base(&self, name: &str) -> Result<Vec<u8>> {
         let hash = self
             .hashes

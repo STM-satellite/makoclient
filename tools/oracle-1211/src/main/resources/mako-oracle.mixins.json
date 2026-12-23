@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "eu.makoclient.oracle.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["MinecraftMixin", "MinecraftAccessor", "ConnectionMixin", "LocalPlayerAccessor", "MultiPlayerGameModeAccessor", "ClientPacketListenerMixin", "SoundManagerMixin", "GameRendererAccessor", "ItemInHandRendererAccessor", "ItemInHandRendererMixin", "LivingEntityRendererMixin"],
+  "client": ["MinecraftMixin", "MinecraftAccessor", "ConnectionMixin", "LocalPlayerAccessor", "MultiPlayerGameModeAccessor", "ClientPacketListenerMixin", "SoundManagerMixin", "GameRendererAccessor", "ItemInHandRendererAccessor", "ItemInHandRendererMixin", "LivingEntityRendererMixin", "SubmitNodeCollectionMixin"],
   "injectors": { "defaultRequire": 1 }
 }

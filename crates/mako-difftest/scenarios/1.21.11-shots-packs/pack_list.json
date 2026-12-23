@@ -1,0 +1,142 @@
+{
+ "name": "pack_list",
+ "harness_packs": "1.21.11-pack-screen/packs",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -2,
+    3,
+    -2
+   ],
+   "to": [
+    2,
+    3,
+    2
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "packs"
+   }
+  },
+  {
+   "tick": 10,
+   "ui": {
+    "centered": true,
+    "mouse": "move",
+    "x": 207,
+    "y": 235
+   }
+  },
+  {
+   "tick": 18,
+   "ui": {
+    "centered": true,
+    "mouse": "move",
+    "x": -113,
+    "y": 130
+   }
+  },
+  {
+   "tick": 19,
+   "ui": {
+    "scroll": -20
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "centered": true,
+    "mouse": "move",
+    "x": 207,
+    "y": 235
+   }
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "centered": true,
+    "mouse": "move",
+    "x": -113,
+    "y": 130
+   }
+  },
+  {
+   "tick": 27,
+   "ui": {
+    "scroll": 20
+   }
+  },
+  {
+   "tick": 28,
+   "ui": {
+    "centered": true,
+    "mouse": "move",
+    "x": 207,
+    "y": 235
+   }
+  },
+  {
+   "tick": 29,
+   "ui": {
+    "text": "long"
+   }
+  },
+  {
+   "tick": 30,
+   "ui": {
+    "centered": true,
+    "mouse": "move",
+    "x": -113,
+    "y": 80
+   }
+  },
+  {
+   "tick": 38,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": -195,
+    "y": 80
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "list_top"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "list_bottom"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "old_hover"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "old_confirm"
+  }
+ ],
+ "harness_tick_clock": true
+}

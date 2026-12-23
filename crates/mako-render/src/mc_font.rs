@@ -85,6 +85,32 @@ fn first_char(value: &serde_json::Value) -> Option<char> {
     value.as_str()?.chars().next()
 }
 
+/// One font file out of the same file of several resource packs, given bottom to top. The real
+/// client looks for a character in the top pack's providers first and keeps the ones below
+/// (`1.21.11-pack-screen`, frame `words_pause`: a pack with two letters changes only those).
+pub fn merge_layers(layers: &[Vec<u8>]) -> Option<Vec<u8>> {
+    if let [only] = layers {
+        return Some(only.clone());
+    }
+    let mut providers = Vec::new();
+    for layer in layers.iter().rev() {
+        let mut root = match serde_json::from_slice::<serde_json::Value>(layer) {
+            Ok(root) => root,
+            Err(error) => {
+                log::warn!("a pack's font file is not used: {error}");
+                continue;
+            }
+        };
+        if let Some(list) = root.get_mut("providers").and_then(|v| v.as_array_mut()) {
+            providers.append(list);
+        }
+    }
+    if layers.is_empty() {
+        return None;
+    }
+    serde_json::to_vec(&serde_json::json!({ "providers": providers })).ok()
+}
+
 /// Parses the `providers` array of one font JSON file. Entries that are
 /// malformed are skipped, so one bad provider does not lose the whole font.
 pub fn parse_font(json: &[u8]) -> Vec<Entry> {
@@ -956,5 +982,29 @@ mod tests {
     fn nothing_readable_gives_no_font() {
         let mut read = |_: &str| -> Option<Vec<u8>> { None };
         assert!(McFont::load(&mut read).is_none());
+    }
+
+    #[test]
+    fn a_packs_font_file_adds_to_the_games() {
+        let game = br#"{"providers":[{"type":"space","advances":{"a":4,"b":4}}]}"#.to_vec();
+        let pack = br#"{"providers":[{"type":"space","advances":{"b":9}}]}"#.to_vec();
+        let merged = merge_layers(&[game.clone(), b"{".to_vec(), pack]).unwrap();
+        let advances: Vec<_> = parse_font(&merged)
+            .into_iter()
+            .map(|entry| entry.provider)
+            .collect();
+        assert_eq!(
+            advances,
+            [
+                Provider::Space {
+                    advances: vec![('b', 9.0)]
+                },
+                Provider::Space {
+                    advances: vec![('a', 4.0), ('b', 4.0)]
+                },
+            ]
+        );
+        assert_eq!(merge_layers(std::slice::from_ref(&game)), Some(game));
+        assert_eq!(merge_layers(&[]), None);
     }
 }

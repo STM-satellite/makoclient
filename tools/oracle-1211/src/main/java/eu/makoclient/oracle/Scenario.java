@@ -509,6 +509,12 @@ final class Scenario {
 		List<Integer> press = new ArrayList<>();
 		/** GLFW key codes let go of through the real keyboard handler, after the presses. */
 		List<Integer> lift = new ArrayList<>();
+		/** X key names ("Shift_L") really held down on the display, for what the game asks the keyboard about. */
+		@SerializedName("hold_keys")
+		List<String> holdKeys = new ArrayList<>();
+		/** X key names from hold_keys let go of. */
+		@SerializedName("release_keys")
+		List<String> releaseKeys = new ArrayList<>();
 		/** Wheel notches through the real mouse handler, positive is away from the user. */
 		Double wheel;
 		/** Sideways wheel notches through the real mouse handler. */

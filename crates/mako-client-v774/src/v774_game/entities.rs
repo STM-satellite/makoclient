@@ -5,6 +5,7 @@
 mod armour;
 mod dropped;
 mod end_crystal;
+pub(crate) mod falling;
 mod hanging;
 mod passive;
 pub(crate) mod projectiles;
@@ -1291,6 +1292,7 @@ pub struct EntitiesV774Client {
     own_profile: OwnProfile,
     dropped: DroppedItems,
     projectiles: Projectiles,
+    falling: falling::FallingBlocks,
     hanging: Hanging,
     crystals: end_crystal::Crystals,
     trims: trims::Trims,
@@ -1345,6 +1347,24 @@ pub struct EntityScene<'a> {
     pub render_distance: u32,
     /// Where the blocks are: for the water at a swimming player and the ground under a shadow.
     pub water: Option<mako_physics_v774::WorldCollider<'a>>,
+}
+
+impl EntityScene<'_> {
+    /// What the camera sees, and how far entities are drawn.
+    fn view(&self) -> (Frustum, f32) {
+        let max_distance = self.render_distance as f32 * 16.0 + DISTANCE_MARGIN;
+        let view_proj =
+            self.camera
+                .relative_view_proj_reaching(self.aspect, Mat4::IDENTITY, max_distance);
+        (Frustum::from_view_proj(&view_proj), max_distance)
+    }
+}
+
+/// Whether a primed TNT or a falling block with its feet at `at` can be seen.
+fn falling_in_view(at: [f64; 3], camera: &Camera, frustum: &Frustum, max_distance: f32) -> bool {
+    let position = (DVec3::from_array(at) - camera.render_origin().as_dvec3()).as_vec3();
+    position.distance_squared(camera.eye_offset()) <= max_distance * max_distance
+        && frustum.intersects_aabb(position - Vec3::ONE, position + Vec3::splat(2.0))
 }
 
 /// Whether water reaches the entity's feet: the block its feet are in holds water up to that
@@ -1424,6 +1444,7 @@ impl EntitiesV774Client {
     pub fn clear(&mut self) {
         self.motions.clear();
         self.projectiles.clear();
+        self.falling.clear();
         self.hanging.clear();
         self.known_maps.clear();
     }
@@ -1438,6 +1459,33 @@ impl EntitiesV774Client {
         local: (i32, [f64; 3]),
     ) {
         self.projectiles.advance(dt, world, blocks, local);
+    }
+
+    /// Lets primed TNT and falling blocks fall, `dt` seconds on.
+    pub fn advance_falling(
+        &mut self,
+        dt: f32,
+        world: &World,
+        blocks: &impl CollisionWorld,
+        looks: falling::BlockLooks<'_>,
+    ) {
+        self.falling.advance(dt, world, blocks, looks);
+    }
+
+    /// Finds the light on the falling blocks this scene shows. Call it before [`Self::fill`].
+    pub fn light_falling(&mut self, scene: &EntityScene<'_>, looks: falling::BlockLooks<'_>) {
+        if self.falling.is_empty() {
+            return;
+        }
+        let (frustum, max_distance) = scene.view();
+        self.falling.light_in_view(scene.world, looks, |at| {
+            falling_in_view(at, scene.camera, &frustum, max_distance)
+        });
+    }
+
+    /// An entity event packet, for what it changes in the way the entity is drawn.
+    pub fn status(&mut self, world: &World, id: i32, status: i8) {
+        self.falling.event(world, id, status);
     }
 
     /// The places loyalty tridents started back since the last call, to play
@@ -2066,10 +2114,7 @@ impl EntitiesV774Client {
             .get(scene.local_id)
             .and_then(|e| world.players.get(e.uuid))
             .is_some_and(|i| i.game_mode == 3);
-        let max_distance = scene.render_distance as f32 * 16.0 + DISTANCE_MARGIN;
-        let view_proj =
-            camera.relative_view_proj_reaching(scene.aspect, Mat4::IDENTITY, max_distance);
-        let frustum = Frustum::from_view_proj(&view_proj);
+        let (frustum, max_distance) = scene.view();
         let origin = camera.render_origin().as_dvec3();
         let eye = camera.eye_offset();
         let margin = Vec3::new(CULL_HALF, 0.0, CULL_HALF);
@@ -2109,6 +2154,21 @@ impl EntitiesV774Client {
                         position,
                         projectile_start(),
                         brightness,
+                        mesh,
+                    );
+                }
+                continue;
+            }
+            if let Some((at, look)) = self.falling.sample(entity) {
+                if !entity.is_invisible() {
+                    self.draw_falling(
+                        scene,
+                        entity.id,
+                        name,
+                        at,
+                        look,
+                        &frustum,
+                        max_distance,
                         mesh,
                     );
                 }
@@ -2268,6 +2328,68 @@ impl EntitiesV774Client {
             );
             mesh.set_light_tint(None);
         }
+    }
+
+    /// Draws a primed TNT or a falling block with its feet at `at`.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_falling(
+        &mut self,
+        scene: &EntityScene<'_>,
+        id: i32,
+        name: &str,
+        at: [f64; 3],
+        look: falling::Look,
+        frustum: &Frustum,
+        max_distance: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        if matches!(look, falling::Look::Hidden) {
+            return;
+        }
+        let camera = scene.camera;
+        let absolute = DVec3::from_array(at);
+        let position = (absolute - camera.render_origin().as_dvec3()).as_vec3();
+        if !falling_in_view(at, camera, frustum, max_distance) {
+            return;
+        }
+        match look {
+            falling::Look::Primed { left, block } => {
+                let (level, tint) =
+                    self.light_at(scene.world, absolute.as_vec3(), falling::TNT_EYE);
+                self.dropped.draw_primed(
+                    block,
+                    falling::primed_matrix(position, left),
+                    tint.map(|c| c * level),
+                    mako_render::v774::primed::flashes(left),
+                    mesh,
+                );
+            }
+            falling::Look::Block { state } => {
+                if let Some((light, shift)) = self.falling.light(id) {
+                    self.dropped.draw_falling(
+                        state,
+                        position - Vec3::new(0.5, 0.0, 0.5) + Vec3::from(shift),
+                        camera.eye_offset(),
+                        light,
+                        &self.lighting.0,
+                        mesh,
+                    );
+                }
+            }
+            falling::Look::Hidden => {}
+        }
+        let shadow = Shadow {
+            feet: absolute,
+            radius: shadow_radius(name, false, 0),
+            strength: 1.0,
+        };
+        push_shadow(
+            shadow,
+            camera,
+            scene.water.as_ref(),
+            &mut self.shadow_boxes,
+            mesh,
+        );
     }
 
     /// Draws a block or item display: its model under the entity's position, billboard,

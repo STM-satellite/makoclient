@@ -391,6 +391,14 @@ pub enum Sprite {
     ToastNowPlaying,
     MusicNotes,
     ToastSystem,
+    PackSelect,
+    PackSelectHighlighted,
+    PackUnselect,
+    PackUnselectHighlighted,
+    PackUp,
+    PackUpHighlighted,
+    PackDown,
+    PackDownHighlighted,
     CartographyMap,
     CartographyError,
     CartographyScaled,
@@ -440,7 +448,7 @@ pub enum Sprite {
     GameModeSelection,
 }
 
-const SPRITES: [(&str, u32, u32); 206] = [
+const SPRITES: [(&str, u32, u32); 214] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -636,6 +644,14 @@ const SPRITES: [(&str, u32, u32); 206] = [
     ("toast/now_playing", 160, 32),
     ("icon/music_notes", 16, 128),
     ("toast/system", 160, 64),
+    ("transferable_list/select", 32, 32),
+    ("transferable_list/select_highlighted", 32, 32),
+    ("transferable_list/unselect", 32, 32),
+    ("transferable_list/unselect_highlighted", 32, 32),
+    ("transferable_list/move_up", 32, 32),
+    ("transferable_list/move_up_highlighted", 32, 32),
+    ("transferable_list/move_down", 32, 32),
+    ("transferable_list/move_down_highlighted", 32, 32),
     ("container/cartography_table/map", 66, 66),
     ("container/cartography_table/error", 28, 21),
     ("container/cartography_table/scaled_map", 66, 66),

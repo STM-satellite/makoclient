@@ -32,7 +32,8 @@ pub struct EntityVertex {
     pub pos: [f32; 3],
     pub uv: [f32; 2],
     pub color: [f32; 4],
-    /// The light on a hurt entity, which its hit colour is dimmed by, and 255; else all 0.
+    /// The light on a hurt entity, which its hit colour is dimmed by, and 255; on a flashing TNT
+    /// the light and [`WHITE_MARK`]; else all 0.
     pub hurt: [u8; 4],
 }
 
@@ -54,6 +55,9 @@ fn vertex_color(normal: Vec3, brightness: f32, tint: [f32; 3], alpha: f32) -> [f
     let shade = entity_shade(normal) * brightness;
     [shade * tint[0], shade * tint[1], shade * tint[2], alpha]
 }
+
+/// The last byte of [`EntityVertex::hurt`] on a TNT that flashes white.
+const WHITE_MARK: u8 = 128;
 
 /// The mark of a hurt entity in light of this brightness and colour. The hit colour is dimmed by
 /// the light but not by the shade of the face: 0.3 of it adds 75.6 to the red channel by day and
@@ -360,6 +364,65 @@ impl EntityMeshV774 {
             }
             indices.extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
         }
+    }
+
+    /// The block a primed TNT or a lit TNT cart shows, in light of the colour `light`. `white`: it
+    /// flashes, mixed toward white after the face shading and before the light.
+    pub fn push_primed(
+        &mut self,
+        quads: &[MobQuad],
+        slot: u16,
+        tex_size: [u32; 2],
+        light: [f32; 3],
+        white: bool,
+    ) {
+        let mark = if white {
+            let [r, g, b, _] = hurt_mark(1.0, light);
+            [r, g, b, WHITE_MARK]
+        } else {
+            [0; 4]
+        };
+        for quad in quads {
+            let shade = entity_shade(quad.normal);
+            let color = light.map(|c| c * shade);
+            self.push_corners(quad, slot, tex_size, [color; 4], mark);
+        }
+    }
+
+    /// A block lit corner by corner like the chunk mesh (a falling block).
+    pub fn push_block(
+        &mut self,
+        quad: &MobQuad,
+        slot: u16,
+        tex_size: [u32; 2],
+        colors: [[f32; 3]; 4],
+    ) {
+        self.push_corners(quad, slot, tex_size, colors, [0; 4]);
+    }
+
+    fn push_corners(
+        &mut self,
+        quad: &MobQuad,
+        slot: u16,
+        tex_size: [u32; 2],
+        colors: [[f32; 3]; 4],
+        hurt: [u8; 4],
+    ) {
+        if !quad.corners.iter().all(|c| c.is_finite()) {
+            return;
+        }
+        let base = self.vertices.len() as u32;
+        for ((corner, uv), color) in quad.corners.iter().zip(quad.uvs).zip(colors) {
+            let [r, g, b] = color;
+            self.vertices.push(EntityVertex {
+                pos: corner.to_array(),
+                uv: sheet_uv(slot, tex_size, uv),
+                color: [r, g, b, 1.0],
+                hurt,
+            });
+        }
+        self.indices
+            .extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
     }
 
     /// Quads drawn in one colour without face shading (a beacon beam, a portal's surface); an
@@ -1107,6 +1170,21 @@ mod tests {
         mesh.clear();
         mesh.push(&quads, false, 3, model.tex_size, 0.4, false);
         assert!(mesh.vertices().iter().all(|v| v.hurt == [0; 4]));
+    }
+
+    #[test]
+    fn a_white_flash_is_marked_with_the_light() {
+        let mut mesh = EntityMeshV774::default();
+        let light = [1.0, 0.9, 0.8];
+        mesh.push_primed(&[quad(0.0)], 0, [64, 64], light, true);
+        mesh.push_primed(&[quad(0.0)], 0, [64, 64], light, false);
+        let [flash, plain] = [mesh.vertices()[0], mesh.vertices()[4]];
+        assert_eq!(flash.hurt, [255, 230, 204, WHITE_MARK]);
+        assert_eq!(plain.hurt, [0; 4]);
+        assert_eq!(flash.color, plain.color);
+        // The shader mixes by the measured amount.
+        let mix = format!("const FLASH_MIX: f32 = {};", crate::v774::primed::FLASH_MIX);
+        assert!(include_str!("entities.wgsl").contains(&mix));
     }
 
     #[test]

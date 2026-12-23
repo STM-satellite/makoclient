@@ -1,0 +1,117 @@
+{
+ "name": "pack_focus",
+ "harness_tick_clock": true,
+ "harness_packs": "1.21.11-pack-screen/packs",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -2,
+    3,
+    -2
+   ],
+   "to": [
+    2,
+    3,
+    2
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "packs"
+   }
+  },
+  {
+   "tick": 6,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": -195,
+    "y": 80
+   }
+  },
+  {
+   "tick": 8,
+   "ui": {
+    "centered": true,
+    "mouse": "move",
+    "x": 207,
+    "y": 235
+   }
+  },
+  {
+   "tick": 24,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": -13,
+    "y": 37
+   }
+  },
+  {
+   "tick": 44,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": 0,
+    "y": 150
+   }
+  },
+  {
+   "tick": 64,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": 87,
+    "y": 190
+   }
+  },
+  {
+   "tick": 84,
+   "ui": {
+    "text": "abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "focus_pack"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "focus_box"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "focus_gap"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "focus_panel"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "focus_long"
+  }
+ ]
+}

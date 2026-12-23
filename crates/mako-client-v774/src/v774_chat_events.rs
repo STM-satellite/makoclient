@@ -49,6 +49,8 @@ impl Eq for HoverItem {}
 pub struct SpanEvents {
     pub click: Option<ClickEvent>,
     pub hover: Option<HoverEvent>,
+    /// What a click with Shift puts into the chat box.
+    pub insertion: Option<String>,
 }
 
 pub fn same_events(a: &Option<Arc<SpanEvents>>, b: &Option<Arc<SpanEvents>>) -> bool {
@@ -265,13 +267,15 @@ pub fn parse_events(
 ) -> Option<Arc<SpanEvents>> {
     let click = click_event(tag);
     let hover = hover_event(tag, lang, depth);
-    if click.is_none() && hover.is_none() {
+    let insertion = string_field(tag, &["insertion"]);
+    if click.is_none() && hover.is_none() && insertion.is_none() {
         return None;
     }
     let base = inherited.as_deref();
     Some(Arc::new(SpanEvents {
         click: click.or_else(|| base.and_then(|events| events.click.clone())),
         hover: hover.or_else(|| base.and_then(|events| events.hover.clone())),
+        insertion: insertion.or_else(|| base.and_then(|events| events.insertion.clone())),
     }))
 }
 
@@ -504,9 +508,27 @@ mod tests {
         assert_eq!(spans.len(), 2);
         assert_eq!(spans[0].text, "ab");
         assert!(spans[0].events.as_ref().unwrap().hover.is_none());
+        assert_eq!(spans[0].events.as_ref().unwrap().insertion, None);
         let merged = spans[1].events.as_ref().unwrap();
         assert_eq!(merged.click, Some(ClickEvent::RunCommand("go".into())));
         assert!(merged.hover.is_some());
+    }
+
+    #[test]
+    fn an_insertion_reaches_children_that_set_none() {
+        let own = compound(vec![("text", text("own")), ("insertion", text("mine"))]);
+        let component = compound(vec![
+            ("text", text("a")),
+            ("insertion", text("parent")),
+            ("extra", Nbt::List(vec![text("b"), own])),
+        ]);
+        let spans = flatten(&component, &lang());
+        let insertions: Vec<_> = spans
+            .iter()
+            .map(|span| (span.text.as_str(), span.events.as_ref().unwrap()))
+            .map(|(text, events)| (text, events.insertion.as_deref()))
+            .collect();
+        assert_eq!(insertions, [("ab", Some("parent")), ("own", Some("mine"))]);
     }
 
     #[test]

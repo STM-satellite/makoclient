@@ -59,7 +59,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends xvfb x11-xserver-utils libgl1 libglx-mesa0 libgl1-mesa-dri
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends xvfb x11-xserver-utils xdotool libgl1 libglx-mesa0 libgl1-mesa-dri
       # Maven Central answers 429 when many recordings start at once. Only libraries are kept: no Minecraft
       # jar (Loom has its own folder) and nothing of Mojang's.
       # Two silent sound devices, for the scenarios that list and pick the output device.

@@ -75,6 +75,8 @@ enum Kind {
         updated: bool,
         over: bool,
     },
+    /// Something the player asked for that did not happen.
+    Failure { title: String, message: String },
 }
 
 impl Kind {
@@ -214,6 +216,11 @@ impl Toasts {
         }
     }
 
+    /// A title and a line under it, in the download toast's looks, for something that failed.
+    pub fn failure(&mut self, title: String, message: String) {
+        self.queue(Kind::Failure { title, message });
+    }
+
     /// Recipe Book Add: the recipes flagged for a notification join the one recipe toast.
     pub fn recipes(&mut self, packet: &RecipeBookAdd, heading: &str, text: &str) {
         let stack = |item_id: i32| {
@@ -266,7 +273,7 @@ impl Toasts {
         for kind in shown.chain(self.waiting.iter_mut()) {
             match kind {
                 Kind::Advancement { item, .. } => one(item),
-                Kind::Notice { .. } | Kind::Download { .. } => {}
+                Kind::Notice { .. } | Kind::Download { .. } | Kind::Failure { .. } => {}
                 Kind::Recipes { entries, .. } => {
                     for (station, result) in entries {
                         one(station);
@@ -377,8 +384,12 @@ impl Toasts {
                 draw_notice(ui, (x, y), textures, (title, message), lines);
                 continue;
             }
-            if let Kind::Download { title, message, .. } = &shown.kind {
-                let message = message.as_deref();
+            let system = match &shown.kind {
+                Kind::Download { title, message, .. } => Some((title, message.as_deref())),
+                Kind::Failure { title, message } => Some((title, Some(message.as_str()))),
+                _ => None,
+            };
+            if let Some((title, message)) = system {
                 draw_download(ui, (screen_w, visible, y), textures, title, message);
                 continue;
             }
@@ -393,7 +404,7 @@ impl Toasts {
             }
             let seen = age.saturating_sub(SLIDE).as_secs_f32() * 1000.0;
             match &mut shown.kind {
-                Kind::Notice { .. } | Kind::Download { .. } => {}
+                Kind::Notice { .. } | Kind::Download { .. } | Kind::Failure { .. } => {}
                 Kind::Advancement {
                     heading,
                     frame,

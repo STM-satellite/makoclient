@@ -383,6 +383,8 @@ pub struct Frame {
     pub worlds: Vec<WorldFixture>,
     /// `ui.scroll`: wheel notches on the open pause menu screen, up positive.
     pub wheel: Option<i32>,
+    /// Files dropped on the window (`ui.drop`, paths from the scenarios folder).
+    pub dropped: Vec<PathBuf>,
     /// `harness_screenshot`: the file name of a screenshot saved now, for its chat line.
     pub screenshot_message: Option<String>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
@@ -436,6 +438,17 @@ pub struct WorldFixture {
     pub name: String,
     pub played: i64,
     pub creative: bool,
+}
+
+/// Copies the zips a pack screen scenario lists into the game's `resourcepacks` folder.
+fn install_packs(from: &Path) -> Result<()> {
+    let folder = mako_assets::MinecraftDir::locate()?.resource_pack_dir();
+    std::fs::create_dir_all(&folder)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        std::fs::copy(entry.path(), folder.join(entry.file_name()))?;
+    }
+    Ok(())
 }
 
 fn world_fixtures(value: &Value) -> Vec<WorldFixture> {
@@ -499,6 +512,7 @@ struct Timed {
     menu: Option<String>,
     worlds: Vec<WorldFixture>,
     wheel: Option<i32>,
+    dropped: Vec<PathBuf>,
     screenshot_message: Option<String>,
     click: Option<(f32, f32)>,
     /// `ui.mouse` `drag` (to a spot) or `release` (`None`).
@@ -940,10 +954,23 @@ impl Shots {
         let state_dir = std::env::var_os("MAKO_SHOT_STATE").map(PathBuf::from);
         let text = std::fs::read_to_string(&file)
             .with_context(|| format!("cannot read {}", Path::new(&file).display()))?;
-        Self::parse(&text, PathBuf::from(dir), state_dir).map(Some)
+        let scenarios = Path::new(&file).parent().and_then(Path::parent);
+        let scenarios = scenarios.unwrap_or(Path::new(".")).to_path_buf();
+        let json: Value = serde_json::from_str(&text).unwrap_or_default();
+        if let Some(packs) = json["harness_packs"].as_str()
+            && let Err(error) = install_packs(&scenarios.join(packs))
+        {
+            log::warn!("the scenario's resource packs are not installed: {error}");
+        }
+        Self::parse(&text, PathBuf::from(dir), state_dir, &scenarios).map(Some)
     }
 
-    pub fn parse(text: &str, dir: PathBuf, state_dir: Option<PathBuf>) -> Result<Self> {
+    pub fn parse(
+        text: &str,
+        dir: PathBuf,
+        state_dir: Option<PathBuf>,
+        scenarios: &Path,
+    ) -> Result<Self> {
         let json: Value = serde_json::from_str(text).context("the scenario is not JSON")?;
         let scenario = json["name"]
             .as_str()
@@ -1163,6 +1190,7 @@ impl Shots {
                                 | "f3_chunk_borders"
                                 | "f3_switcher"
                                 | "pause"
+                                | "pause_online"
                                 | "options"
                                 | "options_online"
                                 | "chat_options"
@@ -1320,6 +1348,7 @@ impl Shots {
                 || menu.is_some()
                 || wheel.is_some()
                 || screenshot_message.is_some()
+                || event["ui"]["drop"].is_array()
                 || click.is_some()
                 || drag.is_some()
                 || hover.is_some()
@@ -1335,6 +1364,13 @@ impl Shots {
                     menu,
                     worlds,
                     wheel,
+                    dropped: event["ui"]["drop"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .map(|name| scenarios.join(name))
+                        .collect(),
                     screenshot_message,
                     centered: event["ui"]["centered"].as_bool() == Some(true),
                     click,
@@ -1858,7 +1894,10 @@ impl Shots {
                 frame.menu = Some(menu);
                 frame.worlds = std::mem::take(&mut self.events[self.next_event - 1].worlds);
             }
-            frame.wheel = self.events[self.next_event - 1].wheel;
+            frame.wheel = self.events[self.next_event - 1].wheel.or(frame.wheel);
+            frame
+                .dropped
+                .append(&mut self.events[self.next_event - 1].dropped);
             frame.screenshot_message = self.events[self.next_event - 1].screenshot_message.take();
             let centered = self.events[self.next_event - 1].centered;
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
@@ -4253,7 +4292,16 @@ impl Shots {
                     pitch: angle(pitch),
                     yaw: angle(yaw),
                     head_yaw: angle(yaw),
-                    data: if hanging { direction } else { 0 },
+                    data: if hanging {
+                        direction
+                    } else if raw_type == "minecraft:falling_block" {
+                        // The block it is, by state id (sand when the command names none).
+                        Self::state_in(blocks, line, "BlockState:{Name:\"")
+                            .or_else(|| Self::state_id(blocks, "minecraft:sand"))
+                            .map_or(0, |state| state as i32)
+                    } else {
+                        0
+                    },
                 })));
                 if raw_type == "minecraft:end_crystal" {
                     let entries = crystal_data(line);
@@ -4732,22 +4780,25 @@ impl Shots {
                 meta.extend(passive_meta(raw_type, line));
                 meta.extend(display_meta(raw_type, line));
                 if raw_type.ends_with("block_display")
-                    && let Some(at) = line.find("block_state:{Name:\"")
+                    && let Some(state) = Self::state_in(blocks, line, "block_state:{Name:\"")
                 {
-                    let mut name = line[at + 19..].split('"').next().unwrap_or("").to_string();
-                    // Properties:{facing:"east",half:"top"}
-                    if let Some(at) = line.find("Properties:{") {
-                        let list = line[at + 12..].split('}').next().unwrap_or("");
-                        let list: String = list
-                            .chars()
-                            .filter(|&c| c != '"')
-                            .map(|c| if c == ':' { '=' } else { c })
-                            .collect();
-                        name = format!("{name}[{list}]");
-                    }
-                    if let Some(state) = Self::state_id(blocks, &name) {
+                    meta.push(EntityDataEntry {
+                        index: mako_world_v774::display::META_BLOCK_STATE,
+                        value: EntityDataValue::BlockState(state as i32),
+                    });
+                }
+                if raw_type == "minecraft:tnt" {
+                    // Entity data as the real server sent it (oracle run 51201288844): 8 the fuse,
+                    // 9 the block.
+                    if let Some(fuse) = nbt_number(line, "fuse:") {
                         meta.push(EntityDataEntry {
-                            index: mako_world_v774::display::META_BLOCK_STATE,
+                            index: 8,
+                            value: EntityDataValue::Int(fuse),
+                        });
+                    }
+                    if let Some(state) = Self::state_in(blocks, line, "block_state:{Name:\"") {
+                        meta.push(EntityDataEntry {
+                            index: 9,
                             value: EntityDataValue::BlockState(state as i32),
                         });
                     }
@@ -5524,6 +5575,23 @@ impl Shots {
         Ok(Some(PlayEvent::ChunkBiomes(Box::new(
             mako_protocol::v774::chunk::ChunkBiomes { chunks },
         ))))
+    }
+
+    /// The block state of a summon command's NBT, whose name follows `key`, with its
+    /// `Properties:{facing:"east",half:"top"}`.
+    fn state_in(blocks: &BlockRegistry, line: &str, key: &str) -> Option<u32> {
+        let at = line.find(key)? + key.len();
+        let mut name = line[at..].split('"').next().unwrap_or("").to_string();
+        if let Some(at) = line.find("Properties:{") {
+            let list = line[at + 12..].split('}').next().unwrap_or("");
+            let list: String = list
+                .chars()
+                .filter(|&c| c != '"')
+                .map(|c| if c == ':' { '=' } else { c })
+                .collect();
+            name = format!("{name}[{list}]");
+        }
+        Self::state_id(blocks, &name)
     }
 
     /// The id of a state written like the scenarios do, `minecraft:oak_sign[rotation=8]`: the

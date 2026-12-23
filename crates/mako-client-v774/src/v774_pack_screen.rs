@@ -2,14 +2,19 @@
 //! server pushes, and the list where the player picks which packs from the `resourcepacks`
 //! folder are on, and in which order.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mako_assets::{Image, MinecraftDir, ResourcePack};
 use mako_client_base::server_packs::Offer;
 use mako_render::{Ui, Weight, rgb, rgba};
 
-use crate::v774_options::draw_button;
+use crate::v774_containers::{ContainerTextures, Sprite};
+use crate::v774_edit::{Field, Mods};
+use crate::v774_options::{draw_button, draw_text_at, shadowed};
 use crate::v774_packs;
+use crate::v774_pause::Pause;
+use crate::v774_recipe_book::{HINT, HINT_SHADOW};
 use crate::widgets::Rect;
 use mako_client_base::game_options::GameOptions;
 
@@ -17,9 +22,10 @@ const SIZE: f32 = 8.0;
 const BUTTON_W: f32 = 150.0;
 const BUTTON_H: f32 = 20.0;
 const WHITE: u32 = 0xffffff;
+/// The most characters the search box takes (run 51204226391, `focus_long`).
+const SEARCH_MAX: usize = 32;
 const GRAY: u32 = 0xa0a0a0;
 const TEXT: u32 = 0xe0e0e0;
-const HOVER: u32 = 0xffffa0;
 
 fn dim(ui: &mut Ui) {
     let (w, h) = ui.size();
@@ -65,8 +71,9 @@ fn wrap(ui: &mut Ui, text: &str, width: f32, bold_first: bool) -> Vec<String> {
             Weight::Regular
         };
         let mut line = String::new();
-        for word in paragraph.split(' ') {
-            let joined = if line.is_empty() {
+        for (at, word) in paragraph.split(' ').enumerate() {
+            // A space the paragraph starts with counts (run 51202287776, `drop_after`).
+            let joined = if at == 0 {
                 word.to_string()
             } else {
                 format!("{line} {word}")
@@ -199,6 +206,64 @@ impl Consent {
     }
 }
 
+/// The resource pack format of 1.21.11 (`pack_version` in the client jar's `version.json`).
+const PACK_FORMAT: (u32, u32) = (75, 0);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Compat {
+    Fits,
+    Older,
+    Newer,
+    Unknown,
+}
+
+impl Compat {
+    fn of(formats: Option<((u32, u32), (u32, u32))>) -> Self {
+        match formats {
+            None => Self::Unknown,
+            Some((_, newest)) if newest < PACK_FORMAT => Self::Older,
+            Some((oldest, _)) if oldest > PACK_FORMAT => Self::Newer,
+            Some(_) => Self::Fits,
+        }
+    }
+
+    /// What a hovered row says of the pack, and what the question before enabling it says.
+    fn texts(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Self::Fits => None,
+            Self::Older => Some((
+                "(Made for an older version of Minecraft)",
+                "This pack was made for an older version of Minecraft and may no longer work correctly.",
+            )),
+            Self::Newer => Some((
+                "(Made for a newer version of Minecraft)",
+                "This pack was made for a newer version of Minecraft and may not work correctly.",
+            )),
+            Self::Unknown => Some((
+                "(Broken or incompatible)",
+                "This pack is broken or made for an unknown version of Minecraft and may not work correctly.",
+            )),
+        }
+    }
+}
+
+/// The folder's packs by the character codes of their names (capitals before `_` before small
+/// letters, folders among files), then the game's own two (run 51052181280, `sort`).
+fn sort_available(packs: &mut [Entry]) {
+    packs.sort_by(|a, b| (a.builtin.is_some(), &a.name).cmp(&(b.builtin.is_some(), &b.name)));
+}
+
+/// A question or a notice over the lists.
+#[derive(Debug, Clone)]
+enum Dialog {
+    /// Enable the incompatible pack with this `options.txt` id?
+    Incompatible(String, Compat),
+    /// Copy these files, dropped on the window, into the folder?
+    Drop(Vec<PathBuf>),
+    /// The names of the dropped files that are no packs.
+    Rejected(String),
+}
+
 #[derive(Debug, Clone)]
 struct Entry {
     name: String,
@@ -206,6 +271,7 @@ struct Entry {
     /// The `options.txt` id of a pack the game carries (`programmer_art`); `None` for a folder pack.
     builtin: Option<&'static str>,
     icon: Option<Arc<Image>>,
+    compat: Compat,
     /// The icon cache key and the slot it got on the last frame.
     key: String,
     slot: Option<u16>,
@@ -218,6 +284,7 @@ impl Entry {
             description: pack.description.clone(),
             builtin: None,
             icon: pack.full_icon().map(sheet_icon),
+            compat: Compat::of(pack.formats),
             key: format!("pack:{}", pack.name),
             slot: None,
         }
@@ -241,15 +308,41 @@ pub enum PackAction {
 pub struct PackScreen {
     available: Vec<Entry>,
     selected: Vec<Entry>,
-    scroll: [usize; 2],
+    /// How far each list is scrolled, in GUI pixels.
+    scroll: [f32; 2],
+    /// The list whose scroll bar is held, and where on the thumb.
+    dragging: Option<(usize, f32)>,
+    dialog: Option<Dialog>,
+    /// The question's message as the last draw wrapped it, for the button row.
+    lines: std::cell::Cell<usize>,
+    folder: PathBuf,
+    /// A dropped pack could not be copied and nothing has said so yet.
+    copy_failed: bool,
     started_with: Vec<String>,
-    /// What the search box holds: only packs whose name or description contains it are listed.
-    query: String,
+    /// The search box: only packs whose name or description contains its text are listed.
+    search: Field,
+    /// Whether the search box has the keyboard. A press on a pack takes it away (its frame turns
+    /// grey), a press on the gap or an empty part of a list does not (run 51204226391).
+    typing: bool,
     default_icon: Option<Arc<Image>>,
     default_slot: Option<u16>,
     /// The jar's picture for a pack without a `pack.png`.
     unknown_icon: Option<Arc<Image>>,
 }
+
+/// How far one notch of the wheel scrolls; half a notch scrolls half as far (run 51050048165,
+/// `wheel`).
+const WHEEL: f32 = 18.0;
+/// The scroll bar's left edge from its list's rows, and its width.
+const BAR_AT: f32 = 192.0;
+const BAR_W: f32 = 6.0;
+const INCOMPATIBLE: u32 = 0x770000;
+/// The wash over a hovered row's icon, fitted to within 1 of 255 (run 51050048165,
+/// `selected`).
+const ICON_WASH: (u32, f32) = (0x909090, 0.625);
+/// The most folders deep and files a dropped folder pack is copied.
+const COPY_DEPTH: usize = 16;
+const COPY_FILES: usize = 20_000;
 
 /// Entry height, list top and panel width, measured on the real frames (oracle runs 50579217365
 /// `packs_screen` and 50610935430 `packs_filter`, GUI scale 2): entries 36 apart from y 65, icon 32
@@ -258,7 +351,8 @@ pub struct PackScreen {
 const ROW: f32 = 36.0;
 const COLUMN_W: f32 = 198.0;
 const LIST_TOP: f32 = 65.0;
-const LIST_BOTTOM: f32 = 207.0;
+/// Below the list to the screen's bottom edge.
+const BELOW_LIST: f32 = 33.0;
 const TEXT_X: f32 = 36.0;
 const DESC_GREY: u32 = 0xaaaaaa;
 
@@ -364,6 +458,7 @@ impl PackScreen {
                 description: description.to_string(),
                 builtin: Some(id),
                 icon,
+                compat: Compat::Fits,
                 key: format!("pack:{id}"),
                 slot: None,
             });
@@ -371,6 +466,7 @@ impl PackScreen {
         if let Ok(packs) = dir.resource_packs() {
             available.extend(packs.iter().map(Entry::folder));
         }
+        sort_available(&mut available);
         let mut selected = Vec::new();
         for entry in &options.resource_packs {
             if let Some(name) = v774_packs::entry_name(entry)
@@ -393,9 +489,15 @@ impl PackScreen {
         Self {
             available,
             selected,
-            scroll: [0, 0],
+            scroll: [0.0, 0.0],
+            dragging: None,
+            dialog: None,
+            lines: std::cell::Cell::new(1),
+            folder: dir.resource_pack_dir(),
+            copy_failed: false,
             started_with,
-            query: String::new(),
+            search: Field::new(SEARCH_MAX),
+            typing: true,
             default_icon: read("pack.png"),
             default_slot: None,
             unknown_icon: read("assets/minecraft/textures/misc/unknown_pack.png"),
@@ -435,27 +537,78 @@ impl PackScreen {
             .and_then(|image| resolve("pack:vanilla", image));
     }
 
-    /// Typing into the search box: text is added, Backspace removes the last character.
-    pub fn key(&mut self, code: winit::keyboard::KeyCode, text: Option<&str>) {
-        if code == winit::keyboard::KeyCode::Backspace {
-            self.query.pop();
-        } else if let Some(text) = text {
-            for c in text.chars().filter(|c| !c.is_control()) {
-                if self.query.chars().count() < 32 {
-                    self.query.push(c);
-                }
-            }
-        } else {
-            return;
+    /// Typing into the search box.
+    pub fn key(&mut self, code: winit::keyboard::KeyCode, text: Option<&str>, mods: Mods) {
+        if self.dialog.is_none() && self.typing && self.search.key(code, text, mods) {
+            self.scroll = [0.0, 0.0];
         }
-        self.scroll = [0, 0];
+    }
+
+    fn search_box(size: (f32, f32)) -> Rect {
+        Rect::new((size.0 / 2.0 - 100.0).floor(), 30.0, 200.0, 15.0)
+    }
+
+    /// Escape on a question goes back to the lists. False when there is none.
+    pub fn escape(&mut self) -> bool {
+        self.dialog.take().is_some()
+    }
+
+    /// The folder to name, once, after a dropped pack could not be copied into it.
+    pub fn take_copy_failure(&mut self) -> Option<String> {
+        std::mem::take(&mut self.copy_failed).then(|| self.folder.display().to_string())
+    }
+
+    /// A file dropped on the window; the files of one drop arrive one by one.
+    pub fn dropped(&mut self, path: PathBuf) {
+        match &mut self.dialog {
+            Some(Dialog::Drop(paths)) => paths.push(path),
+            _ => {
+                self.dragging = None;
+                self.dialog = Some(Dialog::Drop(vec![path]));
+            }
+        }
+    }
+
+    /// Copies the dropped packs into the folder, lists them, and returns the names of the
+    /// files that are none.
+    fn add(&mut self, paths: &[PathBuf]) -> Vec<String> {
+        let mut rejected = Vec::new();
+        if let Err(error) = std::fs::create_dir_all(&self.folder) {
+            log::warn!("cannot create the resource pack folder: {error}");
+        }
+        for path in paths {
+            let Some(name) = path.file_name() else {
+                continue;
+            };
+            let Ok(pack) = ResourcePack::open(path) else {
+                rejected.push(name.to_string_lossy().into_owned());
+                continue;
+            };
+            let target = self.folder.join(name);
+            // The real screen says so in a toast when a pack of that name is there already
+            // (run 51052633005, `copyfail`).
+            if target.exists() {
+                log::warn!("resource pack {} is in the folder already", pack.name);
+                self.copy_failed = true;
+                continue;
+            }
+            let mut files = 0;
+            if let Err(error) = copy_pack(path, &target, 0, &mut files) {
+                log::warn!("cannot copy the resource pack {}: {error}", pack.name);
+                self.copy_failed = true;
+                continue;
+            }
+            self.available.push(Entry::folder(&pack));
+            sort_available(&mut self.available);
+        }
+        rejected
     }
 
     fn matches(&self, name: &str, description: &str) -> bool {
-        if self.query.is_empty() {
+        if self.search.text().is_empty() {
             return true;
         }
-        let query = self.query.to_lowercase();
+        let query = self.search.text().to_lowercase();
         name.to_lowercase().contains(&query) || description.to_lowercase().contains(&query)
     }
 
@@ -467,9 +620,51 @@ impl PackScreen {
         }
     }
 
-    /// Whole entries that fit between the list's top and bottom.
-    fn visible(_size: (f32, f32)) -> usize {
-        ((LIST_BOTTOM - LIST_TOP) / ROW).floor() as usize
+    fn bottom(size: (f32, f32)) -> f32 {
+        size.1 - BELOW_LIST
+    }
+
+    /// The farthest a list scrolls: its header scrolls away with its rows.
+    fn most(&self, size: (f32, f32), column: usize) -> f32 {
+        let end = LIST_TOP + self.display_len(column) as f32 * ROW;
+        (end - (Self::bottom(size) - 1.0)).max(0.0)
+    }
+
+    /// The scroll bar's track and the top and height of its thumb, when the list scrolls.
+    fn bar(&self, size: (f32, f32), column: usize) -> Option<(Rect, f32, f32)> {
+        let most = self.most(size, column);
+        if most <= 0.0 {
+            return None;
+        }
+        let view = Self::bottom(size) - 49.0;
+        // The shown part's share of the track, at least 32 and at most 8 short of it (runs
+        // 51050048165, `wheel`, and 51052633005, `barely`).
+        let height = (view * view / (view + most))
+            .floor()
+            .clamp(32.0, view - 8.0);
+        let top = 49.0 + (self.scroll[column] * (view - height) / most).floor();
+        let x = Self::row_x(size, column) + BAR_AT;
+        Some((Rect::new(x, 49.0, BAR_W, view), top, height))
+    }
+
+    fn scroll_to(&mut self, size: (f32, f32), column: usize, at: f32) {
+        self.scroll[column] = at.clamp(0.0, self.most(size, column));
+    }
+
+    /// The pointer moved with the button down on a scroll bar.
+    pub fn drag(&mut self, cursor: (f32, f32), size: (f32, f32)) {
+        let Some((column, held)) = self.dragging else {
+            return;
+        };
+        let Some((track, _, height)) = self.bar(size, column) else {
+            return;
+        };
+        let share = (cursor.1 - held - track.y) / (track.h - height).max(1.0);
+        self.scroll_to(size, column, share * self.most(size, column));
+    }
+
+    pub fn release(&mut self) {
+        self.dragging = None;
     }
 
     /// The right list's rows and header sit 2 px into its panel.
@@ -477,20 +672,27 @@ impl PackScreen {
         Self::column_x(size, column) + 2.0 * column as f32
     }
 
-    fn row_rect(size: (f32, f32), column: usize, row: usize) -> Rect {
+    fn row_rect(&self, size: (f32, f32), column: usize, row: usize) -> Rect {
+        let width = if self.bar(size, column).is_some() {
+            COLUMN_W - 6.0
+        } else {
+            COLUMN_W
+        };
         Rect::new(
             Self::row_x(size, column),
-            LIST_TOP + row as f32 * ROW,
-            COLUMN_W,
+            LIST_TOP + row as f32 * ROW - self.scroll[column],
+            width,
             ROW,
         )
     }
 
-    fn arrow_rects(rect: Rect) -> [Rect; 2] {
-        [
-            Rect::new(rect.x + rect.w - 24.0, rect.y + 2.0, 10.0, 10.0),
-            Rect::new(rect.x + rect.w - 12.0, rect.y + 2.0, 10.0, 10.0),
-        ]
+    /// Which part of an enabled pack's icon the pointer is on: the left half takes it out, the
+    /// right half's top and bottom move it. The boundaries are at 16 of 32 (run 51050048165,
+    /// `selected`).
+    fn icon_part(rect: Rect, cursor: (f32, f32)) -> (bool, bool) {
+        let left = cursor.0 - (rect.x + 2.0) < 16.0;
+        let top = cursor.1 - (rect.y + 1.0) < 16.0;
+        (left, top)
     }
 
     fn footer(size: (f32, f32)) -> [Rect; 2] {
@@ -545,13 +747,23 @@ impl PackScreen {
     }
 
     pub fn scroll(&mut self, cursor: (f32, f32), size: (f32, f32), notches: i32) {
+        if self.dialog.is_some() {
+            return;
+        }
         let column = usize::from(cursor.0 >= (size.0 / 2.0).floor());
-        let most = self.display_len(column).saturating_sub(Self::visible(size));
-        let now = self.scroll[column] as i32 - notches;
-        self.scroll[column] = now.clamp(0, most as i32) as usize;
+        let at = self.scroll[column] - notches as f32 * WHEEL;
+        self.scroll_to(size, column, at);
     }
 
     pub fn press(&mut self, cursor: (f32, f32), size: (f32, f32)) -> PackAction {
+        if self.dialog.is_some() {
+            self.answer(cursor, size);
+            return PackAction::None;
+        }
+        if Self::search_box(size).contains(cursor) {
+            self.typing = true;
+            return PackAction::None;
+        }
         let [folder, done] = Self::footer(size);
         if done.contains(cursor) {
             return PackAction::Done;
@@ -559,39 +771,92 @@ impl PackScreen {
         if folder.contains(cursor) {
             return PackAction::OpenFolder;
         }
-        let visible = Self::visible(size);
+        if cursor.1 < 49.0 || cursor.1 >= Self::bottom(size) {
+            return PackAction::None;
+        }
         for column in 0..2 {
-            let len = self.display_len(column);
-            for row in 0..visible.min(len.saturating_sub(self.scroll[column])) {
-                let rect = Self::row_rect(size, column, row);
+            if let Some((track, top, height)) = self.bar(size, column)
+                && track.contains(cursor)
+            {
+                let on_thumb = cursor.1 >= top && cursor.1 < top + height;
+                let held = if on_thumb {
+                    cursor.1 - top
+                } else {
+                    height / 2.0
+                };
+                self.dragging = Some((column, held));
+                self.drag(cursor, size);
+                return PackAction::None;
+            }
+            for row in 0..self.display_len(column) {
+                let rect = self.row_rect(size, column, row);
                 if !rect.contains(cursor) {
                     continue;
                 }
-                let Some(index) = self.shown(column, self.scroll[column] + row).index else {
+                self.typing = false;
+                let Some(index) = self.shown(column, row).index else {
                     return PackAction::None;
                 };
                 if column == 0 {
-                    let entry = self.available.remove(index);
-                    self.selected.push(entry);
+                    let Some(entry) = self.available.get(index) else {
+                        return PackAction::None;
+                    };
+                    if entry.compat == Compat::Fits {
+                        self.enable(index);
+                    } else {
+                        let id = entry.option_id().to_string();
+                        self.dialog = Some(Dialog::Incompatible(id, entry.compat));
+                    }
                 } else {
-                    let [up, down] = Self::arrow_rects(rect);
-                    if up.contains(cursor) {
-                        self.move_selected(index, -1);
-                    } else if down.contains(cursor) {
-                        self.move_selected(index, 1);
+                    let (left, top) = Self::icon_part(rect, cursor);
+                    let on_arrows = !left && cursor.0 < rect.x + 34.0;
+                    if on_arrows {
+                        self.move_selected(index, if top { -1 } else { 1 });
                     } else {
                         let entry = self.selected.remove(index);
                         self.available.push(entry);
+                        sort_available(&mut self.available);
                     }
                 }
                 for column in 0..2 {
-                    let most = self.display_len(column).saturating_sub(visible);
-                    self.scroll[column] = self.scroll[column].min(most);
+                    self.scroll_to(size, column, self.scroll[column]);
                 }
                 return PackAction::None;
             }
         }
         PackAction::None
+    }
+
+    fn enable(&mut self, index: usize) {
+        let entry = self.available.remove(index);
+        self.selected.push(entry);
+    }
+
+    /// A press on a question's buttons.
+    fn answer(&mut self, cursor: (f32, f32), size: (f32, f32)) {
+        let Some(dialog) = self.dialog.clone() else {
+            return;
+        };
+        let layout = dialog.layout(size, self.lines.get());
+        let pressed = layout.buttons.iter().position(|b| b.0.contains(cursor));
+        let Some(pressed) = pressed else {
+            return;
+        };
+        self.dialog = None;
+        match dialog {
+            Dialog::Incompatible(id, _) if pressed == 0 => {
+                if let Some(index) = self.available.iter().position(|e| e.option_id() == id) {
+                    self.enable(index);
+                }
+            }
+            Dialog::Drop(paths) if pressed == 0 => {
+                let rejected = self.add(&paths);
+                if !rejected.is_empty() {
+                    self.dialog = Some(Dialog::Rejected(rejected.join(", ")));
+                }
+            }
+            _ => {}
+        }
     }
 
     fn move_selected(&mut self, index: usize, by: i32) {
@@ -601,121 +866,103 @@ impl PackScreen {
         }
     }
 
-    /// The pack list as the real client draws it (oracle run 50579217365, frame `packs_screen`):
-    /// title, grey hint, a 200 wide search box (typing filters both lists), two
-    /// half-dark panels with underlined headers, 36 high entries (32 px icon, name, two lines of
-    /// grey description) and the footer buttons.
-    pub fn draw(&self, ui: &mut Ui, cursor: (f32, f32)) {
+    /// The pack list as the real client draws it (oracle run 50579217365, frame `packs_screen`,
+    /// and 50995324333 for the scroll bar, the incompatible rows and the questions): title,
+    /// grey hint, a 200 wide search box (typing filters both lists), two half-dark panels with
+    /// underlined headers, 36 high entries (32 px icon, name, two lines of grey description)
+    /// and the footer buttons.
+    pub fn draw(&self, ui: &mut Ui, cursor: (f32, f32), textures: Option<&ContainerTextures>) {
         let (w, h) = ui.size();
         let size = (w, h);
-        crate::v774_options::draw_text_at(ui, 4.0, "Select Resource Packs", WHITE);
-        crate::v774_options::draw_text_at(
+        Pause::draw_shade(ui);
+        if let Some(dialog) = &self.dialog {
+            self.lines.set(dialog.draw(ui, cursor));
+            return;
+        }
+        draw_text_at(ui, 4.0, "Select Resource Packs", WHITE);
+        draw_text_at(
             ui,
             17.0,
             "Drag and drop files into this window to add packs",
             GRAY,
         );
-        let box_x = (w / 2.0 - 100.0).floor();
-        ui.rect(box_x, 30.0, 200.0, 15.0, rgba(0xffffff, 1.0), 0.0);
-        ui.rect(box_x + 1.0, 31.0, 198.0, 13.0, rgba(0x000000, 1.0), 0.0);
-        let typed = format!("{}_", self.query);
-        ui.text(
-            box_x + 4.0,
-            34.0,
-            &typed,
-            SIZE,
-            Weight::Regular,
-            rgb(0xe0e0e0),
+        let field = Self::search_box(size);
+        let border = if self.typing { WHITE } else { GRAY };
+        ui.rect(field.x, field.y, field.w, field.h, rgb(border), 0.0);
+        ui.rect(
+            field.x + 1.0,
+            field.y + 1.0,
+            field.w - 2.0,
+            field.h - 2.0,
+            rgb(0x000000),
+            0.0,
         );
-        let visible = Self::visible(size);
+        let inside = (field.x + 4.0, field.y + 3.0, field.w - 8.0, 11.0);
+        if self.search.text().is_empty() && !self.typing {
+            for (offset, color) in [(1.0, HINT_SHADOW), (0.0, HINT)] {
+                ui.text_slanted(
+                    inside.0 + offset,
+                    inside.1 + offset,
+                    "Search...",
+                    SIZE,
+                    Weight::Regular,
+                    rgb(color),
+                    true,
+                );
+            }
+        } else {
+            self.search.draw(ui, inside, TEXT, 0x000000, self.typing);
+        }
+        let bottom = Self::bottom(size);
         for (column, title) in ["Available", "Selected"].into_iter().enumerate() {
             let x = Self::column_x(size, column);
             let panel_w = COLUMN_W + column as f32;
-            ui.rect(
-                x,
-                49.0,
-                panel_w,
-                LIST_BOTTOM - 49.0,
-                rgba(0x000000, 0.5),
-                0.0,
-            );
+            ui.rect(x, 49.0, panel_w, bottom - 49.0, rgba(0x000000, 0.5), 0.0);
             for (y, color, alpha) in [
                 (47.0, WHITE, 0.2),
                 (48.0, 0x000000, 0.75),
-                (LIST_BOTTOM, 0x000000, 0.75),
-                (LIST_BOTTOM + 1.0, WHITE, 0.2),
+                (bottom, 0x000000, 0.75),
+                (bottom + 1.0, WHITE, 0.2),
             ] {
                 ui.rect(x, y, panel_w, 1.0, rgba(color, alpha), 0.0);
             }
+            ui.set_clip(Some((x, 49.0, COLUMN_W, bottom - 49.0)));
+            let top = 53.0 - self.scroll[column];
             let width = ui.text_width(title, SIZE, Weight::SemiBold);
-            let at = (Self::row_x(size, column) + COLUMN_W / 2.0 - 1.0 - width / 2.0).floor() + 1.0;
-            ui.rect(at, 62.0, width + 1.0, 1.0, rgb(0x3f3f3f), 0.0);
-            ui.text(at + 1.0, 54.0, title, SIZE, Weight::SemiBold, rgb(0x3f3f3f));
-            ui.text(at, 53.0, title, SIZE, Weight::SemiBold, rgb(WHITE));
-            ui.rect(at - 1.0, 61.0, width + 1.0, 1.0, rgba(0xffffff, 1.0), 0.0);
-            ui.set_clip(Some((x, 49.0, COLUMN_W, LIST_BOTTOM - 49.0)));
-            let len = self.display_len(column);
-            for row in 0..(visible + 1).min(len.saturating_sub(self.scroll[column])) {
-                let item = self.shown(column, self.scroll[column] + row);
-                let rect = Self::row_rect(size, column, row);
-                let hover = item.index.is_some() && rect.contains(cursor);
-                if hover {
-                    ui.rect(
-                        rect.x,
-                        rect.y - 1.0,
-                        rect.w,
-                        rect.h,
-                        rgba(0xffffff, 0.25),
-                        0.0,
-                    );
-                }
-                match item.slot {
-                    Some(slot) => ui.icon(
-                        rect.x + 2.0,
-                        rect.y + 1.0,
-                        32.0,
-                        32.0,
-                        slot,
-                        rgba(WHITE, 1.0),
-                    ),
-                    None => ui.rect(
-                        rect.x + 2.0,
-                        rect.y + 1.0,
-                        32.0,
-                        32.0,
-                        rgba(item.icon, 1.0),
-                        0.0,
-                    ),
-                }
-                let name = fitted(ui, item.name, COLUMN_W - TEXT_X - 6.0);
-                crate::v774_options::shadowed(ui, rect.x + TEXT_X, rect.y + 2.0, &name, WHITE);
-                let (first, rest) = two_lines(ui, item.description, COLUMN_W - TEXT_X - 6.0);
-                crate::v774_options::shadowed(ui, rect.x + TEXT_X, rect.y + 13.0, first, DESC_GREY);
-                if !rest.is_empty() {
-                    let rest = fitted(ui, rest, COLUMN_W - TEXT_X - 6.0);
-                    crate::v774_options::shadowed(
-                        ui,
-                        rect.x + TEXT_X,
-                        rect.y + 22.0,
-                        &rest,
-                        DESC_GREY,
-                    );
-                }
-                if column == 1 && hover {
-                    for (arrow, label) in Self::arrow_rects(rect).into_iter().zip(["^", "v"]) {
-                        let over = arrow.contains(cursor);
-                        ui.text(
-                            arrow.x + 2.0,
-                            arrow.y + 1.0,
-                            label,
-                            SIZE,
-                            Weight::Regular,
-                            rgb(if over { HOVER } else { TEXT }),
-                        );
-                    }
+            // Beside a scroll bar the header is centred over the narrower rows.
+            let over = self.row_rect(size, column, 0);
+            let at = (over.x + over.w / 2.0 - 1.0 - width / 2.0).floor() + 1.0;
+            ui.rect(at, top + 9.0, width + 1.0, 1.0, rgb(0x3f3f3f), 0.0);
+            ui.text(
+                at + 1.0,
+                top + 1.0,
+                title,
+                SIZE,
+                Weight::SemiBold,
+                rgb(0x3f3f3f),
+            );
+            ui.text(at, top, title, SIZE, Weight::SemiBold, rgb(WHITE));
+            ui.rect(
+                at - 1.0,
+                top + 8.0,
+                width + 1.0,
+                1.0,
+                rgba(0xffffff, 1.0),
+                0.0,
+            );
+            for row in 0..self.display_len(column) {
+                let rect = self.row_rect(size, column, row);
+                if rect.y + ROW > 49.0 && rect.y < bottom {
+                    let over = rect.contains(cursor) && cursor.1 >= 49.0 && cursor.1 < bottom;
+                    self.draw_row(ui, textures, (column, row), rect, over.then_some(cursor));
                 }
             }
             ui.set_clip(None);
+            if let Some((track, top, height)) = self.bar(size, column) {
+                ui.rect(track.x, track.y, BAR_W, track.h, rgb(0x000000), 0.0);
+                ui.rect(track.x, top, BAR_W, height, rgb(0x808080), 0.0);
+                ui.rect(track.x, top, BAR_W - 1.0, height - 1.0, rgb(0xc0c0c0), 0.0);
+            }
         }
         for (rect, label) in Self::footer(size)
             .into_iter()
@@ -724,6 +971,210 @@ impl PackScreen {
             draw_button(ui, rect, label, true, rect.contains(cursor), TEXT);
         }
     }
+
+    fn draw_row(
+        &self,
+        ui: &mut Ui,
+        textures: Option<&ContainerTextures>,
+        (column, row): (usize, usize),
+        rect: Rect,
+        cursor: Option<(f32, f32)>,
+    ) {
+        let item = self.shown(column, row);
+        let compat = item.index.map_or(Compat::Fits, |index| {
+            self.list(column)
+                .get(index)
+                .map_or(Compat::Fits, |entry| entry.compat)
+        });
+        if compat != Compat::Fits {
+            ui.rect(
+                rect.x + 1.0,
+                rect.y,
+                rect.w - 4.0,
+                ROW - 2.0,
+                rgb(INCOMPATIBLE),
+                0.0,
+            );
+        }
+        let (icon_x, icon_y) = (rect.x + 2.0, rect.y + 1.0);
+        match item.slot {
+            Some(slot) => ui.icon(icon_x, icon_y, 32.0, 32.0, slot, rgba(WHITE, 1.0)),
+            None => ui.rect(icon_x, icon_y, 32.0, 32.0, rgba(item.icon, 1.0), 0.0),
+        }
+        // The Default row is always on and does not move.
+        let hover = cursor.zip(item.index);
+        if let Some((cursor, index)) = hover {
+            ui.rect(
+                icon_x,
+                icon_y,
+                32.0,
+                32.0,
+                rgba(ICON_WASH.0, ICON_WASH.1),
+                0.0,
+            );
+            let mut sprite = |which: Sprite| {
+                if let Some(src) = textures.and_then(|textures| textures.sprite(which)) {
+                    ui.sprite(icon_x, icon_y, 32.0, 32.0, src, rgb(WHITE));
+                }
+            };
+            let pick = |over: bool, lit: Sprite, plain: Sprite| if over { lit } else { plain };
+            let on_icon = Rect::new(icon_x, icon_y, 32.0, 32.0).contains(cursor);
+            let (left, top) = Self::icon_part(rect, cursor);
+            if column == 0 {
+                sprite(pick(
+                    on_icon,
+                    Sprite::PackSelectHighlighted,
+                    Sprite::PackSelect,
+                ));
+            } else {
+                let lit = on_icon && left;
+                sprite(pick(
+                    lit,
+                    Sprite::PackUnselectHighlighted,
+                    Sprite::PackUnselect,
+                ));
+                if index > 0 {
+                    let lit = on_icon && !left && top;
+                    sprite(pick(lit, Sprite::PackUpHighlighted, Sprite::PackUp));
+                }
+                if index + 1 < self.selected.len() {
+                    let lit = on_icon && !left && !top;
+                    sprite(pick(lit, Sprite::PackDownHighlighted, Sprite::PackDown));
+                }
+            }
+        }
+        let (name, description) = match compat.texts() {
+            Some((why, _)) if hover.is_some() => ("Incompatible", why),
+            _ => (item.name, item.description),
+        };
+        let text_w = rect.w - TEXT_X - 6.0;
+        let name = fitted(ui, name, text_w);
+        shadowed(ui, rect.x + TEXT_X, rect.y + 2.0, &name, WHITE);
+        let (first, rest) = two_lines(ui, description, text_w);
+        shadowed(ui, rect.x + TEXT_X, rect.y + 13.0, first, DESC_GREY);
+        if !rest.is_empty() {
+            let rest = fitted(ui, rest, text_w);
+            shadowed(ui, rect.x + TEXT_X, rect.y + 22.0, &rest, DESC_GREY);
+        }
+    }
+}
+
+/// Where a question's lines and buttons sit.
+struct Layout {
+    title: (f32, &'static str),
+    message: f32,
+    buttons: Vec<(Rect, &'static str)>,
+}
+
+impl Dialog {
+    /// Questions are a column centred as a whole, like the consent screen; the notice has its
+    /// title at a fixed height (both measured, run 50995324333).
+    fn layout(&self, size: (f32, f32), lines: usize) -> Layout {
+        let title = match self {
+            Self::Incompatible(..) => "Are you sure you want to load this pack?",
+            Self::Drop(_) => "Do you want to add the following packs to Minecraft?",
+            Self::Rejected(_) => "Non-pack entries",
+        };
+        let lines = lines as f32;
+        let centre = (size.0 / 2.0).floor();
+        if matches!(self, Self::Rejected(_)) {
+            // Back is a sixth of the height and 96 more from the top (run 51052633005, at 240
+            // and 360 high). A list of names long enough to reach it pushes it down.
+            let y = ((size.1 / 6.0).floor() + 96.0)
+                .max(90.0 + lines * LINE_H + 8.0)
+                .min(size.1 - BUTTON_H - 2.0);
+            return Layout {
+                title: (70.0, title),
+                message: 90.0,
+                buttons: vec![(Rect::new(centre - 75.0, y, BUTTON_W, BUTTON_H), "Back")],
+            };
+        }
+        let total = LINE_H + TITLE_GAP + LINE_H * lines + BUTTON_GAP + BUTTON_H;
+        let top = ((size.1 - total) / 2.0).floor();
+        let message = top + LINE_H + TITLE_GAP;
+        let y = message + LINE_H * lines + BUTTON_GAP;
+        let left = ((size.0 - 2.0 * BUTTON_W - BUTTON_SPACING) / 2.0).floor();
+        Layout {
+            title: (top, title),
+            message,
+            buttons: vec![
+                (Rect::new(left, y, BUTTON_W, BUTTON_H), "Yes"),
+                (
+                    Rect::new(left + BUTTON_W + BUTTON_SPACING, y, BUTTON_W, BUTTON_H),
+                    "No",
+                ),
+            ],
+        }
+    }
+
+    fn message(&self) -> String {
+        match self {
+            Self::Incompatible(_, compat) => compat.texts().map_or("", |t| t.1).to_string(),
+            Self::Drop(paths) => paths
+                .iter()
+                .filter_map(|path| path.file_name())
+                .map(|name| name.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join(", "),
+            Self::Rejected(names) => {
+                format!("The following entries were not valid packs and were not copied:\n {names}")
+            }
+        }
+    }
+
+    /// Draws the question and returns how many lines its message took.
+    fn draw(&self, ui: &mut Ui, cursor: (f32, f32)) -> usize {
+        let (w, h) = ui.size();
+        let lines = wrap(ui, &self.message(), (w - 50.0).max(100.0), false);
+        let layout = self.layout((w, h), lines.len().max(1));
+        let mut widest = 0.0_f32;
+        for (i, line) in lines.iter().enumerate() {
+            let width = ui.text_width(line, SIZE, Weight::Regular);
+            widest = widest.max(width);
+            let x = (w / 2.0).floor() - (width / 2.0).floor();
+            shadowed(ui, x, layout.message + LINE_H * i as f32, line, WHITE);
+        }
+        let (y, title) = layout.title;
+        let width = ui.text_width(title, SIZE, Weight::Regular);
+        let x = if matches!(self, Self::Rejected(_)) {
+            (w / 2.0).floor() - (width / 2.0).floor()
+        } else {
+            question_title_x(w, width, widest)
+        };
+        shadowed(ui, x, y, title, WHITE);
+        for (rect, label) in layout.buttons {
+            draw_button(ui, rect, label, true, rect.contains(cursor), TEXT);
+        }
+        lines.len().max(1)
+    }
+}
+
+/// A question's title is centred in the column its widest part makes, and the column on the
+/// screen, each rounded down (widgets of run 51202287776).
+fn question_title_x(screen: f32, title: f32, message: f32) -> f32 {
+    let column = title.max(message).max(2.0 * BUTTON_W + BUTTON_SPACING);
+    ((screen - column) / 2.0).floor() + ((column - title) / 2.0).floor()
+}
+
+/// Copies a zip pack, or a folder pack without following links.
+fn copy_pack(from: &Path, to: &Path, depth: usize, files: &mut usize) -> std::io::Result<()> {
+    let kind = std::fs::symlink_metadata(from)?.file_type();
+    if kind.is_symlink() || depth > COPY_DEPTH || *files >= COPY_FILES {
+        return Err(std::io::Error::other(
+            "the pack has links or too many files",
+        ));
+    }
+    if kind.is_dir() {
+        std::fs::create_dir(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            copy_pack(&entry.path(), &to.join(entry.file_name()), depth + 1, files)?;
+        }
+    } else {
+        *files += 1;
+        std::fs::copy(from, to)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -736,6 +1187,7 @@ mod tests {
             description: String::new(),
             builtin: None,
             icon: None,
+            compat: Compat::Fits,
             key: format!("pack:{name}"),
             slot: None,
         };
@@ -744,19 +1196,26 @@ mod tests {
             description: (*description).into(),
             builtin: Some(*id),
             icon: None,
+            compat: Compat::Fits,
             key: format!("pack:{id}"),
             slot: None,
         };
         PackScreen {
-            available: BUILTIN_PACKS
+            available: available
                 .iter()
-                .map(builtin)
-                .chain(available.iter().map(entry))
+                .map(entry)
+                .chain(BUILTIN_PACKS.iter().map(builtin))
                 .collect(),
             selected: selected.iter().map(entry).collect(),
-            scroll: [0, 0],
+            scroll: [0.0, 0.0],
+            dragging: None,
+            dialog: None,
+            lines: std::cell::Cell::new(1),
+            folder: PathBuf::new(),
+            copy_failed: false,
             started_with: selected.iter().map(|name| (*name).to_string()).collect(),
-            query: String::new(),
+            search: Field::new(SEARCH_MAX),
+            typing: true,
             default_icon: None,
             default_slot: None,
             unknown_icon: None,
@@ -769,20 +1228,19 @@ mod tests {
     fn clicking_moves_a_pack_between_the_columns_and_orders_them() {
         let mut screen = screen(&["a.zip", "b"], &[]);
         assert!(!screen.changed());
-        let left = PackScreen::row_rect(SIZE, 0, 2);
+        let left = screen.row_rect(SIZE, 0, 0);
         screen.press((left.x + 5.0, left.y + 5.0), SIZE);
         assert_eq!(screen.entries(), ["a.zip"]);
-        let left = PackScreen::row_rect(SIZE, 0, 2);
+        let left = screen.row_rect(SIZE, 0, 0);
         screen.press((left.x + 5.0, left.y + 5.0), SIZE);
         assert_eq!(screen.entries(), ["a.zip", "b"]);
         assert!(screen.changed());
-        // The arrow of the first selected row moves it down.
-        let row = PackScreen::row_rect(SIZE, 1, 0);
-        let [_, down] = PackScreen::arrow_rects(row);
-        screen.press((down.x + 1.0, down.y + 1.0), SIZE);
+        // The lower right of the first selected row's icon moves it down.
+        let row = screen.row_rect(SIZE, 1, 0);
+        screen.press((row.x + 26.0, row.y + 26.0), SIZE);
         assert_eq!(screen.entries(), ["b", "a.zip"]);
         // Clicking the row itself takes the pack out again.
-        let row = PackScreen::row_rect(SIZE, 1, 0);
+        let row = screen.row_rect(SIZE, 1, 0);
         screen.press((row.x + 5.0, row.y + 20.0), SIZE);
         assert_eq!(screen.entries(), ["a.zip"]);
     }
@@ -796,17 +1254,30 @@ mod tests {
             "High Contrast, Programmer Art, a.zip"
         );
         assert_eq!(screen.display_len(1), 1, "the Default pack");
-        assert_eq!(screen.shown(0, 1).name, "Programmer Art");
+        assert_eq!(screen.shown(0, 2).name, "Programmer Art");
         assert_eq!(screen.shown(1, 0).name, "Default");
-        let row = PackScreen::row_rect(SIZE, 0, 1);
+        let row = screen.row_rect(SIZE, 0, 2);
         screen.press((row.x + 5.0, row.y + 5.0), SIZE);
         assert_eq!(screen.entries(), ["programmer_art"]);
         assert!(screen.changed());
         // The Default row is below the enabled packs and does not move.
         assert_eq!(screen.shown(1, 1).name, "Default");
-        let row = PackScreen::row_rect(SIZE, 1, 1);
+        let row = screen.row_rect(SIZE, 1, 1);
         screen.press((row.x + 5.0, row.y + 5.0), SIZE);
         assert_eq!(screen.entries(), ["programmer_art"]);
+    }
+
+    #[test]
+    fn question_titles_are_where_the_real_ones_are() {
+        // Title and message widths and the title's x of the probes `old_confirm`, `new_confirm`
+        // and `drop_confirm`.
+        for (title, message, x) in [
+            (210.0, 370.0, 108.0),
+            (210.0, 361.0, 108.0),
+            (267.0, 166.0, 79.0),
+        ] {
+            assert_eq!(question_title_x(SIZE.0, title, message), x);
+        }
     }
 
     #[test]
@@ -814,17 +1285,108 @@ mod tests {
         use winit::keyboard::KeyCode;
         let mut screen = screen(&["Alpha.zip", "beta"], &[]);
         for c in "PROG".chars() {
-            screen.key(KeyCode::KeyA, Some(&c.to_string()));
+            screen.key(KeyCode::KeyA, Some(&c.to_string()), Mods::default());
         }
         assert_eq!(screen.display_len(0), 1);
         assert_eq!(screen.shown(0, 0).name, "Programmer Art");
         assert_eq!(screen.display_len(1), 0, "Default does not match");
         for _ in 0..4 {
-            screen.key(KeyCode::Backspace, None);
+            screen.key(KeyCode::Backspace, None, Mods::default());
         }
         assert_eq!(screen.display_len(0), 4);
-        screen.key(KeyCode::KeyA, Some("def"));
+        screen.key(KeyCode::KeyA, Some("def"), Mods::default());
         assert_eq!(screen.display_len(1), 1, "Default matches by name");
+        // A press on a pack takes the keyboard from the box, a press on the box gives it back.
+        let row = screen.row_rect(SIZE, 1, 0);
+        screen.press((row.x + 5.0, row.y + 5.0), SIZE);
+        screen.key(KeyCode::KeyA, Some("x"), Mods::default());
+        assert_eq!(screen.search.text(), "def");
+        screen.press((200.0, 37.0), SIZE);
+        screen.key(KeyCode::KeyA, Some("x"), Mods::default());
+        assert_eq!(screen.search.text(), "defx");
+    }
+
+    #[test]
+    fn a_long_list_scrolls_by_pixels_under_its_scroll_bar() {
+        // Eleven rows on the real 427 x 240 screen: 255 pixels of scroll and a 60 high thumb.
+        let names = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+        let mut screen = screen(&names, &[]);
+        let (track, top, height) = screen.bar(SIZE, 0).unwrap();
+        assert_eq!((track.x, top, height), (192.0, 49.0, 60.0));
+        assert_eq!(screen.row_rect(SIZE, 0, 0).w, 192.0);
+        screen.scroll((100.0, 130.0), SIZE, -1);
+        assert_eq!(screen.scroll[0], 18.0);
+        screen.scroll((100.0, 130.0), SIZE, -40);
+        assert_eq!(screen.scroll[0], 255.0);
+        assert_eq!(screen.bar(SIZE, 0).unwrap().1, 147.0);
+        assert_eq!(screen.row_rect(SIZE, 0, 10).y, 170.0);
+        assert!(screen.bar(SIZE, 1).is_none());
+        screen.press((193.0, 50.0), SIZE);
+        assert_eq!(screen.scroll[0], 0.0);
+        screen.drag((193.0, 300.0), SIZE);
+        assert_eq!(screen.scroll[0], 255.0);
+        screen.release();
+        screen.drag((193.0, 0.0), SIZE);
+        assert_eq!(screen.scroll[0], 255.0);
+    }
+
+    #[test]
+    fn a_pack_for_another_version_is_asked_about() {
+        assert_eq!(Compat::of(Some(((34, 0), (34, u32::MAX)))), Compat::Older);
+        assert_eq!(Compat::of(Some(((99, 0), (99, u32::MAX)))), Compat::Newer);
+        assert_eq!(Compat::of(Some(((34, 0), (75, u32::MAX)))), Compat::Fits);
+        assert_eq!(Compat::of(None), Compat::Unknown);
+        let mut screen = screen(&["old"], &[]);
+        screen.available[0].compat = Compat::Older;
+        let row = screen.row_rect(SIZE, 0, 0);
+        screen.press((row.x + 5.0, row.y + 5.0), SIZE);
+        assert!(!screen.changed());
+        // The message takes two lines on the real screen.
+        screen.lines.set(2);
+        let layout = screen.dialog.as_ref().unwrap().layout(SIZE, 2);
+        // The real screen: title at y 80, buttons at y 139, at x 61 and 215.
+        assert_eq!(layout.title.0, 80.0);
+        let [yes, no] = [layout.buttons[0].0, layout.buttons[1].0];
+        assert_eq!((yes.x, yes.y, no.x), (61.0, 139.0, 215.0));
+        screen.press((no.x + 1.0, no.y + 1.0), SIZE);
+        assert!(!screen.changed() && screen.dialog.is_none());
+        screen.press((row.x + 5.0, row.y + 5.0), SIZE);
+        screen.press((yes.x + 1.0, yes.y + 1.0), SIZE);
+        assert_eq!(screen.entries(), ["old"]);
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn dropped_packs_are_copied_and_other_files_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("from");
+        std::fs::create_dir_all(from.join("Folder pack")).unwrap();
+        std::fs::write(
+            from.join("Folder pack/pack.mcmeta"),
+            r#"{"pack":{"min_format":75,"max_format":75,"description":"d"}}"#,
+        )
+        .unwrap();
+        std::fs::write(from.join("notes.txt"), "x").unwrap();
+        let mut screen = screen(&[], &[]);
+        screen.folder = dir.path().join("resourcepacks");
+        screen.dropped(from.join("Folder pack"));
+        screen.dropped(from.join("notes.txt"));
+        let yes = screen.dialog.as_ref().unwrap().layout(SIZE, 1).buttons[0].0;
+        screen.press((yes.x + 1.0, yes.y + 1.0), SIZE);
+        assert!(screen.folder.join("Folder pack/pack.mcmeta").is_file());
+        assert_eq!(screen.shown(0, 0).name, "Folder pack");
+        let layout = screen.dialog.as_ref().unwrap().layout(SIZE, 2);
+        assert_eq!(layout.title, (70.0, "Non-pack entries"));
+        assert_eq!(layout.buttons[0].0.y, 136.0);
+        assert!(screen.escape());
+        assert!(!screen.escape());
+        assert_eq!(screen.take_copy_failure(), None);
+        // The same pack again: it is there already.
+        screen.dropped(from.join("Folder pack"));
+        let yes = screen.dialog.as_ref().unwrap().layout(SIZE, 1).buttons[0].0;
+        screen.press((yes.x + 1.0, yes.y + 1.0), SIZE);
+        assert!(screen.take_copy_failure().is_some());
+        assert_eq!(screen.take_copy_failure(), None);
     }
 
     #[test]

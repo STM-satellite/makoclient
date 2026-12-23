@@ -225,6 +225,15 @@ impl DroppedItems {
             if let Some(model) = super::vehicles::content(kind, entity) {
                 self.ensure(&model, bake);
             }
+            match super::falling::block_of(kind, entity) {
+                Some(None) => self.ensure(super::vehicles::TNT, bake),
+                Some(Some(state)) => {
+                    let key = self.state_key(state);
+                    self.ensure(&key, bake);
+                    self.key = key;
+                }
+                None => {}
+            }
             let item = if kind == ITEM_ENTITY {
                 stack_of(entity).and_then(|stack| world.item_name(stack.item_id))
             } else if ProjectileKind::of_entity(kind).is_some_and(ProjectileKind::is_item) {
@@ -280,6 +289,65 @@ impl DroppedItems {
     ) {
         let key = self.state_key(state);
         self.draw_sprite(&key, pose, brightness, mesh);
+        self.key = key;
+    }
+
+    /// Draws the block of a primed TNT or a lit cart: the TNT model, or the one of `state`.
+    pub fn draw_primed(
+        &mut self,
+        state: Option<i32>,
+        matrix: Mat4,
+        light: [f32; 3],
+        white: bool,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let key = match state {
+            Some(state) => self.state_key(state),
+            None => {
+                let mut key = std::mem::take(&mut self.key);
+                key.clear();
+                key.push_str(super::vehicles::TNT);
+                key
+            }
+        };
+        self.quads.clear();
+        if let (Some(&slot), Some(Some(sprite))) = (self.resident.get(&key), self.baked.get(&key)) {
+            push_quads(sprite, matrix, &mut self.quads);
+            mesh.push_primed(&self.quads, slot, [HELD_ATLAS; 2], light, white);
+        }
+        self.key = key;
+    }
+
+    /// Draws a falling block, its cell's corner at `corner`, lit like the terrain. Sides turned
+    /// away from `eye` are left out: a dripstone's two sides of one plane would flicker.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_falling(
+        &mut self,
+        state: i32,
+        corner: Vec3,
+        eye: Vec3,
+        sides: &mako_render::v774::SideLights,
+        lighting: &mako_render::Lighting,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let key = self.state_key(state);
+        self.quads.clear();
+        if let (Some(&slot), Some(Some(sprite))) = (self.resident.get(&key), self.baked.get(&key)) {
+            push_quads(sprite, Mat4::IDENTITY, &mut self.quads);
+            for quad in &mut self.quads {
+                if quad.normal.dot(eye - corner - quad.corners[0]) <= 0.0 {
+                    continue;
+                }
+                let colors = super::falling::corner_colors(
+                    quad.corners.map(|c| c.to_array()),
+                    quad.normal,
+                    sides,
+                    lighting,
+                );
+                quad.corners = quad.corners.map(|c| c + corner);
+                mesh.push_block(quad, slot, [HELD_ATLAS; 2], colors);
+            }
+        }
         self.key = key;
     }
 
