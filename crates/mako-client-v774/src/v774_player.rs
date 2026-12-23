@@ -1791,7 +1791,7 @@ impl LocalPlayer {
     }
 
     #[cfg(test)]
-    fn ticks_and_clock(&self) -> (u64, u32) {
+    pub(crate) fn ticks_and_clock(&self) -> (u64, u32) {
         (self.tick_count, self.clock_us)
     }
 
